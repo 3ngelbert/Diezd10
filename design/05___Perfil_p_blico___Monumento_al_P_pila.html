@@ -1,0 +1,526 @@
+<!DOCTYPE html><html lang="es-MX"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diezd10 · Perfil público — Monumento al Pípila</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'header-dark': '#121214',
+            'results-light': '#F7F7F8',
+            'card-white': '#FFFFFF',
+            'coral': '#FF4D5A',
+            'vermilion': '#BE1F23',
+            'brand-vermilion': '#be1f23',
+            'brand-sand': '#c1b89d',
+            'coral-deep': '#C81E2B',
+            'coral-light': '#FFE5E7',
+            'coral-badge': '#FFE6E8',
+            'coral-border': '#FFADB5',
+            'coral-rose-text': '#95545C',
+            'coral-chevron': '#D94A59',
+            'coral-tint': '#FFF0F1',
+            'ink-dark': '#121214',
+            'label-ink': '#202024',
+            'ink-secondary': '#5E5E66',
+            'ink-muted': '#52525B',
+            'border-subtle': '#E4E4E7',
+            'confirmed-bg': '#ECFDF5',
+            'confirmed-text': '#065F46',
+            'unconfirmed-bg': '#FEF3C7',
+            'unconfirmed-text': '#92400E',
+          },
+          fontFamily: {
+            'headline': ['"Wix Madefor Display"', 'sans-serif'],
+            'body': ['"Instrument Sans"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'icon-lg': ['28px', { lineHeight: '28px' }],
+            'icon-nav': ['26px', { lineHeight: '26px' }],
+            'headline-md': ['22px', { lineHeight: '28px', fontWeight: '700' }],
+            'title-md': ['18px', { lineHeight: '24px', fontWeight: '700' }],
+            'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '18px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+            'mono-sm': ['11px', { lineHeight: '14px', fontWeight: '600' }],
+            'd10-title': ['12px', { lineHeight: '15px', fontWeight: '700' }],
+            'd10-sub': ['10.5px', { lineHeight: '13px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Wix+Madefor+Display:wght@600;700;800&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes d10-halo-pulse {
+      0%, 82%, 100% {
+        box-shadow: 0 4px 12px rgba(255, 77, 90, 0.20), 0 2px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      }
+      90% {
+        box-shadow: 0 4px 16px rgba(255, 77, 90, 0.30), 0 2px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+      }
+    }
+    .d10-capsule {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 230, 232, 0.98) 100%);
+      box-shadow: 0 4px 12px rgba(255, 77, 90, 0.20), 0 2px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      animation: d10-halo-pulse 5s ease-in-out infinite;
+      transition: transform 200ms ease, box-shadow 200ms ease;
+    }
+    .d10-capsule:active {
+      transform: scale(0.98);
+      box-shadow: 0 5px 16px rgba(255, 77, 90, 0.34), 0 2px 5px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+    }
+    .d10-circle {
+      background: #BE1F23;
+      box-shadow: 0 2px 6px rgba(190, 31, 35, 0.30), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    }
+    @keyframes d10-luz {
+      0%, 100% {
+        background: radial-gradient(circle at 50% 40%, #D9363B 0%, #BE1F23 58%, #8E1216 100%);
+        box-shadow:
+          0 0 8px rgba(255, 77, 90, 0.18),
+          0 4px 10px rgba(18, 18, 20, 0.24),
+          inset 0 2px 5px rgba(255, 210, 212, 0.28),
+          inset 0 -4px 8px rgba(70, 8, 10, 0.38);
+      }
+      50% {
+        background: radial-gradient(circle at 50% 40%, #FF9EA3 0%, #FF4D5A 42%, #BE1F23 82%, #941519 100%);
+        box-shadow:
+          0 0 16px rgba(255, 105, 115, 0.42),
+          0 4px 12px rgba(18, 18, 20, 0.22),
+          inset 0 2px 8px rgba(255, 235, 236, 0.55),
+          inset 0 -3px 7px rgba(110, 14, 18, 0.28);
+      }
+    }
+    .d10-btn-luz {
+      background: radial-gradient(circle at 50% 40%, #FF8A90 0%, #E0353F 48%, #BE1F23 85%, #941519 100%);
+      box-shadow:
+        0 0 12px rgba(255, 90, 100, 0.30),
+        0 4px 10px rgba(18, 18, 20, 0.24),
+        inset 0 2px 6px rgba(255, 225, 226, 0.42),
+        inset 0 -4px 8px rgba(90, 10, 12, 0.32);
+      animation: d10-luz 3.2s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+      .d10-capsule, .d10-btn-luz { animation: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-header-dark text-ink-dark font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-results-light flex flex-col">
+
+    <!-- Encabezado audiovisual en formato 4:5 -->
+    <header class="relative w-full aspect-[4/5] bg-header-dark overflow-hidden shrink-0">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDybv2xmxwcK64ILfTlWzx_jC-x4B-Mh-W3oOfcZHXDMVELj5hINM5gbZx9_O10gv6lXX_LoQjAK_qH57KzW-xKSE9CJ2jp8sPGR3LvS0dAxNGm_4S5qoPywdFtED-0Tt7C3cpaeBSKHyFV5p9YZ8VnnS0rfOtwHkcpFelyLFx2ZIOPb1ynBgMOZXjeAHfFMzsvdQFPTizcsc3tb_JsipdJPPvcWTQVxHrD7PpMl8goR52Irt-57LRB8z7T" alt="Vista panorámica del Monumento al Pípila y la ciudad de Guanajuato" class="w-full h-full object-cover" data-stitch-original-src="16b80307216972df===../../images/resultado_pipila.jpg">
+      <!-- Scrim superior sutil para legibilidad de controles -->
+      <div class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-header-dark/55 to-transparent"></div>
+      <!-- Degradado vertical inferior de transición hacia #F7F7F8 (144px) -->
+      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-36" style="background: linear-gradient(to bottom, rgba(247, 247, 248, 0) 0%, rgba(247, 247, 248, 0.22) 38%, rgba(247, 247, 248, 0.72) 74%, #F7F7F8 100%);"></div>
+
+      <!-- Controles superiores: regresar (40px), me encanta (40px) y compartir (40px) -->
+      <div class="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2">
+        <button type="button" aria-label="Regresar" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-header-dark/75 text-card-white hover:bg-header-dark active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 19-7-7 7-7"></path>
+            <path d="M19 12H5"></path>
+          </svg>
+        </button>
+
+        <div class="flex items-center gap-2">
+          <button id="btn-cover-like" type="button" aria-label="Me encanta" aria-pressed="false" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-card-white/90 text-ink-dark shadow-sm hover:bg-card-white active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <svg id="icon-cover-like" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
+            </svg>
+          </button>
+
+          <button type="button" aria-label="Compartir perfil" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-card-white/90 text-ink-dark shadow-sm hover:bg-card-white active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" x2="15.42" y1="13.51" y2="17.49"></line>
+              <line x1="15.41" x2="8.59" y1="6.51" y2="10.49"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Botón de reproducción centrado (~60px) -->
+      <button type="button" aria-label="Reproducir video del Monumento al Pípila" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-[60px] h-[60px] rounded-full bg-header-dark/70 text-card-white border border-card-white hover:bg-header-dark/85 active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none" class="ml-0.5" aria-hidden="true">
+          <polygon points="6 3 20 12 6 21 6 3"></polygon>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Área de información clara #F7F7F8 con transición degradada suave desde la portada -->
+    <main class="relative z-20 -mt-8 flex-1 px-4 pt-6 pb-24 flex flex-col gap-4" style="background: linear-gradient(to bottom, rgba(247, 247, 248, 0) 0px, rgba(247, 247, 248, 0.86) 24px, #F7F7F8 52px);">
+
+      <!-- Distintivo D10 flotante sobre la transición portada / ficha descriptiva -->
+      <div class="-mt-[48px] self-start z-30">
+        <button id="btn-distintivo-d10" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet-compatibilidad-d10" aria-label="Distintivo D10: Recomendado para ti. Toca para ver el detalle de compatibilidad." class="d10-capsule inline-flex items-center gap-2 h-12 min-w-[210px] px-2.5 rounded-full border border-coral-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <span class="d10-circle w-8 h-8 rounded-full bg-vermilion inline-flex items-center justify-center shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBFAq1Rl81jg9LEnch5hDlUeTaliRaFZD83CsRw8V8nCwzwwI_Y6WfSwYdJ7egX8Ty_7AZXJu4RozZX5IvgrgUF1e-bFx1bn3FdTlAxaML4cwFqwvDNPA34Yu6fOyu3NxxcPqh2e0T-POca3cmH2LiMuf8m-bv_j4U_Bgdr5VeaoBA9gaSOIi4UfczATKqdAaZSReA0kNEmJZw-61DDmZTJznePKxg_u3TCBROkD84boE05h8tDqKSa2bDS" alt="D10" class="w-5 h-auto object-contain brightness-0 invert" data-stitch-original-src="517bbe0ae689f2b1===../../uploads/d10-logo-54a006.png">
+          </span>
+          <span class="flex flex-col text-left gap-1 min-w-0 flex-1">
+            <span class="font-body text-d10-title text-label-ink">Distintivo D10</span>
+            <span class="font-body text-d10-sub text-coral-rose-text">Recomendado para ti</span>
+          </span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="text-coral-chevron shrink-0 ml-auto" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Información principal + Indicador D10 de compatibilidad -->
+      <section aria-label="Resumen del lugar y compatibilidad" class="flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex-1 min-w-0 flex flex-col gap-1">
+            <h1 class="font-headline text-headline-md font-extrabold text-ink-dark leading-tight">Monumento al Pípila</h1>
+            <p class="font-body text-label-sm text-ink-muted">Monumento histórico · Guanajuato, México</p>
+            <p class="inline-flex items-center gap-1 font-body text-label-sm text-ink-secondary pt-0.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-coral shrink-0" aria-hidden="true">
+                <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+              <span>Cerro de San Miguel, Guanajuato, México</span>
+            </p>
+          </div>
+
+          <!-- Indicador D10 con halo coral (94%) -->
+          <button type="button" aria-label="94% de compatibilidad D10. Coincide con tus intereses. Toca para ver razones y requisitos." class="shrink-0 flex flex-col items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg p-1">
+            <div class="relative w-14 h-14 flex items-center justify-center rounded-full shadow-sm">
+              <svg viewBox="0 0 36 36" class="w-14 h-14 -rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#E4E4E7" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="5.65" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="font-headline text-mono-sm text-ink-dark">D10</span>
+                <span class="font-mono text-label-sm text-ink-dark tabular-nums">94%</span>
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <p class="font-body text-body-md text-ink-dark text-pretty">
+          Mirador emblemático en lo alto de Guanajuato dedicado a Juan José de los Reyes Martínez, con vista panorámica del centro histórico.
+        </p>
+
+        <!-- Etiqueta explícita de compatibilidad (sin depender solo del color) -->
+        <button type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-coral-tint border border-coral/35 text-ink-dark hover:bg-coral/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-body-md text-coral" aria-hidden="true">verified</span>
+            <span class="font-body text-label-sm text-ink-dark">Coincide con tus intereses</span>
+          </span>
+          <span class="inline-flex items-center gap-0.5 font-body text-mono-sm text-ink-muted">
+            <span>Ver detalles</span>
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+          </span>
+        </button>
+      </section>
+
+      <!-- Quick Actions Bar: cuatro botones circulares independientes de 52px -->
+      <section aria-label="Quick Actions Bar" class="grid grid-cols-4 gap-2 py-1">
+        <!-- 1. Ver video (dominante #FF4D5A) -->
+        <button type="button" aria-label="Ver video del Monumento al Pípila" class="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg py-1">
+          <span class="w-[52px] h-[52px] rounded-full bg-coral text-card-white shadow-sm inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="none" class="ml-0.5" aria-hidden="true">
+              <polygon points="6 3 20 12 6 21 6 3"></polygon>
+            </svg>
+          </span>
+          <span class="font-body text-label-sm font-bold text-label-ink text-center leading-none">Ver video</span>
+        </button>
+
+        <!-- 2. Guardar (#FFE5E7 + contorno coral) -->
+        <button id="btn-quick-save" type="button" aria-label="Guardar en tu biblioteca" aria-pressed="false" class="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg py-1">
+          <span class="w-[52px] h-[52px] rounded-full bg-coral-light text-coral inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
+            <svg id="icon-quick-save" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+            </svg>
+          </span>
+          <span id="label-quick-save" class="font-body text-label-sm font-bold text-label-ink text-center leading-none">Guardar</span>
+        </button>
+
+        <!-- 3. Cómo llegar (#FFE5E7 + Navigation diagonal arriba-derecha) -->
+        <button type="button" aria-label="Cómo llegar al Monumento al Pípila" class="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg py-1">
+          <span class="w-[52px] h-[52px] rounded-full bg-coral-light text-coral inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+            </svg>
+          </span>
+          <span class="font-body text-label-sm font-bold text-label-ink text-center leading-none">Cómo llegar</span>
+        </button>
+
+        <!-- 4. Compartir (#FFE5E7 + Share2 tres nodos conectados) -->
+        <button type="button" aria-label="Compartir perfil" class="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg py-1">
+          <span class="w-[52px] h-[52px] rounded-full bg-coral-light text-coral inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" x2="15.42" y1="13.51" y2="17.49"></line>
+              <line x1="15.41" x2="8.59" y1="6.51" y2="10.49"></line>
+            </svg>
+          </span>
+          <span class="font-body text-label-sm font-bold text-label-ink text-center leading-none">Compartir</span>
+        </button>
+      </section>
+
+      <!-- Menú de información del perfil (Información seleccionada inicialmente) -->
+      
+
+      <!-- Información del lugar (datos estructurados con diferenciación confirmada / no disponible) -->
+      <section aria-label="Información del lugar" class="flex flex-col gap-3">
+        <h2 class="font-headline text-title-md font-extrabold text-ink-dark">Características del lugar</h2>
+
+        <dl class="flex flex-col divide-y divide-border-subtle">
+          <div class="py-2 first:pt-0 flex flex-col gap-0.5">
+            <dt class="font-body text-label-sm text-ink-muted">Ubicación</dt>
+            <dd class="font-body text-body-md text-ink-dark">Cerro de San Miguel s/n, Guanajuato, México</dd>
+          </div>
+
+          <div class="py-2 flex flex-col gap-0.5">
+            <dt class="font-body text-label-sm text-ink-muted">Tipo de lugar</dt>
+            <dd class="font-body text-body-md text-ink-dark">Monumento histórico y mirador panorámico</dd>
+          </div>
+
+          <div class="py-2 flex flex-col gap-1">
+            <dt class="font-body text-label-sm text-ink-muted">Información de acceso</dt>
+            <dd class="font-body text-body-md text-ink-dark">Acceso peatonal por callejón o funicular desde el centro.</dd>
+            <span class="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded bg-confirmed-bg text-confirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">check_circle</span>
+              <span>Confirmado</span>
+            </span>
+          </div>
+
+          <div class="py-2 flex flex-col gap-1">
+            <dt class="font-body text-label-sm text-ink-muted">Horarios</dt>
+            <dd class="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded bg-unconfirmed-bg text-unconfirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">help</span>
+              <span>Información no disponible</span>
+            </dd>
+          </div>
+
+          <div class="py-2 flex flex-col gap-0.5">
+            <dt class="font-body text-label-sm text-ink-muted">Condiciones del terreno</dt>
+            <dd class="font-body text-body-md text-ink-dark">Explanada empedrada con tramos de pendiente moderada.</dd>
+          </div>
+
+          <div class="py-2 last:pb-0 flex flex-col gap-1">
+            <dt class="font-body text-label-sm text-ink-muted">Información de accesibilidad</dt>
+            <dd class="font-body text-body-md text-ink-dark">Ruta por funicular con plataforma amplia; sanitarios cercanos: Información no disponible.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- Videos relacionados: Descubre más -->
+      <section aria-label="Videos relacionados" class="flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-title-md text-ink-dark">Descubre más</h2>
+          <span class="font-body text-label-sm text-ink-muted">3 videos</span>
+        </div>
+
+        <div class="flex items-stretch gap-2.5 overflow-x-auto pb-1">
+          <!-- Video 1 -->
+          <button type="button" class="shrink-0 w-36 bg-card-white rounded-xl border border-border-subtle overflow-hidden shadow-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <div class="relative w-full aspect-[4/5] bg-header-dark">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAIScd7vYaDcJZJEga0EmNn2SPEkM6QZbyvDGLm-1rz6D-_l9tdHSSzVGmTQ6cHr-tmB4UhfXXuxpQK3wpiqgNit2Mm0lAP2qrvJgv8rO-kfyZNnJZ7e6vB2ZXmPErmBoJqJIZ3KtYSNj52HX0UG7ppreB5kML8utQK_66AeyuoyH88FjmjyElLt1wlMthqwCOMcvMlhY-xmkBfVv6_4QtuHq1an6ldjZX3DFFtlR_Jj2StAlCrgel0tJY" alt="Historia del monumento" class="w-full h-full object-cover" data-stitch-original-src="7140090b5a239dc5===../../images/pipila_historia.jpg">
+              <span class="absolute inset-0 flex items-center justify-center bg-header-dark/25 text-card-white">
+                <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_circle</span>
+              </span>
+              <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">1:42</span>
+            </div>
+            <div class="p-2">
+              <p class="font-headline text-label-sm text-ink-dark leading-snug">Historia del monumento</p>
+            </div>
+          </button>
+
+          <!-- Video 2 -->
+          <button type="button" class="shrink-0 w-36 bg-card-white rounded-xl border border-border-subtle overflow-hidden shadow-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <div class="relative w-full aspect-[4/5] bg-header-dark">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrB_k7obD1571agLfg849xSpSQCa-wD3b_wZnNNbitGCN2PAJU_qWzHKZH660-ydSaPgzouwdgLn33dUDKd7NHPHTTAyeHvLN9mnWZqR7V5lBJ6uZu4-vrUHTa2pi1MopskscL-bg0C0YxZFgfAWHkR-NoC3eXmkCwsG_9uAzlBoNED1K7qUmZg5B7NRigumIzc1p9z3rYr8T5XAONxCHRs8SUCik4TALcHado9BrPx68UN1FD_FMTD58A" alt="Recorrido hacia el mirador" class="w-full h-full object-cover" data-stitch-original-src="f580dcab2698aedf===../../images/pipila_mirador.jpg">
+              <span class="absolute inset-0 flex items-center justify-center bg-header-dark/25 text-card-white">
+                <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_circle</span>
+              </span>
+              <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">2:05</span>
+            </div>
+            <div class="p-2">
+              <p class="font-headline text-label-sm text-ink-dark leading-snug">Recorrido hacia el mirador</p>
+            </div>
+          </button>
+
+          <!-- Video 3 -->
+          <button type="button" class="shrink-0 w-36 bg-card-white rounded-xl border border-border-subtle overflow-hidden shadow-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <div class="relative w-full aspect-[4/5] bg-header-dark">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAXtcuX5z61N6O-L7rlxdxrNP_T5tHJ0ljgdkEXrejPV-Nj-4Gfv5jQdrsasUf5-KTRmdj6USHh60dvW1KmqHOfEY8wUGiJIzLZk8VNHqPCYpx0nZkOoGD_0ynOEcRry-e4JblotWoMyDi9GZFsYxfmLyDy1F8Thw9mTBxHWqnvRI29YMrLCzhL_sZhdfzag5uxx0FDH4P4aZCm028ENCc9-92lR_rBysXr7JWhJY_ferBSuvD6gpZ6WDmZk5MaMA" alt="Vista panorámica de Guanajuato" class="w-full h-full object-cover" data-stitch-original-src="ef31ca7ca3e9835c===../../images/resultado_cerro_bufa.jpg">
+              <span class="absolute inset-0 flex items-center justify-center bg-header-dark/25 text-card-white">
+                <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_circle</span>
+              </span>
+              <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">1:18</span>
+            </div>
+            <div class="p-2">
+              <p class="font-headline text-label-sm text-ink-dark leading-snug">Vista panorámica de Guanajuato</p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Menú inferior permanente: Inicio, Preferencias, botón central, Guardados y Perfil -->
+    <nav aria-label="Navegación principal" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-card-white border-t border-border-subtle px-2 py-2 z-40 flex items-center justify-between gap-1">
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">home</span>
+        <span class="font-body text-mono-sm">Inicio</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">tune</span>
+        <span class="font-body text-mono-sm">Preferencias</span>
+      </button>
+
+      <!-- Asistente conversacional central: botón circular grande (desborda 1/3 arriba), luz #BE1F23 -> encendido -->
+      <button type="button" aria-label="Abrir asistente conversacional sobre Monumento al Pípila" class="d10-btn-luz inline-flex items-center justify-center w-16 h-16 -mt-6 rounded-full bg-brand-vermilion text-card-white border-2 border-brand-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-vermilion focus-visible:ring-offset-2 focus-visible:ring-offset-card-white">
+        <span class="material-symbols-outlined text-icon-lg" style="filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));" aria-hidden="true">add_comment</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">bookmark_border</span>
+        <span class="font-body text-mono-sm">Guardados</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">person_outline</span>
+        <span class="font-body text-mono-sm">Perfil</span>
+      </button>
+    </nav>
+
+    <!-- Panel de detalle de compatibilidad (se abre al tocar Distintivo D10) -->
+    <div id="sheet-compatibilidad-d10" role="dialog" aria-modal="true" aria-labelledby="sheet-d10-title" aria-hidden="true" class="hidden fixed inset-0 z-50 flex items-end justify-center bg-header-dark/55">
+      <div class="w-full max-w-[390px] bg-card-white rounded-t-3xl border-t border-border-subtle p-4 pb-6 shadow-xl flex flex-col gap-3.5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-full bg-coral-deep text-card-white font-headline text-[10px] font-bold inline-flex items-center justify-center shrink-0">D10</span>
+            <div>
+              <h2 id="sheet-d10-title" class="font-headline text-title-md text-ink-dark leading-tight">Compatibilidad D10 · 94%</h2>
+              <p class="font-body text-label-sm text-ink-secondary">Recomendación personalizada para ti</p>
+            </div>
+          </div>
+          <button id="btn-close-d10" type="button" aria-label="Cerrar detalle de compatibilidad" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-results-light text-ink-dark hover:bg-border-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <p class="font-body text-body-md text-ink-secondary bg-coral-tint border border-coral/20 rounded-xl px-3 py-2">
+          Este distintivo refleja afinidad con tus preferencias; no es una certificación oficial ni una calificación pública.
+        </p>
+
+        <div class="flex flex-col gap-2">
+          <h3 class="font-headline text-label-lg text-ink-dark">Por qué coincide contigo</h3>
+          <ul class="flex flex-col gap-1.5 font-body text-body-md text-ink-dark">
+            <li class="flex items-start gap-2">
+              <span class="material-symbols-outlined text-body-md text-confirmed-text mt-0.5" aria-hidden="true">check_circle</span>
+              <span>Mirador panorámico e historia local acorde a tus intereses culturales.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="material-symbols-outlined text-body-md text-confirmed-text mt-0.5" aria-hidden="true">check_circle</span>
+              <span>Acceso confirmado por funicular con plataforma amplia o ruta peatonal.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <h3 class="font-headline text-label-lg text-ink-dark">Por confirmar</h3>
+          <p class="font-body text-body-md text-ink-secondary flex items-start gap-2">
+            <span class="material-symbols-outlined text-body-md text-unconfirmed-text mt-0.5" aria-hidden="true">help</span>
+            <span>Horarios de operación y disponibilidad de sanitarios cercanos.</span>
+          </p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      var saveBtn = document.getElementById('btn-quick-save');
+      var saveIcon = document.getElementById('icon-quick-save');
+      var saveLabel = document.getElementById('label-quick-save');
+
+      if (saveBtn && saveIcon && saveLabel) {
+        saveBtn.addEventListener('click', function () {
+          var saved = saveBtn.getAttribute('aria-pressed') === 'true';
+          var next = !saved;
+          saveBtn.setAttribute('aria-pressed', String(next));
+          saveIcon.setAttribute('fill', next ? 'currentColor' : 'none');
+          saveLabel.textContent = next ? 'Guardado' : 'Guardar';
+          saveBtn.setAttribute('aria-label', next ? 'Quitar de tu biblioteca' : 'Guardar en tu biblioteca');
+        });
+      }
+
+      var likeBtn = document.getElementById('btn-cover-like');
+      var likeIcon = document.getElementById('icon-cover-like');
+
+      if (likeBtn && likeIcon) {
+        likeBtn.addEventListener('click', function () {
+          var liked = likeBtn.getAttribute('aria-pressed') === 'true';
+          var next = !liked;
+          likeBtn.setAttribute('aria-pressed', String(next));
+          likeIcon.setAttribute('fill', next ? '#FF4D5A' : 'none');
+          likeIcon.setAttribute('stroke', next ? '#FF4D5A' : 'currentColor');
+          likeBtn.classList.toggle('scale-110', next);
+          if (next) {
+            setTimeout(function () {
+              likeBtn.classList.remove('scale-110');
+            }, 180);
+          }
+        });
+      }
+
+      var d10Btn = document.getElementById('btn-distintivo-d10');
+      var d10Sheet = document.getElementById('sheet-compatibilidad-d10');
+      var d10Close = document.getElementById('btn-close-d10');
+
+      function setSheetOpen(open) {
+        if (!d10Sheet || !d10Btn) return;
+        d10Sheet.classList.toggle('hidden', !open);
+        d10Sheet.setAttribute('aria-hidden', String(!open));
+        d10Btn.setAttribute('aria-expanded', String(open));
+        if (open && d10Close) {
+          d10Close.focus();
+        } else if (!open) {
+          d10Btn.focus();
+        }
+      }
+
+      if (d10Btn && d10Sheet) {
+        d10Btn.addEventListener('click', function () {
+          setSheetOpen(true);
+        });
+        if (d10Close) {
+          d10Close.addEventListener('click', function () {
+            setSheetOpen(false);
+          });
+        }
+        d10Sheet.addEventListener('click', function (e) {
+          if (e.target === d10Sheet) {
+            setSheetOpen(false);
+          }
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && d10Sheet.getAttribute('aria-hidden') === 'false') {
+            setSheetOpen(false);
+          }
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

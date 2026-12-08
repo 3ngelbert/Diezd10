@@ -1,0 +1,1531 @@
+<!DOCTYPE html><html lang="es-MX"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>D10 Admin · Panel de administración</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'sidebar-dark': '#121214',
+            'sidebar-hover': '#1B1B1F',
+            'sidebar-border': '#232328',
+            'canvas-light': '#F7F7F8',
+            'card-white': '#FFFFFF',
+            'coral': '#FF4D5A',
+            'coral-hover': '#E63B48',
+            'coral-tint': '#FFE5E7',
+            'coral-soft': '#FFF2F3',
+            'ink-primary': '#202024',
+            'ink-secondary': '#72727A',
+            'ink-muted': '#9A9AA3',
+            'border-fine': '#E8E8EC',
+            'cost-slate': '#94A3B8',
+            'result-green': '#24965B',
+            'result-green-bg': '#EAF7F0',
+            'warn-amber': '#D97706',
+            'warn-amber-bg': '#FEF6E6',
+            'crit-red': '#DC2626',
+            'crit-red-bg': '#FEF2F2',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          boxShadow: {
+            'admin-card': '0 4px 12px rgba(0, 0, 0, 0.04)',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #F7F7F8;
+      color: #202024;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .admin-nav-active {
+      background: rgba(255, 77, 90, 0.14);
+      border-left: 3px solid #FF4D5A;
+      color: #FFFFFF;
+    }
+    .sidebar-scroll::-webkit-scrollbar { width: 4px; }
+    .sidebar-scroll::-webkit-scrollbar-thumb { background: #2A2A30; border-radius: 9999px; }
+    .sidebar-collapsed { width: 72px !important; }
+    .sidebar-collapsed .nav-label,
+    .sidebar-collapsed .nav-group-title,
+    .sidebar-collapsed .nav-chevron,
+    .sidebar-collapsed .brand-admin-text,
+    .sidebar-collapsed .nav-badge,
+    .sidebar-collapsed .sidebar-footer-card { display: none; }
+    .sidebar-collapsed .submenu-list { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas-light text-ink-primary">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Mobile Backdrop -->
+    <div id="mobile-backdrop" class="fixed inset-0 bg-sidebar-dark/50 z-30 hidden lg:hidden" aria-hidden="true"></div>
+
+    <!-- Fixed Dark Left Sidebar (240px, collapsible) -->
+    <aside id="admin-sidebar" class="fixed lg:sticky top-0 left-0 z-40 w-[240px] shrink-0 min-h-screen max-h-screen bg-sidebar-dark text-white flex flex-col border-r border-sidebar-border transform -translate-x-full lg:translate-x-0 transition-all duration-200">
+      <!-- Brand + Collapse Toggle -->
+      <div class="h-[68px] px-4 flex items-center justify-between border-b border-sidebar-border shrink-0">
+        <a href="#inicio" class="flex items-center gap-2.5 min-w-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBFAq1Rl81jg9LEnch5hDlUeTaliRaFZD83CsRw8V8nCwzwwI_Y6WfSwYdJ7egX8Ty_7AZXJu4RozZX5IvgrgUF1e-bFx1bn3FdTlAxaML4cwFqwvDNPA34Yu6fOyu3NxxcPqh2e0T-POca3cmH2LiMuf8m-bv_j4U_Bgdr5VeaoBA9gaSOIi4UfczATKqdAaZSReA0kNEmJZw-61DDmZTJznePKxg_u3TCBROkD84boE05h8tDqKSa2bDS" alt="Diezd10" class="h-6 w-auto object-contain brightness-0 invert shrink-0" data-stitch-original-src="517bbe0ae689f2b1===../../uploads/d10-logo-54a006.png">
+          <span class="brand-admin-text text-[14px] font-semibold tracking-tight text-white/90">Admin</span>
+        </a>
+        <button id="collapse-sidebar-btn" type="button" class="hidden lg:inline-flex p-1.5 rounded-lg text-white/60 hover:text-white hover:bg-sidebar-hover" title="Contraer barra lateral" aria-label="Contraer barra lateral">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path></svg>
+        </button>
+        <button id="close-mobile-sidebar" type="button" class="lg:hidden p-1.5 rounded-lg text-white/60 hover:text-white" aria-label="Cerrar menú">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </div>
+
+      <!-- Scrollable Navigation Groups -->
+      <nav aria-label="Menú principal de administración" class="flex-1 overflow-y-auto sidebar-scroll px-3 py-4 space-y-5">
+
+        <!-- GENERAL -->
+        <div>
+          <p class="nav-group-title px-3 mb-1.5 text-[10.5px] font-semibold tracking-wider uppercase text-white/40">General</p>
+          <div class="space-y-0.5">
+            <div class="nav-group">
+              <button type="button" data-submenu="sub-inicio" class="submenu-toggle admin-nav-active w-full flex items-center justify-between px-3 py-2 rounded-r-xl text-[13px] font-semibold">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>
+                  <span class="nav-label truncate">Inicio</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/50 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </button>
+              <ul id="sub-inicio" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/65">
+                <li><a href="#resumen" class="block py-1 text-white font-medium">Resumen general</a></li>
+                <li><a href="#indicadores" class="block py-1 hover:text-white">Indicadores principales</a></li>
+                <li><a href="#actividad" class="block py-1 hover:text-white">Actividad reciente</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- COMUNIDAD Y CONTENIDO -->
+        <div>
+          <p class="nav-group-title px-3 mb-1.5 text-[10.5px] font-semibold tracking-wider uppercase text-white/40">Comunidad y contenido</p>
+          <div class="space-y-0.5">
+            <div>
+              <button type="button" data-submenu="sub-usuarios" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0"></path><circle cx="10" cy="8" r="5"></circle><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"></path></svg>
+                  <span class="nav-label truncate">Usuarios</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-usuarios" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Usuarios registrados</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Usuarios activos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Creadores</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Administradores</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Roles y permisos</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-org" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"></path><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"></path><path d="M10 6h4"></path><path d="M10 10h4"></path><path d="M10 14h4"></path><path d="M10 18h4"></path></svg>
+                  <span class="nav-label truncate">Organizaciones</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-org" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Organizaciones registradas</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Miembros</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Sucursales</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Reclamaciones de perfiles</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-perfiles" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8c0 3.613-3.869 7.429-5.393 8.795a1 1 0 0 1-1.214 0C9.87 15.429 6 11.613 6 8a6 6 0 0 1 12 0"></path><circle cx="12" cy="8" r="2"></circle><path d="M8.714 14h-3.71a1 1 0 0 0-.948.683l-2.004 6A1 1 0 0 0 3 22h18a1 1 0 0 0 .948-1.316l-2-6a1 1 0 0 0-.949-.684h-3.712"></path></svg>
+                  <span class="nav-label truncate">Perfiles públicos</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-perfiles" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Negocios</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Lugares y Monumentos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Rutas y Tours</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Eventos, Servicios y Blogs</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-contenido" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"></path><path d="m6.2 5.3 3.1 3.9"></path><path d="m12.4 3.4 3.1 4"></path><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></svg>
+                  <span class="nav-label truncate">Contenido</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-contenido" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Videos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Imágenes y Audios</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Blogs y Publicaciones</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Contenido retirado</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-moderacion" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                  <span class="nav-label truncate">Moderación</span>
+                </span>
+                <span class="flex items-center gap-1.5">
+                  <span class="nav-badge px-1.5 py-0.5 rounded-full bg-coral text-[10px] font-bold text-white tabular-nums">42</span>
+                  <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+                </span>
+              </button>
+              <ul id="sub-moderacion" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Pendientes</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">En revisión</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Reportados</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Aprobados / Rechazados</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-evidencias" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m9 15 2 2 4-4"></path></svg>
+                  <span class="nav-label truncate">Evidencias</span>
+                </span>
+                <span class="flex items-center gap-1.5">
+                  <span class="nav-badge px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-semibold text-white tabular-nums">17</span>
+                  <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+                </span>
+              </button>
+              <ul id="sub-evidencias" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Evidencias comunitarias</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Evidencias de perfiles</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Accesibilidad</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Verificaciones y Discrepancias</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- INTELIGENCIA ARTIFICIAL -->
+        <div>
+          <p class="nav-group-title px-3 mb-1.5 text-[10.5px] font-semibold tracking-wider uppercase text-white/40">Inteligencia artificial</p>
+          <div class="space-y-0.5">
+            <div>
+              <button type="button" data-submenu="sub-speech" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h8"></path><path d="M8 14h4"></path></svg>
+                  <span class="nav-label truncate">Speech</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-speech" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Guiones generados</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Consumo y Procesamientos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Configuración de fórmulas</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-meencanta" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"></path><path d="M6 6v11"></path><path d="M10 3v18"></path><path d="M14 8v7"></path><path d="M18 5v13"></path><path d="M22 10v3"></path></svg>
+                  <span class="nav-label truncate">Me encanta</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-meencanta" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Generaciones de voz</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Subtítulos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Audiodescripciones <span class="text-[10px] text-white/40">(Próx.)</span></a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Procesamientos multimedia</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-docs" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg>
+                  <span class="nav-label truncate">Documentos</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-docs" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Documentos y Formularios</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Entrevistas</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Procesamiento e indexación</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Fuentes de información</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-asistentes" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>
+                  <span class="nav-label truncate">Asistentes</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-asistentes" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Asistente Diezd10</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Bots en sitios web <span class="text-[10px] text-white/40">(Próx.)</span></a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Consultas y Consumo</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Configuraciones autorizadas</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- COMERCIAL -->
+        <div>
+          <p class="nav-group-title px-3 mb-1.5 text-[10.5px] font-semibold tracking-wider uppercase text-white/40">Comercial</p>
+          <div class="space-y-0.5">
+            <div>
+              <button type="button" data-submenu="sub-suscripciones" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg>
+                  <span class="nav-label truncate">Suscripciones</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-suscripciones" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Planes y Cuotas</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Suscripciones activas</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Cancelaciones y Complementos</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-finanzas" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>
+                  <span class="nav-label truncate">Finanzas</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-finanzas" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Ingresos y Pagos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Costos operativos</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Facturación y Rentabilidad</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- INTELIGENCIA Y OPERACIONES -->
+        <div>
+          <p class="nav-group-title px-3 mb-1.5 text-[10.5px] font-semibold tracking-wider uppercase text-white/40">Inteligencia y operaciones</p>
+          <div class="space-y-0.5">
+            <div>
+              <button type="button" data-submenu="sub-urbana" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16v5"></path><path d="M16 14v7"></path><path d="M20 10v11"></path><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path><path d="M4 18v3"></path><path d="M8 14v7"></path></svg>
+                  <span class="nav-label truncate">Inteligencia urbana</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-urbana" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Intereses y Demanda</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Necesidades de usuarios</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Cobertura geográfica <span class="text-[10px] text-white/40">(Próx.)</span></a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Consultas sin resolver</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-infra" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect><rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect><line x1="6" x2="6.01" y1="6" y2="6"></line><line x1="6" x2="6.01" y1="18" y2="18"></line></svg>
+                  <span class="nav-label truncate">Infraestructura</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-infra" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Procesamientos y Colas</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Almacenamiento y Proveedores</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Errores y Consumo de API</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <button type="button" data-submenu="sub-config" class="submenu-toggle w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-sidebar-hover">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  <span class="nav-label truncate">Configuración</span>
+                </span>
+                <svg class="nav-chevron w-3.5 h-3.5 text-white/40 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+              </button>
+              <ul id="sub-config" class="submenu-list hidden pl-11 pr-2 py-1 space-y-1 text-[12px] text-white/60">
+                <li><a href="#" class="block py-1 hover:text-white">Categorías y Servicios</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Criterios de compatibilidad</a></li>
+                <li><a href="#" class="block py-1 hover:text-white">Roles, Permisos y Auditoría</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Security Role Footer -->
+      <div class="sidebar-footer-card p-3.5 m-3 rounded-xl bg-sidebar-hover border border-sidebar-border shrink-0">
+        <div class="flex items-center justify-between text-[11.5px]">
+          <span class="font-semibold text-white/90">Sesión autorizada</span>
+          <span class="px-1.5 py-0.5 rounded bg-result-green/20 text-result-green text-[10px] font-semibold">Auditoría activa</span>
+        </div>
+        <p class="text-[11px] text-white/50 mt-1">Rol: Operaciones centrales</p>
+      </div>
+    </aside>
+
+    <!-- Right Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Top Horizontal Header (68px white) -->
+      <header class="sticky top-0 z-20 min-h-[68px] bg-card-white border-b border-border-fine px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <button id="open-mobile-sidebar" type="button" class="lg:hidden p-2 rounded-xl border border-border-fine text-ink-primary" aria-label="Abrir navegación">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg>
+          </button>
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-[18px] font-bold tracking-tight text-ink-primary">Panel de administración</h1>
+            <span class="px-2 py-0.5 rounded-md bg-canvas-light border border-border-fine text-[10.5px] font-semibold text-ink-secondary uppercase tracking-wide">DEMO</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap xl:flex-nowrap items-center gap-2">
+          <!-- Global Search -->
+          <div class="relative">
+            <svg class="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+            <input type="search" aria-label="Buscador global" placeholder="Buscar usuarios, perfiles, publicaciones..." class="w-[210px] xl:w-[230px] bg-canvas-light border border-border-fine rounded-xl pl-9 pr-3 py-1.5 text-[12.5px] text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-coral/25 focus:border-coral">
+          </div>
+
+          <!-- Period Selector -->
+          <select aria-label="Selector de periodo" class="bg-canvas-light border border-border-fine rounded-xl px-3 py-1.5 text-[12.5px] font-medium text-ink-primary focus:outline-none focus:ring-2 focus:ring-coral/25">
+            <option>Hoy</option>
+            <option>Últimos 7 días</option>
+            <option selected>Últimos 30 días</option>
+            <option>Este mes</option>
+            <option>Periodo personalizado</option>
+          </select>
+
+          <!-- City / Region Filter -->
+          <select aria-label="Filtro de ciudad o región" class="bg-canvas-light border border-border-fine rounded-xl px-3 py-1.5 text-[12.5px] font-medium text-ink-primary focus:outline-none focus:ring-2 focus:ring-coral/25">
+            <option selected>Todas las regiones</option>
+            <option>Guanajuato</option>
+            <option>León</option>
+            <option>San Miguel de Allende</option>
+            <option>Querétaro</option>
+            <option>Ciudad de México</option>
+          </select>
+
+          <!-- General System Status -->
+          <div class="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-result-green-bg border border-emerald-200/70">
+            <span class="w-2 h-2 rounded-full bg-result-green"></span>
+            <span class="text-[12px] font-semibold text-result-green">Sistema operativo</span>
+          </div>
+
+          <!-- Notifications with Counter -->
+          <button type="button" class="relative p-2 rounded-xl bg-canvas-light border border-border-fine text-ink-primary hover:bg-gray-100" aria-label="Notificaciones, 7 pendientes">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+            <span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-coral text-white text-[10px] font-bold flex items-center justify-center tabular-nums">7</span>
+          </button>
+
+          <!-- Admin Avatar -->
+          <button type="button" class="flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl hover:bg-canvas-light">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBbEObiEP4RRDMv-vcBYhzUb7T-s5xJTGhMey_E1vvHN-GkRqzdwIzYNXYA97gPXxTNw1hJ7Q6meb00AeS5xMShO1OtsI76qhV1Qc_F_sESotL8Jg45cWCoQyVoZS8ePAGUOuzqvGOhPZezjipnDTEDIcKFgTaLlRgwFs3Hc9s2l5GLVinOD760t7uSOy4oj-CfFzQpyVoQQnBP_KFcWIqQMlaodbdREmzx3v46ylGRYyew3hua0NoRVnkGbRzq2hTrvA" alt="Administrador Diezd10" class="w-8 h-8 rounded-full object-cover border border-border-fine" data-stitch-original-src="1075777d04d8481f===../../images/cafe_patio_claro_avatar.jpg">
+            <div class="hidden 2xl:block text-left">
+              <p class="text-[12.5px] font-semibold text-ink-primary leading-none">A. Morales</p>
+              <p class="text-[10.5px] text-ink-secondary mt-0.5">Admin</p>
+            </div>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Dashboard Content -->
+      <main id="resumen" class="flex-1 px-6 py-5">
+        <div class="max-w-[1400px] mx-auto flex flex-col gap-5">
+
+          <!-- 4. Resumen ejecutivo: 6 KPI Cards -->
+          <section id="indicadores" aria-label="Resumen ejecutivo" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+            <!-- KPI 1: Usuarios registrados -->
+            <article class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0"></path><circle cx="10" cy="8" r="5"></circle><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"></path></svg>
+                </span>
+                <span class="text-[10px] font-semibold text-ink-muted uppercase">DEMO</span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">12,480</p>
+                <p class="text-[12.5px] text-ink-secondary mt-1.5">Usuarios registrados</p>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-result-green bg-result-green-bg px-2 py-0.5 rounded-full tabular-nums">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"></path></svg>
+                  +12.5%
+                </span>
+                <svg class="w-14 h-5" viewBox="0 0 56 20"><polyline points="2,16 14,13 26,14 38,8 54,4" fill="none" stroke="#24965B" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+              </div>
+            </article>
+
+            <!-- KPI 2: Suscripciones activas -->
+            <article class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg>
+                </span>
+                <span class="text-[10px] font-semibold text-ink-muted uppercase">DEMO</span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">184</p>
+                <p class="text-[12.5px] text-ink-secondary mt-1.5">Suscripciones activas</p>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-result-green bg-result-green-bg px-2 py-0.5 rounded-full tabular-nums">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"></path></svg>
+                  +8.3%
+                </span>
+                <svg class="w-14 h-5" viewBox="0 0 56 20"><polyline points="2,15 16,14 28,11 42,9 54,5" fill="none" stroke="#24965B" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+              </div>
+            </article>
+
+            <!-- KPI 3: Perfiles públicos -->
+            <article class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8c0 3.613-3.869 7.429-5.393 8.795a1 1 0 0 1-1.214 0C9.87 15.429 6 11.613 6 8a6 6 0 0 1 12 0"></path><circle cx="12" cy="8" r="2"></circle><path d="M8.714 14h-3.71a1 1 0 0 0-.948.683l-2.004 6A1 1 0 0 0 3 22h18a1 1 0 0 0 .948-1.316l-2-6a1 1 0 0 0-.949-.684h-3.712"></path></svg>
+                </span>
+                <span class="text-[10px] font-semibold text-ink-muted uppercase">DEMO</span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">1,256</p>
+                <p class="text-[12.5px] text-ink-secondary mt-1.5">Perfiles públicos</p>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-result-green bg-result-green-bg px-2 py-0.5 rounded-full tabular-nums">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"></path></svg>
+                  +15.2%
+                </span>
+                <svg class="w-14 h-5" viewBox="0 0 56 20"><polyline points="2,17 14,15 26,11 40,7 54,3" fill="none" stroke="#24965B" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+              </div>
+            </article>
+
+            <!-- KPI 4: Contenido publicado -->
+            <article class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg>
+                </span>
+                <span class="text-[10px] font-semibold text-ink-muted uppercase">DEMO</span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">3,842</p>
+                <p class="text-[12.5px] text-ink-secondary mt-1.5">Contenido publicado</p>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-result-green bg-result-green-bg px-2 py-0.5 rounded-full tabular-nums">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"></path></svg>
+                  +18.4%
+                </span>
+                <svg class="w-14 h-5" viewBox="0 0 56 20"><polyline points="2,18 15,14 27,12 40,6 54,2" fill="none" stroke="#24965B" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+              </div>
+            </article>
+
+            <!-- KPI 5: Ingresos recurrentes mensuales -->
+            <article class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>
+                </span>
+                <span class="text-[10px] font-semibold text-ink-muted uppercase">DEMO</span>
+              </div>
+              <div>
+                <p class="text-[24px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">$86,400 <span class="text-[12px] font-semibold text-ink-secondary">MXN</span></p>
+                <p class="text-[12.5px] text-ink-secondary mt-1.5">Ingresos recurrentes</p>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-result-green bg-result-green-bg px-2 py-0.5 rounded-full tabular-nums">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"></path></svg>
+                  +10.6%
+                </span>
+                <svg class="w-14 h-5" viewBox="0 0 56 20"><polyline points="2,16 14,12 28,13 40,7 54,4" fill="none" stroke="#FF4D5A" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+              </div>
+            </article>
+
+            <!-- KPI 6: Margen operativo -->
+            <article class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"></path><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path></svg>
+                </span>
+                <span class="text-[10px] font-semibold text-ink-muted uppercase">DEMO</span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">68%</p>
+                <p class="text-[12.5px] text-ink-secondary mt-1.5">Margen operativo</p>
+              </div>
+              <p class="text-[11px] text-ink-secondary leading-snug">Ingresos menos costos operativos registrados</p>
+            </article>
+          </section>
+
+          <!-- 15. Acciones rápidas (Direct Operational Access) -->
+          <section aria-label="Acciones rápidas de administración" class="bg-card-white rounded-[15px] p-4 border border-border-fine shadow-admin-card">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <h2 class="text-[14px] font-semibold text-ink-primary">Acciones rápidas</h2>
+              <span class="text-[11.5px] text-ink-secondary">Las operaciones sensibles solicitan confirmación y quedan en auditoría</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <button type="button" data-action="Revisar contenido" class="admin-action-btn flex items-center gap-3 p-2.5 rounded-xl border border-border-fine hover:border-coral/40 hover:bg-coral-soft/50 transition-colors text-left">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                </span>
+                <span class="text-[12.5px] font-semibold text-ink-primary leading-tight">Revisar contenido</span>
+              </button>
+
+              <button type="button" data-action="Revisar evidencias" class="admin-action-btn flex items-center gap-3 p-2.5 rounded-xl border border-border-fine hover:border-coral/40 hover:bg-coral-soft/50 transition-colors text-left">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m9 15 2 2 4-4"></path></svg>
+                </span>
+                <span class="text-[12.5px] font-semibold text-ink-primary leading-tight">Revisar evidencias</span>
+              </button>
+
+              <button type="button" data-action="Gestionar perfiles" class="admin-action-btn flex items-center gap-3 p-2.5 rounded-xl border border-border-fine hover:border-coral/40 hover:bg-coral-soft/50 transition-colors text-left">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8c0 3.613-3.869 7.429-5.393 8.795a1 1 0 0 1-1.214 0C9.87 15.429 6 11.613 6 8a6 6 0 0 1 12 0"></path><circle cx="12" cy="8" r="2"></circle><path d="M8.714 14h-3.71a1 1 0 0 0-.948.683l-2.004 6A1 1 0 0 0 3 22h18a1 1 0 0 0 .948-1.316l-2-6a1 1 0 0 0-.949-.684h-3.712"></path></svg>
+                </span>
+                <span class="text-[12.5px] font-semibold text-ink-primary leading-tight">Gestionar perfiles</span>
+              </button>
+
+              <button type="button" data-action="Consultar ingresos" class="admin-action-btn flex items-center gap-3 p-2.5 rounded-xl border border-border-fine hover:border-coral/40 hover:bg-coral-soft/50 transition-colors text-left">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>
+                </span>
+                <span class="text-[12.5px] font-semibold text-ink-primary leading-tight">Consultar ingresos</span>
+              </button>
+
+              <button type="button" data-action="Consultar errores" class="admin-action-btn flex items-center gap-3 p-2.5 rounded-xl border border-border-fine hover:border-coral/40 hover:bg-coral-soft/50 transition-colors text-left">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg>
+                </span>
+                <span class="text-[12.5px] font-semibold text-ink-primary leading-tight">Consultar errores</span>
+              </button>
+
+              <button type="button" data-action="Gestionar planes" class="admin-action-btn flex items-center gap-3 p-2.5 rounded-xl border border-border-fine hover:border-coral/40 hover:bg-coral-soft/50 transition-colors text-left">
+                <span class="w-9 h-9 rounded-full bg-coral-tint text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg>
+                </span>
+                <span class="text-[12.5px] font-semibold text-ink-primary leading-tight">Gestionar planes</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 5 & 6. Financial Main Chart (2/3) + Distribución de suscripciones (1/3) -->
+          <section class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+
+            <!-- 5. Ingresos y costos operativos (8 cols) -->
+            <article class="xl:col-span-8 bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">Ingresos y costos operativos</h2>
+                    <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO</span>
+                  </div>
+                  <p class="text-[12.5px] text-ink-secondary mt-0.5">Comportamiento financiero de la plataforma (MXN)</p>
+                </div>
+                <select aria-label="Periodo financiero" class="bg-canvas-light border border-border-fine rounded-xl px-3 py-1.5 text-[12px] font-medium text-ink-primary">
+                  <option>Últimos 6 meses</option>
+                  <option>Últimos 12 meses</option>
+                  <option>Año en curso</option>
+                </select>
+              </div>
+
+              <!-- Totals Strip -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 p-3.5 rounded-xl bg-canvas-light border border-border-fine">
+                <div>
+                  <p class="text-[11.5px] text-ink-secondary flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-coral"></span>Total de ingresos</p>
+                  <p class="text-[18px] font-bold text-ink-primary tabular-nums mt-0.5">$86,400 MXN</p>
+                </div>
+                <div>
+                  <p class="text-[11.5px] text-ink-secondary flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cost-slate"></span>Total de costos</p>
+                  <p class="text-[18px] font-bold text-ink-primary tabular-nums mt-0.5">$27,648 MXN</p>
+                </div>
+                <div>
+                  <p class="text-[11.5px] text-ink-secondary flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-result-green"></span>Resultado operativo estimado</p>
+                  <p class="text-[18px] font-bold text-result-green tabular-nums mt-0.5">$58,752 MXN</p>
+                </div>
+              </div>
+
+              <!-- Interactive SVG Chart with Hover Tooltip -->
+              <div class="relative w-full">
+                <div id="fin-tooltip" class="hidden pointer-events-none absolute z-10 bg-sidebar-dark text-white text-[11.5px] rounded-xl px-3 py-2 shadow-lg"></div>
+                <svg viewBox="0 0 760 225" class="w-full h-[225px]" role="img" aria-label="Gráfica de ingresos, costos operativos y resultado operativo">
+                  <defs>
+                    <linearGradient id="finCoralGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#FF4D5A" stop-opacity="0.18"></stop>
+                      <stop offset="100%" stop-color="#FF4D5A" stop-opacity="0"></stop>
+                    </linearGradient>
+                    <linearGradient id="finGreenGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#24965B" stop-opacity="0.14"></stop>
+                      <stop offset="100%" stop-color="#24965B" stop-opacity="0"></stop>
+                    </linearGradient>
+                  </defs>
+                  <g stroke="#E8E8EC" stroke-width="1">
+                    <line x1="52" y1="22" x2="738" y2="22"></line>
+                    <line x1="52" y1="68" x2="738" y2="68"></line>
+                    <line x1="52" y1="114" x2="738" y2="114"></line>
+                    <line x1="52" y1="160" x2="738" y2="160"></line>
+                    <line x1="52" y1="196" x2="738" y2="196"></line>
+                  </g>
+                  <g fill="#72727A" font-size="11" font-family="Inter, sans-serif">
+                    <text x="4" y="26">$100k</text>
+                    <text x="8" y="72">$75k</text>
+                    <text x="8" y="118">$50k</text>
+                    <text x="8" y="164">$25k</text>
+                    <text x="26" y="200">$0</text>
+                  </g>
+                  <!-- Ingresos Area + Line (#FF4D5A) -->
+                  <path d="M60 124 C 150 112, 220 96, 300 90 C 380 84, 460 66, 540 58 C 620 50, 680 38, 730 32 L 730 196 L 60 196 Z" fill="url(#finCoralGrad)"></path>
+                  <path d="M60 124 C 150 112, 220 96, 300 90 C 380 84, 460 66, 540 58 C 620 50, 680 38, 730 32" fill="none" stroke="#FF4D5A" stroke-width="2.5" stroke-linecap="round"></path>
+
+                  <!-- Resultado Operativo Area + Line (#24965B) -->
+                  <path d="M60 148 C 150 138, 220 126, 300 120 C 380 114, 460 100, 540 94 C 620 88, 680 80, 730 74 L 730 196 L 60 196 Z" fill="url(#finGreenGrad)"></path>
+                  <path d="M60 148 C 150 138, 220 126, 300 120 C 380 114, 460 100, 540 94 C 620 88, 680 80, 730 74" fill="none" stroke="#24965B" stroke-width="2.2" stroke-linecap="round"></path>
+
+                  <!-- Costos Operativos Line (#94A3B8) -->
+                  <path d="M60 168 C 150 165, 220 160, 300 158 C 380 156, 460 152, 540 150 C 620 148, 680 146, 730 144" fill="none" stroke="#94A3B8" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"></path>
+
+                  <!-- Interactive Hover Points -->
+                  <g class="fin-hover-group cursor-pointer" data-month="Jul" data-ing="$48,200" data-cos="$18,100" data-res="$30,100">
+                    <circle cx="60" cy="124" r="4.5" fill="#FF4D5A" stroke="#FFF" stroke-width="2"></circle>
+                  </g>
+                  <g class="fin-hover-group cursor-pointer" data-month="Ago" data-ing="$56,800" data-cos="$19,900" data-res="$36,900">
+                    <circle cx="195" cy="104" r="4.5" fill="#FF4D5A" stroke="#FFF" stroke-width="2"></circle>
+                  </g>
+                  <g class="fin-hover-group cursor-pointer" data-month="Sep" data-ing="$64,100" data-cos="$21,500" data-res="$42,600">
+                    <circle cx="330" cy="87" r="4.5" fill="#FF4D5A" stroke="#FFF" stroke-width="2"></circle>
+                  </g>
+                  <g class="fin-hover-group cursor-pointer" data-month="Oct" data-ing="$72,900" data-cos="$24,200" data-res="$48,700">
+                    <circle cx="465" cy="65" r="4.5" fill="#FF4D5A" stroke="#FFF" stroke-width="2"></circle>
+                  </g>
+                  <g class="fin-hover-group cursor-pointer" data-month="Nov" data-ing="$79,500" data-cos="$26,100" data-res="$53,400">
+                    <circle cx="600" cy="48" r="4.5" fill="#FF4D5A" stroke="#FFF" stroke-width="2"></circle>
+                  </g>
+                  <g class="fin-hover-group cursor-pointer" data-month="Dic" data-ing="$86,400" data-cos="$27,648" data-res="$58,752">
+                    <circle cx="730" cy="32" r="5" fill="#FF4D5A" stroke="#FFF" stroke-width="2"></circle>
+                  </g>
+
+                  <g fill="#72727A" font-size="11" font-family="Inter, sans-serif">
+                    <text x="52" y="216">Jul</text>
+                    <text x="184" y="216">Ago</text>
+                    <text x="320" y="216">Sep</text>
+                    <text x="454" y="216">Oct</text>
+                    <text x="590" y="216">Nov</text>
+                    <text x="716" y="216">Dic</text>
+                  </g>
+                </svg>
+              </div>
+            </article>
+
+            <!-- 6. Distribución de suscripciones (4 cols) -->
+            <article class="xl:col-span-4 bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">Distribución de suscripciones</h2>
+                    <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO</span>
+                  </div>
+                  <p class="text-[12px] text-ink-secondary mt-0.5">Cuentas activas por modalidad</p>
+                </div>
+              </div>
+
+              <!-- View Switcher -->
+              <div class="inline-flex bg-canvas-light p-1 rounded-xl border border-border-fine mb-4 self-start">
+                <button type="button" data-subview="general" class="sub-view-btn px-2.5 py-1 rounded-lg text-[11.5px] font-semibold bg-card-white text-ink-primary shadow-sm">Gratuitos vs. Pago</button>
+                <button type="button" data-subview="plan" class="sub-view-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-ink-secondary">Por plan</button>
+              </div>
+
+              <!-- Donut Chart -->
+              <div class="flex justify-center my-2">
+                <div class="relative w-44 h-44 flex items-center justify-center">
+                  <svg id="sub-donut-svg" viewBox="0 0 180 180" class="w-full h-full -rotate-90" role="img" aria-label="Distribución de suscripciones">
+                    <circle cx="90" cy="90" r="66" fill="none" stroke="#E8E8EC" stroke-width="22"></circle>
+                    <!-- Pago: 1.5% visual + emphasis slice (let's show 184 pago vs 12,296 gratuitos proportionally with clear minimum arc or exact by segment) -->
+                    <circle id="sub-arc-1" cx="90" cy="90" r="66" fill="none" stroke="#D1D5DB" stroke-width="22" stroke-dasharray="394 414.69" stroke-dashoffset="0"></circle>
+                    <circle id="sub-arc-2" cx="90" cy="90" r="66" fill="none" stroke="#FF4D5A" stroke-width="22" stroke-dasharray="20.69 414.69" stroke-dashoffset="-394"></circle>
+                    <circle id="sub-arc-3" cx="90" cy="90" r="66" fill="none" stroke="#FDA4AF" stroke-width="22" stroke-dasharray="0 414.69" stroke-dashoffset="0"></circle>
+                  </svg>
+                  <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span id="sub-center-total" class="text-[22px] font-bold text-ink-primary tabular-nums leading-none">12,480</span>
+                    <span id="sub-center-label" class="text-[11px] text-ink-secondary mt-1">Cuentas totales</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Legend -->
+              <div id="sub-legend-general" class="space-y-2.5 mt-3 text-[12.5px]">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-coral"></span>Suscripciones de pago</span>
+                  <span class="font-semibold text-ink-primary tabular-nums">184 (1.5%)</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#D1D5DB]"></span>Usuarios gratuitos</span>
+                  <span class="font-semibold text-ink-primary tabular-nums">12,296 (98.5%)</span>
+                </div>
+              </div>
+
+              <div id="sub-legend-plan" class="hidden space-y-2.5 mt-3 text-[12.5px]">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-coral"></span>Nivel organizacional</span>
+                  <span class="font-semibold text-ink-primary tabular-nums">46 (25.0%)</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#FDA4AF]"></span>Nivel comercial</span>
+                  <span class="font-semibold text-ink-primary tabular-nums">92 (50.0%)</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#9CA3AF]"></span>Nivel creador</span>
+                  <span class="font-semibold text-ink-primary tabular-nums">46 (25.0%)</span>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <!-- 14, 11, 12. Priority Operational Row: Alertas administrativas (4) + Pendientes de revisión (4) + Estado del sistema (4) -->
+          <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+
+            <!-- 14. Alertas administrativas -->
+            <article class="lg:col-span-4 bg-card-white rounded-[16px] p-5 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-3.5">
+                  <h2 class="text-[15px] font-semibold text-ink-primary">Alertas administrativas</h2>
+                  <span class="px-2 py-0.5 rounded-full bg-crit-red-bg text-crit-red text-[11px] font-semibold tabular-nums">2 críticas</span>
+                </div>
+                <div class="space-y-2.5 text-[12.5px]">
+                  <div class="p-3 rounded-xl bg-crit-red-bg border border-red-200/80 flex items-start justify-between gap-2.5">
+                    <div class="flex items-start gap-2.5">
+                      <svg class="w-4 h-4 text-crit-red shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                      <span class="font-medium text-ink-primary">Aumento inesperado del costo de IA (+24%)</span>
+                    </div>
+                    <a href="#consumo-ia" class="text-[11.5px] font-semibold text-crit-red hover:underline shrink-0">Revisar</a>
+                  </div>
+
+                  <div class="p-3 rounded-xl bg-crit-red-bg border border-red-200/80 flex items-start justify-between gap-2.5">
+                    <div class="flex items-start gap-2.5">
+                      <svg class="w-4 h-4 text-crit-red shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg>
+                      <span class="font-medium text-ink-primary">4 procesamientos multimedia fallidos</span>
+                    </div>
+                    <a href="#infra" class="text-[11.5px] font-semibold text-crit-red hover:underline shrink-0">Ver cola</a>
+                  </div>
+
+                  <div class="p-3 rounded-xl bg-warn-amber-bg border border-amber-200/80 flex items-start justify-between gap-2.5">
+                    <div class="flex items-start gap-2.5">
+                      <svg class="w-4 h-4 text-warn-amber shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                      <span class="font-medium text-ink-primary">17 evidencias pendientes de revisión</span>
+                    </div>
+                    <a href="#moderacion" class="text-[11.5px] font-semibold text-warn-amber hover:underline shrink-0">Evidencias</a>
+                  </div>
+
+                  <div class="p-3 rounded-xl bg-warn-amber-bg border border-amber-200/80 flex items-start justify-between gap-2.5">
+                    <div class="flex items-start gap-2.5">
+                      <svg class="w-4 h-4 text-warn-amber shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+                      <span class="font-medium text-ink-primary">3 pagos no conciliados y 2 docs con error</span>
+                    </div>
+                    <a href="#actividad" class="text-[11.5px] font-semibold text-warn-amber hover:underline shrink-0">Finanzas</a>
+                  </div>
+
+                  <div class="p-3 rounded-xl bg-canvas-light border border-border-fine flex items-start justify-between gap-2.5">
+                    <div class="flex items-start gap-2.5">
+                      <svg class="w-4 h-4 text-ink-secondary shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+                      <span class="font-medium text-ink-primary">Almacenamiento al 84% · Cuotas gratuitas al 89%</span>
+                    </div>
+                    <a href="#infra" class="text-[11.5px] font-semibold text-coral hover:underline shrink-0">Ajustar</a>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- 11. Pendientes de revisión -->
+            <article id="moderacion" class="lg:col-span-4 bg-card-white rounded-[16px] p-5 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-3.5">
+                  <h2 class="text-[15px] font-semibold text-ink-primary">Pendientes de revisión</h2>
+                  <span class="text-[11px] font-semibold text-ink-secondary tabular-nums">DEMO</span>
+                </div>
+                <div class="divide-y divide-border-fine text-[13px]">
+                  <a href="#" class="flex items-center justify-between py-2.5 hover:bg-canvas-light/70 px-1.5 rounded-lg transition-colors">
+                    <span class="flex items-center gap-2.5 font-medium text-ink-primary">
+                      <svg class="w-4 h-4 text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg>
+                      Contenido pendiente
+                    </span>
+                    <span class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warn-amber-bg text-warn-amber">En revisión</span>
+                      <span class="font-bold text-ink-primary tabular-nums">42</span>
+                    </span>
+                  </a>
+
+                  <a href="#" class="flex items-center justify-between py-2.5 hover:bg-canvas-light/70 px-1.5 rounded-lg transition-colors">
+                    <span class="flex items-center gap-2.5 font-medium text-ink-primary">
+                      <svg class="w-4 h-4 text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                      Reclamaciones de perfiles
+                    </span>
+                    <span class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-crit-red-bg text-crit-red">Prioritario</span>
+                      <span class="font-bold text-ink-primary tabular-nums">8</span>
+                    </span>
+                  </a>
+
+                  <a href="#" class="flex items-center justify-between py-2.5 hover:bg-canvas-light/70 px-1.5 rounded-lg transition-colors">
+                    <span class="flex items-center gap-2.5 font-medium text-ink-primary">
+                      <svg class="w-4 h-4 text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m9 15 2 2 4-4"></path></svg>
+                      Evidencias pendientes
+                    </span>
+                    <span class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-canvas-light text-ink-secondary">Pendiente</span>
+                      <span class="font-bold text-ink-primary tabular-nums">17</span>
+                    </span>
+                  </a>
+
+                  <a href="#" class="flex items-center justify-between py-2.5 hover:bg-canvas-light/70 px-1.5 rounded-lg transition-colors">
+                    <span class="flex items-center gap-2.5 font-medium text-ink-primary">
+                      <svg class="w-4 h-4 text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" x2="4" y1="22" y2="15"></line></svg>
+                      Reportes de usuarios
+                    </span>
+                    <span class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-crit-red-bg text-crit-red">Prioritario</span>
+                      <span class="font-bold text-ink-primary tabular-nums">11</span>
+                    </span>
+                  </a>
+
+                  <a href="#" class="flex items-center justify-between py-2.5 hover:bg-canvas-light/70 px-1.5 rounded-lg transition-colors">
+                    <span class="flex items-center gap-2.5 font-medium text-ink-primary">
+                      <svg class="w-4 h-4 text-ink-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                      Discrepancias de información
+                    </span>
+                    <span class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-result-green-bg text-result-green">Resuelto</span>
+                      <span class="font-bold text-ink-primary tabular-nums">5</span>
+                    </span>
+                  </a>
+                </div>
+              </div>
+
+              <button type="button" data-action="Abrir bandeja de revisión" class="admin-action-btn mt-4 w-full py-2.5 rounded-xl bg-coral hover:bg-coral-hover text-white text-[13px] font-semibold transition-colors">Abrir bandeja de revisión</button>
+            </article>
+
+            <!-- 12. Estado del sistema (Infraestructura) -->
+            <article id="infra" class="lg:col-span-4 bg-card-white rounded-[16px] p-5 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-3.5">
+                  <h2 class="text-[15px] font-semibold text-ink-primary">Estado del sistema</h2>
+                  <span class="text-[11px] font-semibold text-ink-secondary">DEMO</span>
+                </div>
+
+                <ul class="space-y-2 text-[12.5px]">
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Base de datos</span>
+                    <span class="inline-flex items-center gap-1.5 text-result-green font-semibold"><span class="w-2 h-2 rounded-full bg-result-green"></span>Operativo</span>
+                  </li>
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Automatizaciones</span>
+                    <span class="inline-flex items-center gap-1.5 text-result-green font-semibold"><span class="w-2 h-2 rounded-full bg-result-green"></span>Operativo</span>
+                  </li>
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Procesamiento multimedia</span>
+                    <span class="inline-flex items-center gap-1.5 text-warn-amber font-semibold"><span class="w-2 h-2 rounded-full bg-warn-amber"></span>Rendimiento reducido</span>
+                  </li>
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Almacenamiento</span>
+                    <span class="inline-flex items-center gap-1.5 text-result-green font-semibold"><span class="w-2 h-2 rounded-full bg-result-green"></span>Operativo</span>
+                  </li>
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Proveedores de IA</span>
+                    <span class="inline-flex items-center gap-1.5 text-result-green font-semibold"><span class="w-2 h-2 rounded-full bg-result-green"></span>Operativo</span>
+                  </li>
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Asistente Diezd10</span>
+                    <span class="inline-flex items-center gap-1.5 text-result-green font-semibold"><span class="w-2 h-2 rounded-full bg-result-green"></span>Operativo</span>
+                  </li>
+                  <li class="flex items-center justify-between">
+                    <span class="text-ink-primary font-medium">Sistema de pagos</span>
+                    <span class="inline-flex items-center gap-1.5 text-result-green font-semibold"><span class="w-2 h-2 rounded-full bg-result-green"></span>Operativo</span>
+                  </li>
+                </ul>
+
+                <!-- Queue & Cost Metrics (no simulated progress bars) -->
+                <div class="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-border-fine text-[12px]">
+                  <div class="p-2 rounded-lg bg-canvas-light">
+                    <span class="text-ink-secondary block">Trabajos en cola</span>
+                    <strong class="text-ink-primary tabular-nums">14</strong>
+                  </div>
+                  <div class="p-2 rounded-lg bg-canvas-light">
+                    <span class="text-ink-secondary block">Procesándose</span>
+                    <strong class="text-ink-primary tabular-nums">6</strong>
+                  </div>
+                  <div class="p-2 rounded-lg bg-crit-red-bg">
+                    <span class="text-crit-red block">Fallidos</span>
+                    <strong class="text-crit-red tabular-nums">4</strong>
+                  </div>
+                  <div class="p-2 rounded-lg bg-canvas-light">
+                    <span class="text-ink-secondary block">Almacenamiento</span>
+                    <strong class="text-ink-primary tabular-nums">420 GB</strong>
+                  </div>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-[12px] px-1">
+                  <span class="text-ink-secondary">Costo operativo del periodo</span>
+                  <strong class="text-ink-primary tabular-nums">$27,648 MXN</strong>
+                </div>
+              </div>
+
+              <button type="button" data-action="Ver operaciones de infraestructura" class="admin-action-btn mt-3 w-full py-2 rounded-xl border border-border-fine bg-canvas-light hover:bg-gray-100 text-[12.5px] font-semibold text-ink-primary transition-colors">Ver operaciones</button>
+            </article>
+          </section>
+
+          <!-- 7 & 8. Consumo de IA (6 cols) + Crecimiento de la comunidad (6 cols) -->
+          <section id="consumo-ia" class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+
+            <!-- 7. Consumo de inteligencia artificial -->
+            <article class="xl:col-span-6 bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">Consumo de inteligencia artificial</h2>
+                    <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO</span>
+                  </div>
+                  <p class="text-[12px] text-ink-secondary mt-0.5">Comparativa por servicio de IA</p>
+                </div>
+                <div class="inline-flex bg-canvas-light p-1 rounded-xl border border-border-fine">
+                  <button type="button" data-aimode="cost" class="ai-mode-btn px-2.5 py-1 rounded-lg text-[11.5px] font-semibold bg-card-white text-ink-primary shadow-sm">Costo (MXN)</button>
+                  <button type="button" data-aimode="ops" class="ai-mode-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-ink-secondary">Operaciones</button>
+                </div>
+              </div>
+
+              <div id="ai-bars-container" class="space-y-3 text-[12.5px]">
+                <!-- Rendered by JS or default markup -->
+              </div>
+            </article>
+
+            <!-- 8. Crecimiento de la comunidad -->
+            <article class="xl:col-span-6 bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card flex flex-col justify-between">
+              <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">Crecimiento de la comunidad</h2>
+                    <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO</span>
+                  </div>
+                  <p class="text-[12px] text-ink-secondary mt-0.5">Registros, usuarios activos y recurrentes</p>
+                </div>
+                <select aria-label="Filtro temporal comunidad" class="bg-canvas-light border border-border-fine rounded-xl px-2.5 py-1 text-[11.5px] font-medium text-ink-primary">
+                  <option>Últimos 30 días</option>
+                  <option>Últimos 90 días</option>
+                </select>
+              </div>
+
+              <div class="grid grid-cols-3 gap-3 mb-4">
+                <div class="p-3 rounded-xl bg-canvas-light border border-border-fine">
+                  <span class="text-[11px] text-ink-secondary block">Nuevos registros</span>
+                  <strong class="text-[17px] font-bold text-ink-primary tabular-nums">1,384</strong>
+                  <span class="text-[11px] font-semibold text-result-green block">+12.5%</span>
+                </div>
+                <div class="p-3 rounded-xl bg-canvas-light border border-border-fine">
+                  <span class="text-[11px] text-ink-secondary block">Usuarios activos</span>
+                  <strong class="text-[17px] font-bold text-ink-primary tabular-nums">5,920</strong>
+                  <span class="text-[11px] font-semibold text-result-green block">+9.1%</span>
+                </div>
+                <div class="p-3 rounded-xl bg-canvas-light border border-border-fine">
+                  <span class="text-[11px] text-ink-secondary block">Tasa de retorno (Demo)</span>
+                  <strong class="text-[17px] font-bold text-ink-primary tabular-nums">41%</strong>
+                  <span class="text-[11px] text-ink-secondary block">Dato ilustrativo</span>
+                </div>
+              </div>
+
+              <svg viewBox="0 0 540 165" class="w-full h-[165px]" role="img" aria-label="Gráfica de crecimiento de la comunidad">
+                <g stroke="#E8E8EC" stroke-width="1">
+                  <line x1="36" y1="20" x2="520" y2="20"></line>
+                  <line x1="36" y1="60" x2="520" y2="60"></line>
+                  <line x1="36" y1="100" x2="520" y2="100"></line>
+                  <line x1="36" y1="136" x2="520" y2="136"></line>
+                </g>
+                <!-- Usuarios activos (#FF4D5A) -->
+                <path d="M40 112 C 120 96, 200 84, 280 72 C 360 60, 440 42, 515 28" fill="none" stroke="#FF4D5A" stroke-width="2.4" stroke-linecap="round"></path>
+                <!-- Usuarios recurrentes (#202024) -->
+                <path d="M40 124 C 120 118, 200 108, 280 96 C 360 88, 440 76, 515 64" fill="none" stroke="#202024" stroke-width="2" stroke-linecap="round"></path>
+                <!-- Nuevos registros (#24965B) -->
+                <path d="M40 130 C 120 126, 200 120, 280 114 C 360 108, 440 102, 515 92" fill="none" stroke="#24965B" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"></path>
+                <g fill="#72727A" font-size="10.5" font-family="Inter, sans-serif">
+                  <text x="40" y="155">Sem 1</text>
+                  <text x="190" y="155">Sem 2</text>
+                  <text x="345" y="155">Sem 3</text>
+                  <text x="488" y="155">Sem 4</text>
+                </g>
+              </svg>
+
+              <div class="flex flex-wrap items-center gap-4 text-[11.5px] text-ink-secondary pt-2">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-coral"></span>Usuarios activos</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-ink-primary"></span>Usuarios recurrentes</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-result-green"></span>Nuevos registros</span>
+              </div>
+            </article>
+          </section>
+
+          <!-- 9 & 10. Inteligencia urbana (7 cols) + Cobertura geográfica (5 cols) -->
+          <section class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+
+            <!-- 9. ¿Qué están buscando las personas? -->
+            <article class="xl:col-span-7 bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card flex flex-col gap-5">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">¿Qué están buscando las personas?</h2>
+                    <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO · Anonimizado</span>
+                  </div>
+                  <p class="text-[12px] text-ink-secondary mt-0.5">Inteligencia urbana agregada por categorías de interés y consultas sin resolver</p>
+                </div>
+              </div>
+
+              <!-- Horizontal Interest Bars -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[12.5px]">
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Gastronomía</span><span class="font-semibold tabular-nums">3,420</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-coral rounded-full" style="width: 92%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Senderismo</span><span class="font-semibold tabular-nums">2,890</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-coral rounded-full" style="width: 78%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Eventos</span><span class="font-semibold tabular-nums">2,510</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-coral/85 rounded-full" style="width: 68%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Historia</span><span class="font-semibold tabular-nums">2,140</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-coral/80 rounded-full" style="width: 58%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Servicios</span><span class="font-semibold tabular-nums">1,860</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-ink-primary/80 rounded-full" style="width: 50%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Cultura</span><span class="font-semibold tabular-nums">1,690</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-ink-primary/75 rounded-full" style="width: 45%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Deportes</span><span class="font-semibold tabular-nums">1,210</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-cost-slate rounded-full" style="width: 33%;"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-medium text-ink-primary">Accesibilidad</span><span class="font-semibold tabular-nums">1,080</span></div>
+                  <div class="h-2 bg-canvas-light rounded-full overflow-hidden"><div class="h-full bg-result-green rounded-full" style="width: 29%;"></div></div>
+                </div>
+              </div>
+
+              <!-- Unresolved Queries Table -->
+              <div>
+                <h3 class="text-[13px] font-semibold text-ink-primary mb-2">Consultas sin resolver</h3>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse text-[12px]">
+                    <thead>
+                      <tr class="border-b border-border-fine text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
+                        <th class="py-2 pr-2">Necesidad detectada</th>
+                        <th class="py-2 px-2">Ciudad / región</th>
+                        <th class="py-2 px-2">Frecuencia</th>
+                        <th class="py-2 px-2">Motivo</th>
+                        <th class="py-2 pl-2 text-right">Tendencia</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border-fine">
+                      <tr>
+                        <td class="py-2.5 pr-2 font-medium text-ink-primary">Rutas de senderismo con información de accesibilidad</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">Guanajuato</td>
+                        <td class="py-2.5 px-2 font-semibold tabular-nums">148</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">Sin evidencia</td>
+                        <td class="py-2.5 pl-2 text-right font-semibold text-result-green tabular-nums">+28%</td>
+                      </tr>
+                      <tr>
+                        <td class="py-2.5 pr-2 font-medium text-ink-primary">Actividades familiares gratuitas</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">León</td>
+                        <td class="py-2.5 px-2 font-semibold tabular-nums">119</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">Baja cobertura</td>
+                        <td class="py-2.5 pl-2 text-right font-semibold text-result-green tabular-nums">+19%</td>
+                      </tr>
+                      <tr>
+                        <td class="py-2.5 pr-2 font-medium text-ink-primary">Restaurantes con espacios tranquilos</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">Querétaro</td>
+                        <td class="py-2.5 px-2 font-semibold tabular-nums">94</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">Atributo faltante</td>
+                        <td class="py-2.5 pl-2 text-right font-semibold text-result-green tabular-nums">+14%</td>
+                      </tr>
+                      <tr>
+                        <td class="py-2.5 pr-2 font-medium text-ink-primary">Eventos con información en lengua de señas</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">CDMX</td>
+                        <td class="py-2.5 px-2 font-semibold tabular-nums">82</td>
+                        <td class="py-2.5 px-2 text-ink-secondary">Sin verificación</td>
+                        <td class="py-2.5 pl-2 text-right font-semibold text-warn-amber tabular-nums">+31%</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </article>
+
+            <!-- 10. Cobertura de Diezd10 -->
+            <article class="xl:col-span-5 bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">Cobertura de Diezd10</h2>
+                    <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO</span>
+                  </div>
+                  <select aria-label="Capa de cobertura" class="bg-canvas-light border border-border-fine rounded-xl px-2.5 py-1 text-[11.5px] font-medium text-ink-primary">
+                    <option selected>Perfiles registrados</option>
+                    <option>Contenido publicado</option>
+                    <option>Demanda de usuarios</option>
+                    <option>Evidencias disponibles</option>
+                    <option>Información faltante</option>
+                  </select>
+                </div>
+                <p class="text-[12px] text-ink-secondary">Concentración demostrativa por ciudad en México</p>
+              </div>
+
+              <!-- Stylized Map of Mexico with Coral Halos -->
+              <div class="relative bg-canvas-light rounded-2xl border border-border-fine p-3 flex items-center justify-center">
+                <svg viewBox="0 0 360 220" class="w-full h-[185px]" role="img" aria-label="Mapa de cobertura de Diezd10 en México">
+                  <!-- Simplified Mexico Silhouette -->
+                  <path d="M40 35 L95 40 L125 65 L165 60 L195 85 L230 95 L255 125 L295 120 L315 140 L285 162 L245 155 L215 178 L175 168 L145 145 L110 120 L75 95 L50 75 Z" fill="#FFFFFF" stroke="#DCDCE2" stroke-width="2" stroke-linejoin="round"></path>
+                  <!-- City Halos (Demo) -->
+                  <g>
+                    <!-- León -->
+                    <circle cx="152" cy="115" r="14" fill="#FF4D5A" fill-opacity="0.18"></circle>
+                    <circle cx="152" cy="115" r="4.5" fill="#FF4D5A"></circle>
+                    <text x="116" y="112" font-size="9.5" font-weight="600" fill="#202024">León</text>
+                    <!-- Guanajuato -->
+                    <circle cx="166" cy="122" r="16" fill="#FF4D5A" fill-opacity="0.22"></circle>
+                    <circle cx="166" cy="122" r="5" fill="#FF4D5A"></circle>
+                    <text x="174" y="121" font-size="9.5" font-weight="600" fill="#202024">Guanajuato</text>
+                    <!-- San Miguel -->
+                    <circle cx="178" cy="131" r="11" fill="#FF4D5A" fill-opacity="0.16"></circle>
+                    <circle cx="178" cy="131" r="4" fill="#FF4D5A"></circle>
+                    <!-- Querétaro -->
+                    <circle cx="192" cy="137" r="13" fill="#FF4D5A" fill-opacity="0.18"></circle>
+                    <circle cx="192" cy="137" r="4.5" fill="#FF4D5A"></circle>
+                    <text x="200" y="138" font-size="9.5" font-weight="600" fill="#202024">Querétaro</text>
+                    <!-- CDMX -->
+                    <circle cx="212" cy="154" r="18" fill="#FF4D5A" fill-opacity="0.24"></circle>
+                    <circle cx="212" cy="154" r="5.5" fill="#FF4D5A"></circle>
+                    <text x="222" y="158" font-size="9.5" font-weight="600" fill="#202024">CDMX</text>
+                  </g>
+                </svg>
+              </div>
+
+              <!-- Alternative List -->
+              <div class="grid grid-cols-2 gap-2 text-[12px]">
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-canvas-light">
+                  <span class="font-medium text-ink-primary">Ciudad de México</span>
+                  <strong class="tabular-nums text-coral">412</strong>
+                </div>
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-canvas-light">
+                  <span class="font-medium text-ink-primary">Guanajuato</span>
+                  <strong class="tabular-nums text-coral">318</strong>
+                </div>
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-canvas-light">
+                  <span class="font-medium text-ink-primary">León</span>
+                  <strong class="tabular-nums text-ink-primary">214</strong>
+                </div>
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-canvas-light">
+                  <span class="font-medium text-ink-primary">Querétaro</span>
+                  <strong class="tabular-nums text-ink-primary">186</strong>
+                </div>
+                <div class="col-span-2 flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-canvas-light">
+                  <span class="font-medium text-ink-primary">San Miguel de Allende</span>
+                  <strong class="tabular-nums text-ink-primary">126</strong>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <!-- 13. Actividad reciente de la plataforma -->
+          <section id="actividad" class="bg-card-white rounded-[16px] p-6 border border-border-fine shadow-admin-card">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Actividad reciente de la plataforma</h2>
+                  <span class="text-[10px] font-semibold text-ink-secondary bg-canvas-light px-2 py-0.5 rounded border border-border-fine">DEMO</span>
+                </div>
+                <p class="text-[12px] text-ink-secondary mt-0.5">Registro cronológico de eventos operativos sujetos a permisos</p>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-[13px]">
+                <thead>
+                  <tr class="border-b border-border-fine text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
+                    <th class="py-2.5 pr-3">Evento</th>
+                    <th class="py-2.5 px-3">Usuario u organización</th>
+                    <th class="py-2.5 px-3">Servicio</th>
+                    <th class="py-2.5 px-3">Fecha</th>
+                    <th class="py-2.5 px-3">Estado</th>
+                    <th class="py-2.5 pl-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border-fine">
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Nueva suscripción</td>
+                    <td class="py-3 px-3 text-ink-secondary">Café San Roque</td>
+                    <td class="py-3 px-3 text-ink-secondary">Suscripciones</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Hoy, 11:42</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-result-green-bg text-result-green">Completado</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Detalle: Nueva suscripción" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Ver detalle</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Video publicado</td>
+                    <td class="py-3 px-3 text-ink-secondary">@senderogto</td>
+                    <td class="py-3 px-3 text-ink-secondary">Contenido</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Hoy, 10:58</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-result-green-bg text-result-green">Publicado</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Detalle: Video publicado" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Ver detalle</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Guion generado</td>
+                    <td class="py-3 px-3 text-ink-secondary">Teatro Juárez</td>
+                    <td class="py-3 px-3 text-ink-secondary">Speech</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Hoy, 10:15</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-result-green-bg text-result-green">Completado</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Detalle: Guion generado" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Ver detalle</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Evidencia enviada</td>
+                    <td class="py-3 px-3 text-ink-secondary">M. Valdés</td>
+                    <td class="py-3 px-3 text-ink-secondary">Evidencias</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Hoy, 09:40</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-warn-amber-bg text-warn-amber">En revisión</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Revisar evidencia" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Revisar</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Perfil reclamado</td>
+                    <td class="py-3 px-3 text-ink-secondary">Hotel Casa Mina</td>
+                    <td class="py-3 px-3 text-ink-secondary">Organizaciones</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Hoy, 09:05</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-warn-amber-bg text-warn-amber">Pendiente</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Validar reclamación" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Validar</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Documento procesado</td>
+                    <td class="py-3 px-3 text-ink-secondary">Festival Cervantino</td>
+                    <td class="py-3 px-3 text-ink-secondary">Documentos</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Ayer, 21:14</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-result-green-bg text-result-green">Indexado</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Detalle: Documento procesado" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Ver detalle</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Bot configurado</td>
+                    <td class="py-3 px-3 text-ink-secondary">Rutas Bajío</td>
+                    <td class="py-3 px-3 text-ink-secondary">Asistentes</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Ayer, 18:30</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-result-green-bg text-result-green">Autorizado</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Detalle: Bot configurado" class="admin-action-btn text-[12px] font-semibold text-coral hover:underline">Ver detalle</button></td>
+                  </tr>
+                  <tr class="hover:bg-canvas-light/60">
+                    <td class="py-3 pr-3 font-medium text-ink-primary">Error de procesamiento</td>
+                    <td class="py-3 px-3 text-ink-secondary">@guiagto</td>
+                    <td class="py-3 px-3 text-ink-secondary">Infraestructura</td>
+                    <td class="py-3 px-3 text-ink-muted tabular-nums">Ayer, 17:12</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-crit-red-bg text-crit-red">Fallido</span></td>
+                    <td class="py-3 pl-3 text-right"><button type="button" data-action="Inspeccionar error" class="admin-action-btn text-[12px] font-semibold text-crit-red hover:underline">Inspeccionar</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Confirmation / Audit Modal for Sensitive Admin Actions -->
+  <div id="admin-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-sidebar-dark/50 p-4" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="w-full max-w-md bg-card-white rounded-2xl border border-border-fine p-6 shadow-xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 id="modal-title" class="text-[16px] font-bold text-ink-primary">Confirmación operativa</h3>
+          <p id="modal-desc" class="text-[13px] text-ink-secondary mt-1">Esta acción abrirá el módulo correspondiente y quedará registrada en la bitácora de auditoría.</p>
+        </div>
+        <button id="modal-close" type="button" class="p-1.5 rounded-lg text-ink-secondary hover:bg-canvas-light" aria-label="Cerrar">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </div>
+      <div class="mt-5 flex items-center justify-end gap-2.5">
+        <button id="modal-cancel" type="button" class="px-4 py-2 rounded-xl border border-border-fine text-[13px] font-semibold text-ink-primary hover:bg-canvas-light">Cancelar</button>
+        <button id="modal-confirm" type="button" class="px-4 py-2 rounded-xl bg-coral hover:bg-coral-hover text-white text-[13px] font-semibold">Continuar al módulo</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('admin-sidebar');
+      const backdrop = document.getElementById('mobile-backdrop');
+      const collapseBtn = document.getElementById('collapse-sidebar-btn');
+      const openMobileBtn = document.getElementById('open-mobile-sidebar');
+      const closeMobileBtn = document.getElementById('close-mobile-sidebar');
+
+      collapseBtn?.addEventListener('click', () => {
+        sidebar?.classList.toggle('sidebar-collapsed');
+      });
+
+      function setMobileSidebar(open) {
+        sidebar?.classList.toggle('-translate-x-full', !open);
+        backdrop?.classList.toggle('hidden', !open);
+      }
+      openMobileBtn?.addEventListener('click', () => setMobileSidebar(true));
+      closeMobileBtn?.addEventListener('click', () => setMobileSidebar(false));
+      backdrop?.addEventListener('click', () => setMobileSidebar(false));
+
+      // Collapsible Submenus (all collapsed initially)
+      document.querySelectorAll('.submenu-toggle').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.dataset.submenu;
+          const target = targetId ? document.getElementById(targetId) : null;
+          if (!target) return;
+          const isHidden = target.classList.contains('hidden');
+          document.querySelectorAll('.submenu-list').forEach((el) => el.classList.add('hidden'));
+          if (isHidden) target.classList.remove('hidden');
+        });
+      });
+
+      // Financial Tooltip
+      const finTooltip = document.getElementById('fin-tooltip');
+      document.querySelectorAll('.fin-hover-group').forEach((g) => {
+        g.addEventListener('mouseenter', (e) => {
+          if (!finTooltip) return;
+          finTooltip.innerHTML = `<div class="font-semibold mb-0.5">${g.dataset.month} (DEMO)</div><div>Ingresos: <span class="text-coral font-semibold">${g.dataset.ing}</span></div><div>Costos: ${g.dataset.cos}</div><div>Resultado: <span class="text-emerald-400 font-semibold">${g.dataset.res}</span></div>`;
+          finTooltip.classList.remove('hidden');
+          finTooltip.style.left = Math.min(e.offsetX + 12, 540) + 'px';
+          finTooltip.style.top = Math.max(e.offsetY - 50, 8) + 'px';
+        });
+        g.addEventListener('mouseleave', () => finTooltip?.classList.add('hidden'));
+      });
+
+      // Subscription Donut Switcher
+      const subTotal = document.getElementById('sub-center-total');
+      const subLabel = document.getElementById('sub-center-label');
+      const legGen = document.getElementById('sub-legend-general');
+      const legPlan = document.getElementById('sub-legend-plan');
+      const arc1 = document.getElementById('sub-arc-1');
+      const arc2 = document.getElementById('sub-arc-2');
+      const arc3 = document.getElementById('sub-arc-3');
+
+      document.querySelectorAll('.sub-view-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.sub-view-btn').forEach((b) => {
+            b.classList.remove('bg-card-white', 'text-ink-primary', 'font-semibold', 'shadow-sm');
+            b.classList.add('text-ink-secondary', 'font-medium');
+          });
+          btn.classList.add('bg-card-white', 'text-ink-primary', 'font-semibold', 'shadow-sm');
+          btn.classList.remove('text-ink-secondary', 'font-medium');
+
+          if (btn.dataset.subview === 'plan') {
+            if (subTotal) subTotal.textContent = '184';
+            if (subLabel) subLabel.textContent = 'Suscripciones de pago';
+            legGen?.classList.add('hidden');
+            legPlan?.classList.remove('hidden');
+            arc1?.setAttribute('stroke', '#9CA3AF');
+            arc1?.setAttribute('stroke-dasharray', '103.6 414.69');
+            arc2?.setAttribute('stroke-dasharray', '103.6 414.69');
+            arc2?.setAttribute('stroke-dashoffset', '-103.6');
+            arc3?.setAttribute('stroke-dasharray', '207.49 414.69');
+            arc3?.setAttribute('stroke-dashoffset', '-207.2');
+          } else {
+            if (subTotal) subTotal.textContent = '12,480';
+            if (subLabel) subLabel.textContent = 'Cuentas totales';
+            legPlan?.classList.add('hidden');
+            legGen?.classList.remove('hidden');
+            arc1?.setAttribute('stroke', '#D1D5DB');
+            arc1?.setAttribute('stroke-dasharray', '394 414.69');
+            arc2?.setAttribute('stroke-dasharray', '20.69 414.69');
+            arc2?.setAttribute('stroke-dashoffset', '-394');
+            arc3?.setAttribute('stroke-dasharray', '0 414.69');
+          }
+        });
+      });
+
+      // AI Consumption Cost vs Operations Switcher
+      const aiData = [
+        { name: 'Asistente Diezd10', ops: '18,420 ops', cost: '$8,940 MXN', delta: '+18%', pctCost: 92, pctOps: 95 },
+        { name: 'Procesamiento de documentos', ops: '4,180 ops', cost: '$5,120 MXN', delta: '+11%', pctCost: 58, pctOps: 46 },
+        { name: 'Speech', ops: '9,640 ops', cost: '$4,380 MXN', delta: '+14%', pctCost: 49, pctOps: 74 },
+        { name: 'Subtítulos', ops: '7,210 ops', cost: '$3,490 MXN', delta: '+9%', pctCost: 40, pctOps: 62 },
+        { name: 'Generación de voz', ops: '3,890 ops', cost: '$2,910 MXN', delta: '+6%', pctCost: 34, pctOps: 42 },
+        { name: 'Audiodescripciones', ops: '1,120 ops', cost: '$1,680 MXN', delta: '+4%', pctCost: 22, pctOps: 18 },
+        { name: 'Bots para sitios web', ops: '2,450 ops', cost: '$1,128 MXN', delta: '+21%', pctCost: 16, pctOps: 28 },
+      ];
+      const aiContainer = document.getElementById('ai-bars-container');
+      function renderAiBars(mode) {
+        if (!aiContainer) return;
+        aiContainer.innerHTML = aiData.map((item) => {
+          const width = mode === 'ops' ? item.pctOps : item.pctCost;
+          const primaryVal = mode === 'ops' ? item.ops : item.cost;
+          const secondaryVal = mode === 'ops' ? item.cost : item.ops;
+          return `
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="font-medium text-ink-primary">${item.name}</span>
+                <span class="flex items-center gap-2 tabular-nums">
+                  <span class="text-ink-secondary">${secondaryVal}</span>
+                  <strong class="text-ink-primary">${primaryVal}</strong>
+                  <span class="text-[11px] font-semibold text-result-green">${item.delta}</span>
+                </span>
+              </div>
+              <div class="h-2.5 bg-canvas-light rounded-full overflow-hidden">
+                <div class="h-full bg-coral rounded-full transition-all duration-200" style="width: ${width}%;"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      renderAiBars('cost');
+
+      document.querySelectorAll('.ai-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.ai-mode-btn').forEach((b) => {
+            b.classList.remove('bg-card-white', 'text-ink-primary', 'font-semibold', 'shadow-sm');
+            b.classList.add('text-ink-secondary', 'font-medium');
+          });
+          btn.classList.add('bg-card-white', 'text-ink-primary', 'font-semibold', 'shadow-sm');
+          btn.classList.remove('text-ink-secondary', 'font-medium');
+          renderAiBars(btn.dataset.aimode || 'cost');
+        });
+      });
+
+      // Sensitive Action Confirmation Modal
+      const modal = document.getElementById('admin-modal');
+      const modalTitle = document.getElementById('modal-title');
+      const closeModal = () => {
+        modal?.classList.add('hidden');
+        modal?.classList.remove('flex');
+      };
+      document.querySelectorAll('.admin-action-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (modalTitle) modalTitle.textContent = btn.dataset.action || 'Confirmación operativa';
+          modal?.classList.remove('hidden');
+          modal?.classList.add('flex');
+        });
+      });
+      document.getElementById('modal-close')?.addEventListener('click', closeModal);
+      document.getElementById('modal-cancel')?.addEventListener('click', closeModal);
+      document.getElementById('modal-confirm')?.addEventListener('click', closeModal);
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="es-MX"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diezd10 · Inicio — Descubrimiento</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'header-dark': '#121214',
+            'search-dark': '#252529',
+            'card-white': '#FFFFFF',
+            'coral': '#FF4D5A',
+            'vermilion': '#BE1F23',
+            'brand-vermilion': '#be1f23',
+            'brand-sand': '#c1b89d',
+            'coral-badge': '#FFE6E8',
+            'coral-border': '#FFADB5',
+            'coral-rose-text': '#95545C',
+            'coral-tint': '#FFF0F1',
+            'ink-dark': '#121214',
+            'label-ink': '#202024',
+            'ink-secondary': '#5E5E66',
+            'ink-muted': '#A1A1AA',
+            'border-subtle': '#E4E4E7',
+            'confirmed-bg': '#ECFDF5',
+            'confirmed-text': '#065F46',
+            'unconfirmed-bg': '#FEF3C7',
+            'unconfirmed-text': '#92400E',
+          },
+          fontFamily: {
+            'headline': ['"Inter"', 'sans-serif'],
+            'body': ['"Inter"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'icon-lg': ['28px', { lineHeight: '28px' }],
+            'icon-nav': ['26px', { lineHeight: '26px' }],
+            'title-lg': ['20px', { lineHeight: '25px', fontWeight: '700' }],
+            'title-md': ['18px', { lineHeight: '24px', fontWeight: '700' }],
+            'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '18px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+            'mono-sm': ['11px', { lineHeight: '14px', fontWeight: '600' }],
+            'd10-title': ['12px', { lineHeight: '15px', fontWeight: '700' }],
+            'd10-sub': ['10.5px', { lineHeight: '13px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .d10-ring-halo {
+      box-shadow: 0 0 14px rgba(255, 77, 90, 0.35);
+    }
+    .d10-capsule {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 230, 232, 0.96) 100%);
+      box-shadow: 0 4px 12px rgba(255, 77, 90, 0.22), 0 2px 4px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      transition: transform 200ms ease, box-shadow 200ms ease;
+    }
+    .d10-capsule:active {
+      transform: scale(0.98);
+    }
+    .d10-circle {
+      background: #BE1F23;
+      box-shadow: 0 2px 6px rgba(190, 31, 35, 0.30), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    }
+    @keyframes d10-luz {
+      0%, 100% {
+        background: radial-gradient(circle at 50% 40%, #D9363B 0%, #BE1F23 58%, #8E1216 100%);
+        box-shadow:
+          0 0 8px rgba(255, 77, 90, 0.18),
+          0 4px 10px rgba(18, 18, 20, 0.24),
+          inset 0 2px 5px rgba(255, 210, 212, 0.28),
+          inset 0 -4px 8px rgba(70, 8, 10, 0.38);
+      }
+      50% {
+        background: radial-gradient(circle at 50% 40%, #FF9EA3 0%, #FF4D5A 42%, #BE1F23 82%, #941519 100%);
+        box-shadow:
+          0 0 16px rgba(255, 105, 115, 0.42),
+          0 4px 12px rgba(18, 18, 20, 0.22),
+          inset 0 2px 8px rgba(255, 235, 236, 0.55),
+          inset 0 -3px 7px rgba(110, 14, 18, 0.28);
+      }
+    }
+    .d10-btn-luz {
+      background: radial-gradient(circle at 50% 40%, #FF8A90 0%, #E0353F 48%, #BE1F23 85%, #941519 100%);
+      box-shadow:
+        0 0 12px rgba(255, 90, 100, 0.30),
+        0 4px 10px rgba(18, 18, 20, 0.24),
+        inset 0 2px 6px rgba(255, 225, 226, 0.42),
+        inset 0 -4px 8px rgba(90, 10, 12, 0.32);
+      animation: d10-luz 3.2s ease-in-out infinite;
+    }
+    @keyframes d10-heartbeat {
+      0%, 100% { transform: scale(1); }
+      35% { transform: scale(1.16); }
+      65% { transform: scale(0.96); }
+    }
+    .d10-heart-beat {
+      animation: d10-heartbeat 380ms ease-out;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+      .d10-btn-luz, .d10-heart-beat { animation: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-header-dark text-card-white font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-header-dark flex flex-col relative overflow-hidden">
+
+    <!-- Encabezado flotante sobre el video con buscador de fondo claro -->
+    <header class="absolute top-0 left-0 right-0 px-3.5 pt-3 pb-2 z-30">
+      <div class="flex items-center gap-2 bg-card-white/95 rounded-full px-3.5 min-h-[44px] border border-border-subtle shadow-md">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-ink-dark shrink-0" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input type="search" aria-label="¿Qué quieres descubrir hoy?" placeholder="¿Qué quieres descubrir hoy?" class="w-full bg-transparent border-0 p-0 text-body-md text-ink-dark placeholder:text-ink-secondary focus:ring-0 focus:outline-none">
+        <button type="button" aria-label="Buscar por voz" class="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-dark hover:bg-border-subtle/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" x2="12" y1="19" y2="22"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Escenario principal de video con navegación vertical -->
+    <main class="relative flex-1 bg-header-dark flex flex-col justify-between pb-24 overflow-hidden">
+
+      <!-- Contenedor de video protagonista -->
+      <div class="absolute inset-0 bg-header-dark overflow-hidden">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrAXtcuX5z61N6O-L7rlxdxrNP_T5tHJ0ljgdkEXrejPV-Nj-4Gfv5jQdrsasUf5-KTRmdj6USHh60dvW1KmqHOfEY8wUGiJIzLZk8VNHqPCYpx0nZkOoGD_0ynOEcRry-e4JblotWoMyDi9GZFsYxfmLyDy1F8Thw9mTBxHWqnvRI29YMrLCzhL_sZhdfzag5uxx0FDH4P4aZCm028ENCc9-92lR_rBysXr7JWhJY_ferBSuvD6gpZ6WDmZk5MaMA" alt="Video de senderismo en el Cerro de la Bufa, Guanajuato" class="w-full h-full object-cover" data-stitch-original-src="ef31ca7ca3e9835c===../../images/resultado_cerro_bufa.jpg">
+        <!-- Degradado oscuro inferior para legibilidad -->
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-header-dark via-header-dark/35 to-transparent"></div>
+      </div>
+
+      <!-- Controles accesibles alternativos al swipe vertical + subtítulos -->
+      
+
+      <!-- Botón central de reproducción -->
+      <button type="button" aria-label="Reproducir o pausar video" class="absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 inline-flex items-center justify-center w-14 h-14 rounded-full bg-header-dark/65 text-card-white border border-card-white/85 hover:bg-header-dark/85 active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none" class="ml-0.5" aria-hidden="true">
+          <polygon points="6 3 20 12 6 21 6 3"></polygon>
+        </svg>
+      </button>
+
+      <!-- Columna lateral derecha de acciones (centrada verticalmente a la mitad) -->
+      <aside aria-label="Acciones del video" class="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-5">
+        <!-- Indicador de compatibilidad D10 (52px) -->
+        <button id="btn-d10-ring" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet-compatibilidad-d10" aria-label="94% de compatibilidad D10. Toca para consultar por qué coincide contigo." class="d10-ring-halo relative w-[52px] h-[52px] rounded-full bg-header-dark/80 flex items-center justify-center active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <svg viewBox="0 0 36 36" class="w-[52px] h-[52px] -rotate-90" aria-hidden="true">
+            <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3"></circle>
+            <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="5.65" stroke-linecap="round"></circle>
+          </svg>
+          <span class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+            <span class="font-headline text-[11px] font-extrabold text-card-white tracking-tight">D10</span>
+            <span class="font-mono text-[10.5px] font-semibold text-card-white tabular-nums">94%</span>
+          </span>
+        </button>
+
+        <!-- Avatar del creador -->
+        <button type="button" aria-label="Ver perfil de @caminos.gto" class="w-12 h-12 rounded-full border-2 border-card-white overflow-hidden shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBbEObiEP4RRDMv-vcBYhzUb7T-s5xJTGhMey_E1vvHN-GkRqzdwIzYNXYA97gPXxTNw1hJ7Q6meb00AeS5xMShO1OtsI76qhV1Qc_F_sESotL8Jg45cWCoQyVoZS8ePAGUOuzqvGOhPZezjipnDTEDIcKFgTaLlRgwFs3Hc9s2l5GLVinOD760t7uSOy4oj-CfFzQpyVoQQnBP_KFcWIqQMlaodbdREmzx3v46ylGRYyew3hua0NoRVnkGbRzq2hTrvA" alt="Avatar del creador @caminos.gto" class="w-full h-full object-cover" data-stitch-original-src="1075777d04d8481f===../../images/cafe_patio_claro_avatar.jpg">
+        </button>
+
+        <!-- Corazón de Me encanta + contador -->
+        <button id="btn-feed-like" type="button" aria-label="Me encanta" aria-pressed="false" class="flex flex-col items-center gap-1 text-card-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg p-1">
+          <svg id="icon-feed-like" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
+          </svg>
+          <span id="count-feed-like" class="font-mono text-mono-sm text-card-white tabular-nums">1.2K</span>
+        </button>
+
+        <!-- Compartir -->
+        <button type="button" aria-label="Compartir video" class="flex flex-col items-center gap-1 text-card-white hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-lg p-1">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3"></circle>
+            <circle cx="6" cy="12" r="3"></circle>
+            <circle cx="18" cy="19" r="3"></circle>
+            <line x1="8.59" x2="15.42" y1="13.51" y2="17.49"></line>
+            <line x1="15.41" x2="8.59" y1="6.51" y2="10.49"></line>
+          </svg>
+        </button>
+      </aside>
+
+      <!-- Información inferior izquierda del video -->
+      <section aria-label="Detalles del lugar" class="absolute left-3.5 right-20 bottom-24 z-20 flex flex-col gap-1.5">
+        <button id="btn-distintivo-d10" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet-compatibilidad-d10" class="d10-capsule self-start inline-flex items-center gap-2 h-10 px-2.5 rounded-full border border-coral-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <span class="d10-circle w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBFAq1Rl81jg9LEnch5hDlUeTaliRaFZD83CsRw8V8nCwzwwI_Y6WfSwYdJ7egX8Ty_7AZXJu4RozZX5IvgrgUF1e-bFx1bn3FdTlAxaML4cwFqwvDNPA34Yu6fOyu3NxxcPqh2e0T-POca3cmH2LiMuf8m-bv_j4U_Bgdr5VeaoBA9gaSOIi4UfczATKqdAaZSReA0kNEmJZw-61DDmZTJznePKxg_u3TCBROkD84boE05h8tDqKSa2bDS" alt="D10" class="w-[18px] h-auto object-contain brightness-0 invert" data-stitch-original-src="517bbe0ae689f2b1===../../uploads/d10-logo-54a006.png">
+          </span>
+          <span class="flex flex-col text-left leading-none gap-0.5">
+            <span class="font-body text-d10-title text-label-ink">Distintivo D10</span>
+            <span class="font-body text-d10-sub text-coral-rose-text">Rutas · Experiencias compatibles</span>
+          </span>
+        </button>
+
+        <h1 class="font-headline text-title-lg text-card-white leading-tight text-balance">Ruta al Cerro de la Bufa</h1>
+        <p class="font-body text-label-sm text-card-white/90">Senderismo · Guanajuato, Gto.</p>
+        <p class="font-body text-label-sm text-card-white/80 text-pretty">
+          <span class="font-semibold text-card-white">@caminos.gto</span> · Vereda amplia con miradores y descansos.
+        </p>
+
+        <button type="button" class="self-start inline-flex items-center gap-1 font-body text-label-sm font-semibold text-coral hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded">
+          <span>Ver perfil público</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"></path>
+          </svg>
+        </button>
+      </section>
+    </main>
+
+    <!-- Menú inferior permanente autorizado: Inicio, Preferencias, botón central, Guardados y Perfil -->
+    <nav aria-label="Navegación principal" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-card-white border-t border-border-subtle px-2 py-2 z-40 flex items-center justify-between gap-1">
+      <button type="button" aria-current="page" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-vermilion focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        <span class="font-body text-mono-sm">Inicio</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">tune</span>
+        <span class="font-body text-mono-sm">Preferencias</span>
+      </button>
+
+      <!-- Asistente conversacional central: foco tenue #BE1F23 -> encendido -->
+      <button type="button" aria-label="Abrir asistente conversacional" class="d10-btn-luz inline-flex items-center justify-center w-16 h-16 -mt-6 rounded-full bg-brand-vermilion text-card-white border-2 border-brand-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-vermilion focus-visible:ring-offset-2 focus-visible:ring-offset-card-white">
+        <span class="material-symbols-outlined text-icon-lg" style="filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));" aria-hidden="true">add_comment</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">bookmark_border</span>
+        <span class="font-body text-mono-sm">Guardados</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">person_outline</span>
+        <span class="font-body text-mono-sm">Perfil</span>
+      </button>
+    </nav>
+
+    <!-- Panel de detalle de compatibilidad D10 -->
+    <div id="sheet-compatibilidad-d10" role="dialog" aria-modal="true" aria-labelledby="sheet-d10-title" aria-hidden="true" class="hidden fixed inset-0 z-50 flex items-end justify-center bg-header-dark/60">
+      <div class="w-full max-w-[390px] bg-card-white text-ink-dark rounded-t-3xl border-t border-border-subtle p-4 pb-6 shadow-xl flex flex-col gap-3.5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-full bg-vermilion text-card-white font-headline text-[10px] font-bold inline-flex items-center justify-center shrink-0">D10</span>
+            <div>
+              <h2 id="sheet-d10-title" class="font-headline text-title-md text-ink-dark leading-tight">Compatibilidad D10 · 94%</h2>
+              <p class="font-body text-label-sm text-ink-secondary">Ruta al Cerro de la Bufa</p>
+            </div>
+          </div>
+          <button id="btn-close-d10" type="button" aria-label="Cerrar detalle de compatibilidad" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-border-subtle/50 text-ink-dark hover:bg-border-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18"></path>
+              <path d="m6 6 12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <p class="font-body text-body-md text-ink-secondary bg-coral-tint border border-coral/20 rounded-xl px-3 py-2">
+          Coincide con tus intereses en senderismo panorámico y rutas con descansos señalizados.
+        </p>
+
+        <ul class="flex flex-col gap-1.5 font-body text-body-md text-ink-dark">
+          <li class="flex items-start gap-2">
+            <span class="px-2 py-0.5 rounded bg-confirmed-bg text-confirmed-text font-mono text-mono-sm shrink-0">Confirmado</span>
+            <span>Vereda amplia con miradores y puntos de descanso.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="px-2 py-0.5 rounded bg-unconfirmed-bg text-unconfirmed-text font-mono text-mono-sm shrink-0">Por confirmar</span>
+            <span>Disponibilidad de sanitarios en el tramo superior.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      var likeBtn = document.getElementById('btn-feed-like');
+      var likeIcon = document.getElementById('icon-feed-like');
+      var likeCount = document.getElementById('count-feed-like');
+
+      if (likeBtn && likeIcon && likeCount) {
+        likeBtn.addEventListener('click', function () {
+          var liked = likeBtn.getAttribute('aria-pressed') === 'true';
+          var next = !liked;
+          likeBtn.setAttribute('aria-pressed', String(next));
+          likeIcon.setAttribute('fill', next ? '#FF4D5A' : 'none');
+          likeIcon.setAttribute('stroke', next ? '#FF4D5A' : 'currentColor');
+          likeCount.textContent = next ? '1,201' : '1.2K';
+          likeIcon.classList.remove('d10-heart-beat');
+          void likeIcon.offsetWidth;
+          if (next) {
+            likeIcon.classList.add('d10-heart-beat');
+          }
+        });
+      }
+
+      var d10Ring = document.getElementById('btn-d10-ring');
+      var d10Pill = document.getElementById('btn-distintivo-d10');
+      var d10Sheet = document.getElementById('sheet-compatibilidad-d10');
+      var d10Close = document.getElementById('btn-close-d10');
+
+      function setSheetOpen(open) {
+        if (!d10Sheet) return;
+        d10Sheet.classList.toggle('hidden', !open);
+        d10Sheet.setAttribute('aria-hidden', String(!open));
+        if (d10Ring) d10Ring.setAttribute('aria-expanded', String(open));
+        if (d10Pill) d10Pill.setAttribute('aria-expanded', String(open));
+        if (open && d10Close) {
+          d10Close.focus();
+        }
+      }
+
+      if (d10Ring) {
+        d10Ring.addEventListener('click', function () { setSheetOpen(true); });
+      }
+      if (d10Pill) {
+        d10Pill.addEventListener('click', function () { setSheetOpen(true); });
+      }
+      if (d10Close) {
+        d10Close.addEventListener('click', function () { setSheetOpen(false); });
+      }
+      if (d10Sheet) {
+        d10Sheet.addEventListener('click', function (e) {
+          if (e.target === d10Sheet) setSheetOpen(false);
+        });
+      }
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && d10Sheet && d10Sheet.getAttribute('aria-hidden') === 'false') {
+          setSheetOpen(false);
+        }
+      });
+    })();
+  </script>
+
+
+</body></html>

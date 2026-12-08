@@ -1,0 +1,6 @@
+{
+  "name": "Diezd10",
+  "description": "Plataforma de descubrimiento local accesible, panel D10 Business y consola operativa D10 Admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

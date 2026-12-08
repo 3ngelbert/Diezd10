@@ -1,0 +1,951 @@
+<!DOCTYPE html><html lang="es-MX"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>D10 Business · Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'sidebar-dark': '#121214',
+            'sidebar-hover': '#1C1C20',
+            'sidebar-border': '#242429',
+            'canvas-light': '#F7F7F8',
+            'card-white': '#FFFFFF',
+            'coral': '#FF4D5A',
+            'coral-hover': '#E83E4B',
+            'coral-soft': '#FFF0F1',
+            'coral-border': '#FFD6D9',
+            'ink-primary': '#121214',
+            'ink-secondary': '#52525B',
+            'ink-muted': '#8E8E98',
+            'border-light': '#EBEBEF',
+            'success-bg': '#ECFDF5',
+            'success-text': '#059669',
+            'warning-bg': '#FFFBEB',
+            'warning-text': '#D97706',
+            'info-bg': '#EFF6FF',
+            'info-text': '#2563EB',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
+            'headline': ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
+            'body': ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          boxShadow: {
+            'card': '0 1px 3px rgba(18, 18, 20, 0.03), 0 6px 18px rgba(18, 18, 20, 0.03)',
+            'card-hover': '0 4px 12px rgba(18, 18, 20, 0.06), 0 12px 24px rgba(18, 18, 20, 0.04)',
+            'coral-glow': '0 6px 16px rgba(255, 77, 90, 0.22)',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #F7F7F8;
+      color: #121214;
+      -webkit-font-smoothing: antialiased;
+    }
+    .nav-active-pill {
+      background: linear-gradient(90deg, rgba(255, 77, 90, 0.28) 0%, rgba(255, 77, 90, 0.08) 100%);
+      border-left: 3px solid #FF4D5A;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-canvas-light text-ink-primary">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="fixed inset-0 bg-sidebar-dark/50 z-30 hidden lg:hidden" aria-hidden="true"></div>
+
+    <!-- Fixed Dark Left Sidebar -->
+    <aside id="app-sidebar" class="fixed lg:sticky top-0 left-0 z-40 w-[256px] shrink-0 min-h-screen bg-sidebar-dark text-white flex flex-col justify-between border-r border-sidebar-border transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out">
+      <div class="p-5 flex flex-col gap-6">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between px-2 pt-1">
+          <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-center">
+              <span class="text-[26px] font-extrabold tracking-tight leading-none text-white">D<span class="text-coral">10</span></span>
+            </div>
+            <span class="text-[11px] font-semibold tracking-wider uppercase text-white/60 bg-white/10 px-2 py-0.5 rounded-full">Business</span>
+          </div>
+          <button id="close-sidebar-btn" type="button" class="lg:hidden p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-sidebar-hover" aria-label="Cerrar menú">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+
+        <!-- Primary Navigation -->
+        <nav aria-label="Navegación principal" class="flex flex-col gap-1">
+          <!-- Inicio (Active) -->
+          <a href="#inicio" class="nav-active-pill flex items-center gap-3 px-3.5 py-2.5 rounded-r-xl text-[14px] font-semibold text-white">
+            <svg class="w-[18px] h-[18px] text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>
+            <span>Inicio</span>
+          </a>
+
+          <!-- Mis perfiles -->
+          <a href="#mis-perfiles" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <span class="flex items-center gap-3">
+              <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m9 12 2 2 4-4"></path></svg>
+              <span>Mis perfiles</span>
+            </span>
+            <span class="text-[11px] font-semibold text-white/50 tabular-nums">6</span>
+          </a>
+
+          <!-- Contenido -->
+          <a href="#contenido" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"></path><path d="m6.2 5.3 3.1 3.9"></path><path d="m12.4 3.4 3.1 4"></path><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></svg>
+            <span>Contenido</span>
+          </a>
+
+          <!-- Speech -->
+          <a href="#speech" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h8"></path><path d="M8 14h4"></path></svg>
+            <span>Speech</span>
+          </a>
+
+          <!-- Me encanta -->
+          <a href="#me-encanta" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path></svg>
+            <span>Me encanta</span>
+          </a>
+
+          <!-- Documentos -->
+          <a href="#documentos" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg>
+            <span>Documentos</span>
+          </a>
+
+          <!-- Evidencias -->
+          <a href="#evidencias" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <span class="flex items-center gap-3">
+              <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m9 15 2 2 4-4"></path></svg>
+              <span>Evidencias</span>
+            </span>
+            <span class="w-2 h-2 rounded-full bg-coral" aria-label="1 pendiente"></span>
+          </a>
+
+          <!-- Resultados -->
+          <a href="#resultados" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path></svg>
+            <span>Resultados</span>
+          </a>
+
+          <!-- Integraciones -->
+          <a href="#integraciones" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"></path><path d="m2 22 3-3"></path><path d="M7.5 13.5 10 11"></path><path d="M10.5 16.5 13 14"></path><path d="m18 3-4 4h6l-4 4"></path></svg>
+            <span>Integraciones</span>
+          </a>
+
+          <div class="my-2 border-t border-sidebar-border"></div>
+
+          <!-- Mi plan -->
+          <a href="#mi-plan" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg>
+            <span>Mi plan</span>
+          </a>
+
+          <!-- Configuración -->
+          <a href="#configuracion" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-sidebar-hover transition-colors">
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span>Configuración</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Bottom Plan Summary Card inside Sidebar -->
+      <div class="p-4 m-4 rounded-2xl bg-sidebar-hover border border-sidebar-border">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[12px] font-semibold text-white">Plan Business Pro</span>
+          <span class="text-[11px] font-semibold text-coral tabular-nums">68%</span>
+        </div>
+        <div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mb-2.5">
+          <div class="h-full bg-coral rounded-full" style="width: 68%;"></div>
+        </div>
+        <p class="text-[11px] text-white/60 leading-snug">Renovación en 5 días · 2 videos disponibles</p>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Top Horizontal Header -->
+      <header class="sticky top-0 z-20 bg-canvas-light/90 backdrop-blur-md border-b border-border-light px-6 lg:px-8 py-4">
+        <div class="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-4">
+
+          <!-- Left: Mobile Toggle + Title & Greeting -->
+          <div class="flex items-center gap-3.5">
+            <button id="open-sidebar-btn" type="button" class="lg:hidden p-2 rounded-xl bg-card-white border border-border-light text-ink-primary hover:bg-gray-50" aria-label="Abrir menú">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg>
+            </button>
+            <div>
+              <h1 class="text-[22px] font-bold tracking-tight text-ink-primary leading-tight">Dashboard</h1>
+              <p class="text-[13px] text-ink-secondary">Hola, Sofía · Aquí tienes el pulso de tu cuenta hoy</p>
+            </div>
+          </div>
+
+          <!-- Right: Profile Selector, Search, Plan Status, Notifications, Avatar -->
+          <div class="flex flex-wrap items-center gap-3">
+            <!-- Active Profile / Organization Selector -->
+            <div class="relative">
+              <button id="profile-selector-btn" type="button" class="flex items-center gap-2.5 bg-card-white border border-border-light hover:border-gray-300 rounded-xl px-3.5 py-2 text-[13px] font-medium text-ink-primary shadow-card transition-colors">
+                <span class="w-2 h-2 rounded-full bg-success-text shrink-0"></span>
+                <span id="selected-profile-label" class="truncate max-w-[170px]">Café San Roque · Negocio</span>
+                <svg class="w-4 h-4 text-ink-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </button>
+              <div id="profile-dropdown" class="hidden absolute right-0 mt-2 w-64 bg-card-white border border-border-light rounded-xl shadow-card-hover py-1.5 z-30">
+                <div class="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Cambiar perfil activo</div>
+                <button type="button" data-profile="Café San Roque · Negocio" class="profile-option w-full text-left px-3 py-2 text-[13px] font-medium text-ink-primary hover:bg-canvas-light flex items-center justify-between">
+                  <span>Café San Roque · Negocio</span>
+                  <span class="w-1.5 h-1.5 rounded-full bg-coral"></span>
+                </button>
+                <button type="button" data-profile="Todos los perfiles (6)" class="profile-option w-full text-left px-3 py-2 text-[13px] text-ink-secondary hover:bg-canvas-light">Todos los perfiles (6)</button>
+                <button type="button" data-profile="Miradores de Guanajuato · Ruta" class="profile-option w-full text-left px-3 py-2 text-[13px] text-ink-secondary hover:bg-canvas-light">Miradores de Guanajuato · Ruta</button>
+                <button type="button" data-profile="Festival Nocturno · Evento" class="profile-option w-full text-left px-3 py-2 text-[13px] text-ink-secondary hover:bg-canvas-light">Festival Nocturno · Evento</button>
+              </div>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="relative hidden sm:block">
+              <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+              <input type="search" placeholder="Buscar guiones, videos o perfiles..." class="w-[240px] xl:w-[270px] bg-card-white border border-border-light rounded-xl pl-9 pr-3.5 py-2 text-[13px] text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-coral/25 focus:border-coral shadow-card">
+            </div>
+
+            <!-- Current Plan Status -->
+            <div class="hidden md:flex items-center gap-2 bg-coral-soft border border-coral-border rounded-xl px-3 py-1.5">
+              <span class="w-2 h-2 rounded-full bg-coral"></span>
+              <span class="text-[12px] font-semibold text-coral">Plan Pro · Activo</span>
+            </div>
+
+            <!-- Notifications Icon -->
+            <div class="relative">
+              <button id="notif-btn" type="button" class="relative p-2.5 bg-card-white border border-border-light rounded-xl text-ink-secondary hover:text-ink-primary shadow-card transition-colors" aria-label="Notificaciones">
+                <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+                <span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-coral ring-2 ring-white"></span>
+              </button>
+              <div id="notif-popover" class="hidden absolute right-0 mt-2 w-72 bg-card-white border border-border-light rounded-2xl shadow-card-hover p-3 z-30">
+                <div class="flex items-center justify-between pb-2 mb-2 border-b border-border-light">
+                  <span class="text-[13px] font-semibold text-ink-primary">Notificaciones</span>
+                  <span class="text-[11px] font-semibold text-coral">4 nuevas</span>
+                </div>
+                <ul class="space-y-2 text-[12px] text-ink-secondary">
+                  <li class="p-2 rounded-lg bg-canvas-light">Tu plan se renueva en 5 días.</li>
+                  <li class="p-2 rounded-lg bg-canvas-light">Hay 1 evidencia pendiente de revisión.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- User Avatar -->
+            <button type="button" class="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-card-white transition-colors">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBbEObiEP4RRDMv-vcBYhzUb7T-s5xJTGhMey_E1vvHN-GkRqzdwIzYNXYA97gPXxTNw1hJ7Q6meb00AeS5xMShO1OtsI76qhV1Qc_F_sESotL8Jg45cWCoQyVoZS8ePAGUOuzqvGOhPZezjipnDTEDIcKFgTaLlRgwFs3Hc9s2l5GLVinOD760t7uSOy4oj-CfFzQpyVoQQnBP_KFcWIqQMlaodbdREmzx3v46ylGRYyew3hua0NoRVnkGbRzq2hTrvA" alt="Sofía Ramírez" class="w-9 h-9 rounded-full object-cover border border-border-light" data-stitch-original-src="1075777d04d8481f===../../images/cafe_patio_claro_avatar.jpg">
+              <div class="hidden xl:block text-left">
+                <p class="text-[13px] font-semibold text-ink-primary leading-none">Sofía R.</p>
+                <p class="text-[11px] text-ink-muted mt-0.5">Directora</p>
+              </div>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Dashboard Workspace -->
+      <main class="flex-1 px-6 lg:px-8 py-6">
+        <div class="max-w-[1360px] mx-auto flex flex-col gap-6">
+
+          <!-- 1. KPI Summary Cards Row (5 cards) -->
+          <section aria-label="Resumen de métricas clave" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <!-- KPI 1: Contenido publicado -->
+            <article class="bg-card-white rounded-2xl p-5 border border-border-light shadow-card hover:shadow-card-hover transition-shadow flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium text-ink-secondary">Contenido publicado</span>
+                <span class="w-9 h-9 rounded-xl bg-coral-soft text-coral flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg>
+                </span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">48</p>
+                <p class="text-[12px] text-success-text font-medium mt-2 flex items-center gap-1">
+                  <span>+12%</span>
+                  <span class="text-ink-muted font-normal">vs. mes anterior</span>
+                </p>
+              </div>
+            </article>
+
+            <!-- KPI 2: Guiones generados -->
+            <article class="bg-card-white rounded-2xl p-5 border border-border-light shadow-card hover:shadow-card-hover transition-shadow flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium text-ink-secondary">Guiones generados</span>
+                <span class="w-9 h-9 rounded-xl bg-canvas-light text-ink-primary flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 12h-5"></path><path d="M15 8h-5"></path><path d="M19 17V5a2 2 0 0 0-2-2H4"></path><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"></path></svg>
+                </span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">124</p>
+                <p class="text-[12px] text-ink-muted mt-2">18 creados esta semana</p>
+              </div>
+            </article>
+
+            <!-- KPI 3: Procesamientos realizados -->
+            <article class="bg-card-white rounded-2xl p-5 border border-border-light shadow-card hover:shadow-card-hover transition-shadow flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium text-ink-secondary">Procesamientos realizados</span>
+                <span class="w-9 h-9 rounded-xl bg-canvas-light text-ink-primary flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path></svg>
+                </span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">86</p>
+                <p class="text-[12px] text-ink-muted mt-2">Subtítulos, voz y resúmenes IA</p>
+              </div>
+            </article>
+
+            <!-- KPI 4: Consumo del plan -->
+            <article class="bg-card-white rounded-2xl p-5 border border-border-light shadow-card hover:shadow-card-hover transition-shadow flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium text-ink-secondary">Consumo del plan</span>
+                <span class="w-9 h-9 rounded-xl bg-canvas-light text-ink-primary flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
+                </span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">68%</p>
+                <p class="text-[12px] text-ink-muted mt-2">Renueva en 5 días</p>
+              </div>
+            </article>
+
+            <!-- KPI 5: Perfiles activos -->
+            <article class="bg-card-white rounded-2xl p-5 border border-border-light shadow-card hover:shadow-card-hover transition-shadow flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium text-ink-secondary">Perfiles activos</span>
+                <span class="w-9 h-9 rounded-xl bg-success-bg text-success-text flex items-center justify-center shrink-0">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                </span>
+              </div>
+              <div>
+                <p class="text-[28px] font-bold tracking-tight text-ink-primary tabular-nums leading-none">6</p>
+                <p class="text-[12px] text-ink-muted mt-2">Negocio, rutas, eventos y tours</p>
+              </div>
+            </article>
+          </section>
+
+          <!-- 2. Acciones rápidas (Highlighted Command Strip) -->
+          <section aria-labelledby="quick-actions-heading" class="bg-card-white rounded-2xl p-5 border border-border-light shadow-card">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 id="quick-actions-heading" class="text-[15px] font-semibold text-ink-primary">Acciones rápidas</h2>
+                <p class="text-[12px] text-ink-muted">Inicia una tarea con IA o publica nuevo contenido en segundos</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
+              <!-- Crear guion -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-coral text-white shadow-coral-glow hover:bg-coral-hover transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></svg>
+                </span>
+                <span class="text-[13px] font-semibold leading-tight">Crear guion</span>
+              </button>
+
+              <!-- Subir video -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-canvas-light hover:bg-coral-soft border border-transparent hover:border-coral-border transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-card-white text-ink-primary group-hover:text-coral shadow-sm flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line></svg>
+                </span>
+                <span class="text-[13px] font-semibold text-ink-primary leading-tight">Subir video</span>
+              </button>
+
+              <!-- Abrir Speech -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-canvas-light hover:bg-coral-soft border border-transparent hover:border-coral-border transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-card-white text-ink-primary group-hover:text-coral shadow-sm flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h8"></path><path d="M8 14h4"></path></svg>
+                </span>
+                <span class="text-[13px] font-semibold text-ink-primary leading-tight">Abrir Speech</span>
+              </button>
+
+              <!-- Generar subtítulos -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-canvas-light hover:bg-coral-soft border border-transparent hover:border-coral-border transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-card-white text-ink-primary group-hover:text-coral shadow-sm flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"></rect><path d="M7 15h4M15 15h2M7 11h2M13 11h4"></path></svg>
+                </span>
+                <span class="text-[13px] font-semibold text-ink-primary leading-tight">Generar subtítulos</span>
+              </button>
+
+              <!-- Añadir documento -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-canvas-light hover:bg-coral-soft border border-transparent hover:border-coral-border transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-card-white text-ink-primary group-hover:text-coral shadow-sm flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M9 15h6"></path><path d="M12 18v-6"></path></svg>
+                </span>
+                <span class="text-[13px] font-semibold text-ink-primary leading-tight">Añadir documento</span>
+              </button>
+
+              <!-- Crear perfil -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-canvas-light hover:bg-coral-soft border border-transparent hover:border-coral-border transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-card-white text-ink-primary group-hover:text-coral shadow-sm flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 12h8"></path><path d="M12 8v8"></path></svg>
+                </span>
+                <span class="text-[13px] font-semibold text-ink-primary leading-tight">Crear perfil</span>
+              </button>
+
+              <!-- Integrar bot Diezd10 -->
+              <button type="button" class="quick-action-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-xl bg-sidebar-dark text-white hover:bg-sidebar-hover transition-colors text-left">
+                <span class="w-8 h-8 rounded-lg bg-white/15 text-coral flex items-center justify-center">
+                  <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>
+                </span>
+                <span class="text-[13px] font-semibold leading-tight">Integrar bot Diezd10</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 3. Primary Charts Row: Actividad del contenido (8 cols) + Consumo de tu plan (4 cols) -->
+          <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+
+            <!-- Chart 1: Actividad del contenido (Line Chart) -->
+            <article class="xl:col-span-8 bg-card-white rounded-2xl p-6 border border-border-light shadow-card flex flex-col justify-between">
+              <div class="flex flex-wrap items-start justify-between gap-4 mb-5">
+                <div>
+                  <div class="flex items-center gap-2.5">
+                    <h2 class="text-[16px] font-semibold text-ink-primary">Actividad del contenido</h2>
+                    <span class="text-[12px] font-semibold text-success-text bg-success-bg px-2.5 py-0.5 rounded-full tabular-nums">+32% vs. periodo anterior</span>
+                  </div>
+                  <p class="text-[12px] text-ink-muted mt-1">Evolución de publicaciones, reproducciones, reacciones y consultas</p>
+                </div>
+                <div class="inline-flex items-center bg-canvas-light p-1 rounded-xl border border-border-light">
+                  <button type="button" data-range="7d" class="chart-range-btn px-2.5 py-1 rounded-lg text-[12px] font-medium text-ink-secondary hover:text-ink-primary">7 días</button>
+                  <button type="button" data-range="30d" class="chart-range-btn px-2.5 py-1 rounded-lg text-[12px] font-semibold bg-card-white text-ink-primary shadow-sm">30 días</button>
+                  <button type="button" data-range="90d" class="chart-range-btn px-2.5 py-1 rounded-lg text-[12px] font-medium text-ink-secondary hover:text-ink-primary">90 días</button>
+                </div>
+              </div>
+
+              <!-- Legend -->
+              <div class="flex flex-wrap items-center gap-5 mb-4 text-[12px]">
+                <span class="inline-flex items-center gap-2 font-medium text-ink-primary">
+                  <span class="w-2.5 h-2.5 rounded-full bg-coral"></span>
+                  Reproducciones <strong class="tabular-nums">12,420</strong>
+                </span>
+                <span class="inline-flex items-center gap-2 font-medium text-ink-secondary">
+                  <span class="w-2.5 h-2.5 rounded-full bg-[#121214]"></span>
+                  Reacciones <strong class="tabular-nums text-ink-primary">1,894</strong>
+                </span>
+                <span class="inline-flex items-center gap-2 font-medium text-ink-secondary">
+                  <span class="w-2.5 h-2.5 rounded-full bg-[#3B82F6]"></span>
+                  Consultas <strong class="tabular-nums text-ink-primary">642</strong>
+                </span>
+                <span class="inline-flex items-center gap-2 font-medium text-ink-secondary">
+                  <span class="w-2.5 h-2.5 rounded-full bg-[#10B981]"></span>
+                  Publicaciones <strong class="tabular-nums text-ink-primary">48</strong>
+                </span>
+              </div>
+
+              <!-- Crisp SVG Multi-line Chart -->
+              <div class="w-full overflow-hidden">
+                <svg viewBox="0 0 720 220" class="w-full h-[220px]" role="img" aria-label="Gráfica de líneas de actividad del contenido">
+                  <defs>
+                    <linearGradient id="coralAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#FF4D5A" stop-opacity="0.22"></stop>
+                      <stop offset="100%" stop-color="#FF4D5A" stop-opacity="0.0"></stop>
+                    </linearGradient>
+                  </defs>
+                  <!-- Horizontal Grid Lines -->
+                  <g stroke="#EBEBEF" stroke-width="1">
+                    <line x1="36" y1="24" x2="704" y2="24"></line>
+                    <line x1="36" y1="68" x2="704" y2="68"></line>
+                    <line x1="36" y1="112" x2="704" y2="112"></line>
+                    <line x1="36" y1="156" x2="704" y2="156"></line>
+                    <line x1="36" y1="192" x2="704" y2="192"></line>
+                  </g>
+                  <!-- Y Axis Labels -->
+                  <g fill="#8E8E98" font-size="11" font-family="Inter, sans-serif">
+                    <text x="4" y="28">15k</text>
+                    <text x="4" y="72">10k</text>
+                    <text x="4" y="116">5k</text>
+                    <text x="4" y="160">1k</text>
+                    <text x="12" y="196">0</text>
+                  </g>
+                  <!-- Coral Area Fill (Reproducciones) -->
+                  <path d="M40 162 C 110 148, 145 118, 210 124 C 275 130, 310 88, 375 94 C 440 100, 485 62, 550 68 C 615 74, 650 38, 700 32 L 700 192 L 40 192 Z" fill="url(#coralAreaGrad)"></path>
+                  <!-- Line 1: Reproducciones (#FF4D5A) -->
+                  <path d="M40 162 C 110 148, 145 118, 210 124 C 275 130, 310 88, 375 94 C 440 100, 485 62, 550 68 C 615 74, 650 38, 700 32" fill="none" stroke="#FF4D5A" stroke-width="2.5" stroke-linecap="round"></path>
+                  <!-- Line 2: Reacciones (#121214) -->
+                  <path d="M40 174 C 110 166, 150 150, 210 154 C 275 158, 315 132, 375 136 C 440 140, 485 114, 550 116 C 615 118, 650 96, 700 88" fill="none" stroke="#121214" stroke-width="2" stroke-linecap="round"></path>
+                  <!-- Line 3: Consultas (#3B82F6) -->
+                  <path d="M40 180 C 110 176, 150 168, 210 166 C 275 164, 315 152, 375 148 C 440 144, 485 136, 550 132 C 615 128, 650 122, 700 116" fill="none" stroke="#3B82F6" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"></path>
+                  <!-- Line 4: Publicaciones (#10B981) -->
+                  <path d="M40 186 C 110 184, 150 182, 210 180 C 275 178, 315 174, 375 172 C 440 170, 485 166, 550 162 C 615 158, 650 154, 700 150" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round"></path>
+                  <!-- Highlight Dot on End of Coral Line -->
+                  <circle cx="700" cy="32" r="5" fill="#FF4D5A" stroke="#FFFFFF" stroke-width="2"></circle>
+                  <!-- X Axis Labels -->
+                  <g fill="#8E8E98" font-size="11" font-family="Inter, sans-serif">
+                    <text x="40" y="212">Sem 1</text>
+                    <text x="195" y="212">Sem 2</text>
+                    <text x="360" y="212">Sem 3</text>
+                    <text x="530" y="212">Sem 4</text>
+                    <text x="676" y="212">Hoy</text>
+                  </g>
+                </svg>
+              </div>
+            </article>
+
+            <!-- Chart 2: Consumo de tu plan (Progress Bars) -->
+            <article class="xl:col-span-4 bg-card-white rounded-2xl p-6 border border-border-light shadow-card flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Consumo de tu plan</h2>
+                  <p class="text-[12px] text-ink-muted mt-0.5">Ciclo actual · Business Pro</p>
+                </div>
+                <a href="#mi-plan" class="text-[12px] font-semibold text-coral hover:underline">Mejorar plan</a>
+              </div>
+
+              <div class="flex flex-col gap-3.5">
+                <!-- Videos procesados -->
+                <div>
+                  <div class="flex items-center justify-between text-[12.5px] mb-1.5">
+                    <span class="font-medium text-ink-primary">Videos procesados</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">18 / 20</span>
+                  </div>
+                  <div class="w-full h-2 bg-canvas-light rounded-full overflow-hidden">
+                    <div class="h-full bg-coral rounded-full" style="width: 90%;"></div>
+                  </div>
+                </div>
+
+                <!-- Minutos -->
+                <div>
+                  <div class="flex items-center justify-between text-[12.5px] mb-1.5">
+                    <span class="font-medium text-ink-primary">Minutos</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">142 / 200 min</span>
+                  </div>
+                  <div class="w-full h-2 bg-canvas-light rounded-full overflow-hidden">
+                    <div class="h-full bg-coral rounded-full" style="width: 71%;"></div>
+                  </div>
+                </div>
+
+                <!-- Guiones -->
+                <div>
+                  <div class="flex items-center justify-between text-[12.5px] mb-1.5">
+                    <span class="font-medium text-ink-primary">Guiones</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">124 / 200</span>
+                  </div>
+                  <div class="w-full h-2 bg-canvas-light rounded-full overflow-hidden">
+                    <div class="h-full bg-ink-primary rounded-full" style="width: 62%;"></div>
+                  </div>
+                </div>
+
+                <!-- Voz -->
+                <div>
+                  <div class="flex items-center justify-between text-[12.5px] mb-1.5">
+                    <span class="font-medium text-ink-primary">Voz</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">38 / 60 min</span>
+                  </div>
+                  <div class="w-full h-2 bg-canvas-light rounded-full overflow-hidden">
+                    <div class="h-full bg-ink-primary rounded-full" style="width: 63%;"></div>
+                  </div>
+                </div>
+
+                <!-- Almacenamiento -->
+                <div>
+                  <div class="flex items-center justify-between text-[12.5px] mb-1.5">
+                    <span class="font-medium text-ink-primary">Almacenamiento</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">14.2 / 25 GB</span>
+                  </div>
+                  <div class="w-full h-2 bg-canvas-light rounded-full overflow-hidden">
+                    <div class="h-full bg-[#3B82F6] rounded-full" style="width: 57%;"></div>
+                  </div>
+                </div>
+
+                <!-- Consultas de IA -->
+                <div>
+                  <div class="flex items-center justify-between text-[12.5px] mb-1.5">
+                    <span class="font-medium text-ink-primary">Consultas de IA</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">1,420 / 2,000</span>
+                  </div>
+                  <div class="w-full h-2 bg-canvas-light rounded-full overflow-hidden">
+                    <div class="h-full bg-[#10B981] rounded-full" style="width: 71%;"></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <!-- 4. Secondary Charts Row: Distribución del contenido (6 cols) + Estado del contenido (6 cols) -->
+          <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+
+            <!-- Chart 3: Distribución del contenido (Donut Chart) -->
+            <article class="lg:col-span-6 bg-card-white rounded-2xl p-6 border border-border-light shadow-card flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-5">
+                <div>
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Distribución del contenido</h2>
+                  <p class="text-[12px] text-ink-muted mt-0.5">Piezas activas por formato y categoría</p>
+                </div>
+                <span class="text-[12px] font-semibold text-ink-secondary bg-canvas-light px-2.5 py-1 rounded-lg tabular-nums">120 piezas</span>
+              </div>
+
+              <div class="flex flex-col sm:flex-row items-center gap-8">
+                <!-- Donut SVG -->
+                <div class="relative w-44 h-44 shrink-0 flex items-center justify-center">
+                  <svg viewBox="0 0 180 180" class="w-full h-full -rotate-90" role="img" aria-label="Gráfica de dona de distribución del contenido">
+                    <!-- Circumference = 2 * pi * 68 = 427.25 -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#F4F4F6" stroke-width="20"></circle>
+                    <!-- Videos 32% (136.7) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#FF4D5A" stroke-width="20" stroke-dasharray="136.7 427.25" stroke-dashoffset="0"></circle>
+                    <!-- Audios 14% (59.8) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#121214" stroke-width="20" stroke-dasharray="59.8 427.25" stroke-dashoffset="-136.7"></circle>
+                    <!-- Blogs 12% (51.3) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#3B82F6" stroke-width="20" stroke-dasharray="51.3 427.25" stroke-dashoffset="-196.5"></circle>
+                    <!-- Imágenes 14% (59.8) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#F59E0B" stroke-width="20" stroke-dasharray="59.8 427.25" stroke-dashoffset="-247.8"></circle>
+                    <!-- Eventos 10% (42.7) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#10B981" stroke-width="20" stroke-dasharray="42.7 427.25" stroke-dashoffset="-307.6"></circle>
+                    <!-- Rutas 10% (42.7) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#8B5CF6" stroke-width="20" stroke-dasharray="42.7 427.25" stroke-dashoffset="-350.3"></circle>
+                    <!-- Servicios 8% (34.2) -->
+                    <circle cx="90" cy="90" r="68" fill="none" stroke="#EC4899" stroke-width="20" stroke-dasharray="34.2 427.25" stroke-dashoffset="-393.0"></circle>
+                  </svg>
+                  <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span class="text-[24px] font-bold text-ink-primary tabular-nums leading-none">120</span>
+                    <span class="text-[11px] font-medium text-ink-muted mt-1">Total</span>
+                  </div>
+                </div>
+
+                <!-- Category Legend -->
+                <div class="flex-1 w-full grid grid-cols-2 gap-x-6 gap-y-2.5 text-[12.5px]">
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-coral shrink-0"></span>Videos</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">32%</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#121214] shrink-0"></span>Audios</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">14%</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#3B82F6] shrink-0"></span>Blogs</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">12%</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0"></span>Imágenes</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">14%</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#10B981] shrink-0"></span>Eventos</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">10%</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#8B5CF6] shrink-0"></span>Rutas</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">10%</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="inline-flex items-center gap-2 text-ink-primary font-medium"><span class="w-2.5 h-2.5 rounded-full bg-[#EC4899] shrink-0"></span>Servicios</span>
+                    <span class="font-semibold text-ink-primary tabular-nums">8%</span>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Chart 4: Estado del contenido (Bar Chart) -->
+            <article class="lg:col-span-6 bg-card-white rounded-2xl p-6 border border-border-light shadow-card flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-5">
+                <div>
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Estado del contenido</h2>
+                  <p class="text-[12px] text-ink-muted mt-0.5">Flujo editorial y procesamiento actual</p>
+                </div>
+                <span class="text-[12px] font-medium text-ink-muted">Actualizado hoy</span>
+              </div>
+
+              <!-- Vertical Bar Chart -->
+              <div class="grid grid-cols-5 gap-3 items-end h-[185px] pt-4 pb-2 px-2 border-b border-border-light">
+                <!-- Borradores -->
+                <div class="flex flex-col items-center gap-2 h-full justify-end">
+                  <span class="text-[12px] font-semibold text-ink-primary tabular-nums">18</span>
+                  <div class="w-full max-w-[44px] bg-[#E4E4E7] rounded-t-xl" style="height: 38%;"></div>
+                </div>
+                <!-- En revisión -->
+                <div class="flex flex-col items-center gap-2 h-full justify-end">
+                  <span class="text-[12px] font-semibold text-ink-primary tabular-nums">9</span>
+                  <div class="w-full max-w-[44px] bg-[#F59E0B] rounded-t-xl" style="height: 20%;"></div>
+                </div>
+                <!-- Publicados -->
+                <div class="flex flex-col items-center gap-2 h-full justify-end">
+                  <span class="text-[12px] font-semibold text-coral tabular-nums">48</span>
+                  <div class="w-full max-w-[44px] bg-coral rounded-t-xl" style="height: 92%;"></div>
+                </div>
+                <!-- Procesando -->
+                <div class="flex flex-col items-center gap-2 h-full justify-end">
+                  <span class="text-[12px] font-semibold text-ink-primary tabular-nums">6</span>
+                  <div class="w-full max-w-[44px] bg-[#3B82F6] rounded-t-xl" style="height: 15%;"></div>
+                </div>
+                <!-- Retirados -->
+                <div class="flex flex-col items-center gap-2 h-full justify-end">
+                  <span class="text-[12px] font-semibold text-ink-primary tabular-nums">4</span>
+                  <div class="w-full max-w-[44px] bg-[#121214] rounded-t-xl" style="height: 10%;"></div>
+                </div>
+              </div>
+              <div class="grid grid-cols-5 gap-3 pt-2.5 px-2 text-center text-[11.5px] font-medium text-ink-secondary">
+                <span>Borradores</span>
+                <span>En revisión</span>
+                <span class="text-ink-primary font-semibold">Publicados</span>
+                <span>Procesando</span>
+                <span>Retirados</span>
+              </div>
+            </article>
+          </section>
+
+          <!-- 5. Bottom Operational Grid: Tus perfiles (7 cols) + Actividad reciente & Alertas (5 cols) -->
+          <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+            <!-- Tus perfiles (Table Card) -->
+            <article class="xl:col-span-7 bg-card-white rounded-2xl p-6 border border-border-light shadow-card">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Tus perfiles</h2>
+                  <p class="text-[12px] text-ink-muted mt-0.5">Negocios, rutas, eventos, tours, blogs y servicios gestionados</p>
+                </div>
+                <a href="#mis-perfiles" class="text-[12.5px] font-semibold text-coral hover:underline">Ver todos</a>
+              </div>
+
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-border-light text-[11.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                      <th class="py-3 pr-3">Nombre</th>
+                      <th class="py-3 px-3">Tipo</th>
+                      <th class="py-3 px-3">Estado</th>
+                      <th class="py-3 px-3">Última actualización</th>
+                      <th class="py-3 pl-3 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-border-light text-[13px]">
+                    <tr class="hover:bg-canvas-light/60 transition-colors">
+                      <td class="py-3.5 pr-3 font-semibold text-ink-primary">Café San Roque</td>
+                      <td class="py-3.5 px-3 text-ink-secondary">Negocio</td>
+                      <td class="py-3.5 px-3"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-success-bg text-success-text">Verificado</span></td>
+                      <td class="py-3.5 px-3 text-ink-muted tabular-nums">Hace 2 h</td>
+                      <td class="py-3.5 pl-3 text-right"><button type="button" class="text-[12.5px] font-semibold text-coral hover:underline">Gestionar</button></td>
+                    </tr>
+                    <tr class="hover:bg-canvas-light/60 transition-colors">
+                      <td class="py-3.5 pr-3 font-semibold text-ink-primary">Festival Nocturno</td>
+                      <td class="py-3.5 px-3 text-ink-secondary">Evento</td>
+                      <td class="py-3.5 px-3"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-success-bg text-success-text">Activo</span></td>
+                      <td class="py-3.5 px-3 text-ink-muted tabular-nums">Hace 5 h</td>
+                      <td class="py-3.5 pl-3 text-right"><button type="button" class="text-[12.5px] font-semibold text-coral hover:underline">Gestionar</button></td>
+                    </tr>
+                    <tr class="hover:bg-canvas-light/60 transition-colors">
+                      <td class="py-3.5 pr-3 font-semibold text-ink-primary">Miradores de Gto</td>
+                      <td class="py-3.5 px-3 text-ink-secondary">Ruta</td>
+                      <td class="py-3.5 px-3"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-success-bg text-success-text">Activo</span></td>
+                      <td class="py-3.5 px-3 text-ink-muted tabular-nums">Ayer</td>
+                      <td class="py-3.5 pl-3 text-right"><button type="button" class="text-[12.5px] font-semibold text-coral hover:underline">Gestionar</button></td>
+                    </tr>
+                    <tr class="hover:bg-canvas-light/60 transition-colors">
+                      <td class="py-3.5 pr-3 font-semibold text-ink-primary">Callejones Históricos</td>
+                      <td class="py-3.5 px-3 text-ink-secondary">Tour</td>
+                      <td class="py-3.5 px-3"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-warning-bg text-warning-text whitespace-nowrap">En revisión</span></td>
+                      <td class="py-3.5 px-3 text-ink-muted tabular-nums">Hace 2 días</td>
+                      <td class="py-3.5 pl-3 text-right"><button type="button" class="text-[12.5px] font-semibold text-coral hover:underline">Revisar</button></td>
+                    </tr>
+                    <tr class="hover:bg-canvas-light/60 transition-colors">
+                      <td class="py-3.5 pr-3 font-semibold text-ink-primary">Crónicas del Bajío</td>
+                      <td class="py-3.5 px-3 text-ink-secondary">Blog</td>
+                      <td class="py-3.5 px-3"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-success-bg text-success-text">Activo</span></td>
+                      <td class="py-3.5 px-3 text-ink-muted tabular-nums">Hace 3 días</td>
+                      <td class="py-3.5 pl-3 text-right"><button type="button" class="text-[12.5px] font-semibold text-coral hover:underline">Gestionar</button></td>
+                    </tr>
+                    <tr class="hover:bg-canvas-light/60 transition-colors">
+                      <td class="py-3.5 pr-3 font-semibold text-ink-primary">Guía Accesible Gto</td>
+                      <td class="py-3.5 px-3 text-ink-secondary">Servicio</td>
+                      <td class="py-3.5 px-3"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-success-bg text-success-text">Verificado</span></td>
+                      <td class="py-3.5 px-3 text-ink-muted tabular-nums">Hace 4 días</td>
+                      <td class="py-3.5 pl-3 text-right"><button type="button" class="text-[12.5px] font-semibold text-coral hover:underline">Gestionar</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+            <!-- Right Column: Actividad reciente + Alertas -->
+            <div class="xl:col-span-5 flex flex-col gap-6">
+
+              <!-- Alertas -->
+              <article class="bg-card-white rounded-2xl p-6 border border-border-light shadow-card">
+                <div class="flex items-center justify-between mb-4">
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Alertas</h2>
+                  <span class="text-[11px] font-semibold text-coral bg-coral-soft px-2.5 py-0.5 rounded-full">4 avisos</span>
+                </div>
+                <div class="flex flex-col gap-2.5">
+                  <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-warning-bg/70 border border-amber-200/60">
+                    <div class="flex items-center gap-3">
+                      <svg class="w-4 h-4 text-warning-text shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                      <span class="text-[13px] font-medium text-ink-primary">Tu plan se renueva en 5 días</span>
+                    </div>
+                    <a href="#mi-plan" class="text-[12px] font-semibold text-warning-text hover:underline shrink-0">Ver plan</a>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-coral-soft/70 border border-coral-border">
+                    <div class="flex items-center gap-3">
+                      <svg class="w-4 h-4 text-coral shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg>
+                      <span class="text-[13px] font-medium text-ink-primary">Te quedan 2 videos por procesar</span>
+                    </div>
+                    <a href="#contenido" class="text-[12px] font-semibold text-coral hover:underline shrink-0">Subir</a>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-canvas-light border border-border-light">
+                    <div class="flex items-center gap-3">
+                      <svg class="w-4 h-4 text-ink-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m9 15 2 2 4-4"></path></svg>
+                      <span class="text-[13px] font-medium text-ink-primary">Hay 1 evidencia pendiente</span>
+                    </div>
+                    <a href="#evidencias" class="text-[12px] font-semibold text-ink-primary hover:underline shrink-0">Completar</a>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-success-bg/70 border border-emerald-200/70">
+                    <div class="flex items-center gap-3">
+                      <svg class="w-4 h-4 text-success-text shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>
+                      <span class="text-[13px] font-medium text-ink-primary">Ya puedes integrar el bot Diezd10</span>
+                    </div>
+                    <a href="#integraciones" class="text-[12px] font-semibold text-success-text hover:underline shrink-0">Activar</a>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Actividad reciente -->
+              <article class="bg-card-white rounded-2xl p-6 border border-border-light shadow-card">
+                <div class="flex items-center justify-between mb-4">
+                  <h2 class="text-[16px] font-semibold text-ink-primary">Actividad reciente</h2>
+                  <span class="text-[12px] text-ink-muted">Hoy</span>
+                </div>
+
+                <ul class="space-y-3.5">
+                  <li class="flex items-start gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-coral-soft text-coral flex items-center justify-center shrink-0 mt-0.5">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 12h-5"></path><path d="M15 8h-5"></path><path d="M19 17V5a2 2 0 0 0-2-2H4"></path><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"></path></svg>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-[13px] font-medium text-ink-primary">Se generó un nuevo guion</p>
+                      <p class="text-[11.5px] text-ink-muted">Recorrido Café San Roque · Hace 14 min</p>
+                    </div>
+                  </li>
+
+                  <li class="flex items-start gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-canvas-light text-ink-primary flex items-center justify-center shrink-0 mt-0.5">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-[13px] font-medium text-ink-primary">El video fue procesado</p>
+                      <p class="text-[11.5px] text-ink-muted">Miradores de Guanajuato · Hace 42 min</p>
+                    </div>
+                  </li>
+
+                  <li class="flex items-start gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-canvas-light text-ink-primary flex items-center justify-center shrink-0 mt-0.5">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"></rect><path d="M7 15h4M15 15h2M7 11h2M13 11h4"></path></svg>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-[13px] font-medium text-ink-primary">Se completaron subtítulos</p>
+                      <p class="text-[11.5px] text-ink-muted">Español e inglés · Hace 2 h</p>
+                    </div>
+                  </li>
+
+                  <li class="flex items-start gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-success-bg text-success-text flex items-center justify-center shrink-0 mt-0.5">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m9 15 2 2 4-4"></path></svg>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-[13px] font-medium text-ink-primary">Se agregó una evidencia</p>
+                      <p class="text-[11.5px] text-ink-muted">Acceso en planta baja · Hace 3 h</p>
+                    </div>
+                  </li>
+
+                  <li class="flex items-start gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-canvas-light text-ink-primary flex items-center justify-center shrink-0 mt-0.5">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-[13px] font-medium text-ink-primary">Se actualizó un perfil</p>
+                      <p class="text-[11.5px] text-ink-muted">Festival Nocturno · Ayer</p>
+                    </div>
+                  </li>
+
+                  <li class="flex items-start gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-sidebar-dark text-coral flex items-center justify-center shrink-0 mt-0.5">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-[13px] font-medium text-ink-primary">Se activó el bot Diezd10</p>
+                      <p class="text-[11.5px] text-ink-muted">Asistente web conectado · Ayer</p>
+                    </div>
+                  </li>
+                </ul>
+              </article>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Minimal Inline Interactivity -->
+  <script>
+    (function () {
+      const sidebar = document.getElementById('app-sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      const openBtn = document.getElementById('open-sidebar-btn');
+      const closeBtn = document.getElementById('close-sidebar-btn');
+
+      function toggleSidebar(open) {
+        if (!sidebar || !backdrop) return;
+        sidebar.classList.toggle('-translate-x-full', !open);
+        backdrop.classList.toggle('hidden', !open);
+      }
+
+      openBtn?.addEventListener('click', () => toggleSidebar(true));
+      closeBtn?.addEventListener('click', () => toggleSidebar(false));
+      backdrop?.addEventListener('click', () => toggleSidebar(false));
+
+      const profileBtn = document.getElementById('profile-selector-btn');
+      const profileDropdown = document.getElementById('profile-dropdown');
+      const profileLabel = document.getElementById('selected-profile-label');
+      const notifBtn = document.getElementById('notif-btn');
+      const notifPopover = document.getElementById('notif-popover');
+
+      profileBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        notifPopover?.classList.add('hidden');
+        profileDropdown?.classList.toggle('hidden');
+      });
+
+      document.querySelectorAll('.profile-option').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (profileLabel && btn.dataset.profile) {
+            profileLabel.textContent = btn.dataset.profile;
+          }
+          profileDropdown?.classList.add('hidden');
+        });
+      });
+
+      notifBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        profileDropdown?.classList.add('hidden');
+        notifPopover?.classList.toggle('hidden');
+      });
+
+      document.addEventListener('click', () => {
+        profileDropdown?.classList.add('hidden');
+        notifPopover?.classList.add('hidden');
+      });
+
+      document.querySelectorAll('.chart-range-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.chart-range-btn').forEach((b) => {
+            b.classList.remove('bg-card-white', 'text-ink-primary', 'font-semibold', 'shadow-sm');
+            b.classList.add('text-ink-secondary', 'font-medium');
+          });
+          btn.classList.add('bg-card-white', 'text-ink-primary', 'font-semibold', 'shadow-sm');
+          btn.classList.remove('text-ink-secondary', 'font-medium');
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,340 @@
+<!DOCTYPE html><html lang="es-MX"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diezd10 · Resultados de búsqueda</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'header-dark': '#121214',
+            'results-light': '#F7F7F8',
+            'card-white': '#FFFFFF',
+            'coral': '#FF4D5A',
+            'coral-tint': '#FFF0F1',
+            'brand-crimson': '#b30b0b',
+            'brand-vermilion': '#be1f23',
+            'brand-sand': '#c1b89d',
+            'ink-dark': '#121214',
+            'ink-muted': '#52525B',
+            'border-subtle': '#E4E4E7',
+            'confirmed-bg': '#ECFDF5',
+            'confirmed-text': '#065F46',
+            'unconfirmed-bg': '#FEF3C7',
+            'unconfirmed-text': '#92400E',
+          },
+          fontFamily: {
+            'headline': ['"Wix Madefor Display"', 'sans-serif'],
+            'body': ['"Instrument Sans"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'icon-lg': ['28px', { lineHeight: '28px' }],
+            'icon-nav': ['26px', { lineHeight: '26px' }],
+            'title-md': ['18px', { lineHeight: '24px', fontWeight: '700' }],
+            'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '18px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '600' }],
+            'mono-sm': ['11px', { lineHeight: '14px', fontWeight: '600' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Wix+Madefor+Display:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes d10-luz {
+      0%, 100% {
+        background: radial-gradient(circle at 50% 40%, #D9363B 0%, #BE1F23 58%, #8E1216 100%);
+        box-shadow:
+          0 0 8px rgba(255, 77, 90, 0.18),
+          0 4px 10px rgba(18, 18, 20, 0.24),
+          inset 0 2px 5px rgba(255, 210, 212, 0.28),
+          inset 0 -4px 8px rgba(70, 8, 10, 0.38);
+      }
+      50% {
+        background: radial-gradient(circle at 50% 40%, #FF9EA3 0%, #FF4D5A 42%, #BE1F23 82%, #941519 100%);
+        box-shadow:
+          0 0 16px rgba(255, 105, 115, 0.42),
+          0 4px 12px rgba(18, 18, 20, 0.22),
+          inset 0 2px 8px rgba(255, 235, 236, 0.55),
+          inset 0 -3px 7px rgba(110, 14, 18, 0.28);
+      }
+    }
+    .d10-btn-luz {
+      background: radial-gradient(circle at 50% 40%, #FF8A90 0%, #E0353F 48%, #BE1F23 85%, #941519 100%);
+      box-shadow:
+        0 0 12px rgba(255, 90, 100, 0.30),
+        0 4px 10px rgba(18, 18, 20, 0.24),
+        inset 0 2px 6px rgba(255, 225, 226, 0.42),
+        inset 0 -4px 8px rgba(90, 10, 12, 0.32);
+      animation: d10-luz 3.2s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .d10-btn-luz {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+<body class="bg-header-dark text-ink-dark font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-header-dark flex flex-col">
+
+    <!-- Encabezado oscuro #121214 con flecha de regreso, buscador editable y micrófono -->
+    <header class="bg-header-dark px-3 pt-3 pb-3.5 flex items-center gap-2 sticky top-0 z-30">
+      <button type="button" aria-label="Regresar a la pantalla principal" class="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-card-white/10 text-card-white hover:bg-card-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+      </button>
+
+      <div class="flex-1 flex items-center gap-1.5 bg-card-white rounded-full px-3 min-h-[44px] border border-border-subtle">
+        <span class="material-symbols-outlined text-ink-muted text-title-md shrink-0" aria-hidden="true">search</span>
+        <input type="search" aria-label="Buscar lugares, rutas, eventos o servicios" value="¿Qué puedo hacer este fin de semana en Guanajuato?" placeholder="¿Qué quieres descubrir hoy?" class="w-full bg-transparent border-0 p-0 text-body-md text-ink-dark placeholder:text-ink-muted focus:ring-0 focus:outline-none">
+        <button type="button" aria-label="Buscar por voz" class="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-dark hover:bg-results-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">mic</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Área de resultados clara #F7F7F8 -->
+    <main class="flex-1 bg-results-light rounded-t-2xl px-3.5 pt-3.5 pb-24 flex flex-col gap-3">
+
+      <!-- Respuesta discreta de inteligencia artificial -->
+      <section aria-label="Respuesta del asistente inteligente" class="bg-card-white rounded-lg border border-border-subtle px-3 py-2.5 shadow-sm flex items-start gap-2.5">
+        <span class="shrink-0 w-7 h-7 rounded-full bg-coral-tint text-coral inline-flex items-center justify-center mt-0.5" aria-hidden="true">
+          <span class="material-symbols-outlined text-body-md">auto_awesome</span>
+        </span>
+        <p class="font-body text-body-md text-ink-dark text-pretty">
+          Encontré lugares y actividades que podrían interesarte según tus preferencias.
+        </p>
+      </section>
+
+      <!-- Filtros horizontales desplazables exclusivos de resultados -->
+      <nav aria-label="Filtros de categoría" class="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <button type="button" aria-pressed="true" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-header-dark text-card-white border border-coral font-body text-label-sm">Todos</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Lugares</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Rutas</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Eventos</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Negocios</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Tours</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Monumentos</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Servicios</button>
+        <button type="button" aria-pressed="false" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-card-white text-ink-dark border border-border-subtle font-body text-label-sm">Blogs</button>
+      </nav>
+
+      <!-- Encabezado de conteo -->
+      <div class="flex items-center justify-between">
+        <h1 class="font-headline text-title-md text-ink-dark">Resultados</h1>
+        <span class="font-mono text-mono-sm text-ink-muted">Compatibilidad D10</span>
+      </div>
+
+      <!-- Listado de tarjetas horizontales compactas -->
+      <section aria-label="Listado de resultados" class="flex flex-col gap-2.5">
+
+        <!-- Resultado 1: Ruta de senderismo al Cerro de la Bufa — 94% -->
+        <article class="bg-card-white rounded-lg border border-border-subtle p-2.5 shadow-sm flex items-center gap-2.5">
+          <div class="relative shrink-0 w-20 aspect-[4/5] rounded-md overflow-hidden bg-header-dark">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAXtcuX5z61N6O-L7rlxdxrNP_T5tHJ0ljgdkEXrejPV-Nj-4Gfv5jQdrsasUf5-KTRmdj6USHh60dvW1KmqHOfEY8wUGiJIzLZk8VNHqPCYpx0nZkOoGD_0ynOEcRry-e4JblotWoMyDi9GZFsYxfmLyDy1F8Thw9mTBxHWqnvRI29YMrLCzhL_sZhdfzag5uxx0FDH4P4aZCm028ENCc9-92lR_rBysXr7JWhJY_ferBSuvD6gpZ6WDmZk5MaMA" alt="Video de Ruta de senderismo al Cerro de la Bufa" class="w-full h-full object-cover" data-stitch-original-src="ef31ca7ca3e9835c===../../images/resultado_cerro_bufa.jpg">
+            <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">2:18</span>
+          </div>
+
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <h2 class="font-headline text-label-lg text-ink-dark leading-snug">Ruta de senderismo al Cerro de la Bufa</h2>
+            <p class="font-body text-label-sm text-ink-muted">Ruta · Guanajuato, Gto.</p>
+            <p class="font-body text-label-sm text-ink-dark">Mirador con vereda amplia y descansos.</p>
+            <span class="inline-flex items-center gap-1 self-start px-1.5 py-0.5 rounded bg-confirmed-bg text-confirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">check_circle</span>
+              <span>Acceso confirmado</span>
+            </span>
+          </div>
+
+          <div class="shrink-0 flex flex-col items-center gap-1.5">
+            <div class="relative w-12 h-12 flex items-center justify-center" aria-label="94% de compatibilidad personal D10">
+              <svg viewBox="0 0 36 36" class="w-12 h-12 -rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#E4E4E7" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="5.65" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="font-headline text-mono-sm text-ink-dark">D10</span>
+                <span class="font-mono text-mono-sm text-ink-dark tabular-nums">94%</span>
+              </div>
+            </div>
+            <button type="button" aria-label="Guardar Ruta de senderismo al Cerro de la Bufa" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-muted hover:bg-results-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark_border</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Resultado 2: Monumento al Pípila — 91% -->
+        <article class="bg-card-white rounded-lg border border-border-subtle p-2.5 shadow-sm flex items-center gap-2.5">
+          <div class="relative shrink-0 w-20 aspect-[4/5] rounded-md overflow-hidden bg-header-dark">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDybv2xmxwcK64ILfTlWzx_jC-x4B-Mh-W3oOfcZHXDMVELj5hINM5gbZx9_O10gv6lXX_LoQjAK_qH57KzW-xKSE9CJ2jp8sPGR3LvS0dAxNGm_4S5qoPywdFtED-0Tt7C3cpaeBSKHyFV5p9YZ8VnnS0rfOtwHkcpFelyLFx2ZIOPb1ynBgMOZXjeAHfFMzsvdQFPTizcsc3tb_JsipdJPPvcWTQVxHrD7PpMl8goR52Irt-57LRB8z7T" alt="Video del Monumento al Pípila" class="w-full h-full object-cover" data-stitch-original-src="16b80307216972df===../../images/resultado_pipila.jpg">
+            <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">1:36</span>
+          </div>
+
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <h2 class="font-headline text-label-lg text-ink-dark leading-snug">Monumento al Pípila</h2>
+            <p class="font-body text-label-sm text-ink-muted">Monumento · Guanajuato, Gto.</p>
+            <p class="font-body text-label-sm text-ink-dark">Explanada panorámica y acceso en funicular.</p>
+            <span class="inline-flex items-center gap-1 self-start px-1.5 py-0.5 rounded bg-confirmed-bg text-confirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">check_circle</span>
+              <span>Acceso confirmado</span>
+            </span>
+          </div>
+
+          <div class="shrink-0 flex flex-col items-center gap-1.5">
+            <div class="relative w-12 h-12 flex items-center justify-center" aria-label="91% de compatibilidad personal D10">
+              <svg viewBox="0 0 36 36" class="w-12 h-12 -rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#E4E4E7" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="8.48" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="font-headline text-mono-sm text-ink-dark">D10</span>
+                <span class="font-mono text-mono-sm text-ink-dark tabular-nums">91%</span>
+              </div>
+            </div>
+            <button type="button" aria-label="Guardar Monumento al Pípila" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-muted hover:bg-results-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark_border</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Resultado 3: Tour por el centro histórico — 87% -->
+        <article class="bg-card-white rounded-lg border border-border-subtle p-2.5 shadow-sm flex items-center gap-2.5">
+          <div class="relative shrink-0 w-20 aspect-[4/5] rounded-md overflow-hidden bg-header-dark">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBAfpyr0BA35dGIO4pkS342WUchUUZYg39O7niRdJWz0ldks3pESKaDGWgb5cpX-rjdMs0osrV-kukcdIN4NYi6wp4rGggwzBlMYVXQNfkgBjE4gixDsk9lM7tHbygG-nbBCJDRd_5TZR1IzxBRnPgg8-vw5PTvjxmazVEXwGPkfLZXyxe2-WSCg82KznPvSHTxI7Z6x0PGJcouZsYORCzCSZyV7VEZwiRWosw5ZlrPCXHtkvqKhBsHubpUzbjEWEOW__zqIA" alt="Video de Tour por el centro histórico" class="w-full h-full object-cover" data-stitch-original-src="85e8c94a68e8b00a===../../images/resultado_centro_historico.jpg">
+            <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">3:04</span>
+          </div>
+
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <h2 class="font-headline text-label-lg text-ink-dark leading-snug">Tour por el centro histórico</h2>
+            <p class="font-body text-label-sm text-ink-muted">Tour · Centro, Guanajuato</p>
+            <p class="font-body text-label-sm text-ink-dark">Recorrido guiado con audiodescripción.</p>
+            <span class="inline-flex items-center gap-1 self-start px-1.5 py-0.5 rounded bg-confirmed-bg text-confirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">check_circle</span>
+              <span>Guía confirmada</span>
+            </span>
+          </div>
+
+          <div class="shrink-0 flex flex-col items-center gap-1.5">
+            <div class="relative w-12 h-12 flex items-center justify-center" aria-label="87% de compatibilidad personal D10">
+              <svg viewBox="0 0 36 36" class="w-12 h-12 -rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#E4E4E7" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="12.25" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="font-headline text-mono-sm text-ink-dark">D10</span>
+                <span class="font-mono text-mono-sm text-ink-dark tabular-nums">87%</span>
+              </div>
+            </div>
+            <button type="button" aria-label="Guardar Tour por el centro histórico" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-muted hover:bg-results-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark_border</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Resultado 4: Concierto en el Teatro Juárez — 82% -->
+        <article class="bg-card-white rounded-lg border border-border-subtle p-2.5 shadow-sm flex items-center gap-2.5">
+          <div class="relative shrink-0 w-20 aspect-[4/5] rounded-md overflow-hidden bg-header-dark">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAjad08mP3VoHD8a2qw9gWeBTBRT8gF2K3Ix4vlkwCqP8sf_iuTyNzTzwrt7aFtZKq4RbXhPE2gjCuGaBXBc-oMkkOMV8-rw7dirb_L6gAQhfl4Iqo7v93Ginkkz-YSW39znpjNU4l-lAAK8YxEXPGsC1L6I1D2UoUcLwEzQCGntEu5HrI4usXi76LTfzFM4qbMo84p5NRfWb_l9U1n8QuRmNbjV8coRYBSglxCQb645z_hzzL7jmrYZBnJr0MA3_1lFA" alt="Video de Concierto en el Teatro Juárez" class="w-full h-full object-cover" data-stitch-original-src="0d90c69f3fd006dc===../../images/resultado_teatro_juarez.jpg">
+            <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">0:34</span>
+          </div>
+
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <h2 class="font-headline text-label-lg text-ink-dark leading-snug">Concierto en el Teatro Juárez</h2>
+            <p class="font-body text-label-sm text-ink-muted">Evento · Teatro Juárez</p>
+            <p class="font-body text-label-sm text-ink-dark">Recital acústico de cámara este sábado.</p>
+            <span class="inline-flex items-center gap-1 self-start px-1.5 py-0.5 rounded bg-unconfirmed-bg text-unconfirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">help</span>
+              <span>Palcos sin confirmar</span>
+            </span>
+          </div>
+
+          <div class="shrink-0 flex flex-col items-center gap-1.5">
+            <div class="relative w-12 h-12 flex items-center justify-center" aria-label="82% de compatibilidad personal D10">
+              <svg viewBox="0 0 36 36" class="w-12 h-12 -rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#E4E4E7" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="16.96" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="font-headline text-mono-sm text-ink-dark">D10</span>
+                <span class="font-mono text-mono-sm text-ink-dark tabular-nums">82%</span>
+              </div>
+            </div>
+            <button type="button" aria-label="Guardar Concierto en el Teatro Juárez" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-muted hover:bg-results-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark_border</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Resultado 5: Café San Roque — 76% -->
+        <article class="bg-card-white rounded-lg border border-border-subtle p-2.5 shadow-sm flex items-center gap-2.5">
+          <div class="relative shrink-0 w-20 aspect-[4/5] rounded-md overflow-hidden bg-header-dark">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrD9MGG7uDKupAuzCG7MRXNjmqpi5cJamzT-e9ppQLDSEoo20zb9-oBMHb6vXbD2fwPVjdJHy-iOn5XRkYwDKOZB64fqu6LaMy5D1qhLaV-ko_7WwmBS3sjNcrtxfarA2lSHaydwSfGJJVsseOvrO5EYWdZCLhSo5HSIHaFf87NiB1pZwi0mIVeZ5QtpDfLBwx06AaErQA2CNOlOZ-xFUxhuzc4ggQa366sqJZgNl1ezOGYl82ibFxt1YNJEgTuiVeVkdlU" alt="Video de Café San Roque" class="w-full h-full object-cover" data-stitch-original-src="1f2735df900994de===../../images/resultado_cafe_san_roque.jpg">
+            <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-header-dark/85 text-card-white font-mono text-mono-sm tabular-nums">1:12</span>
+          </div>
+
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <h2 class="font-headline text-label-lg text-ink-dark leading-snug">Café San Roque</h2>
+            <p class="font-body text-label-sm text-ink-muted">Negocio · Plaza San Roque</p>
+            <p class="font-body text-label-sm text-ink-dark">Terraza tranquila con menú en braille.</p>
+            <span class="inline-flex items-center gap-1 self-start px-1.5 py-0.5 rounded bg-unconfirmed-bg text-unconfirmed-text font-body text-mono-sm">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">help</span>
+              <span>Baño sin confirmar</span>
+            </span>
+          </div>
+
+          <div class="shrink-0 flex flex-col items-center gap-1.5">
+            <div class="relative w-12 h-12 flex items-center justify-center" aria-label="76% de compatibilidad personal D10">
+              <svg viewBox="0 0 36 36" class="w-12 h-12 -rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#E4E4E7" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#FF4D5A" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="22.62" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="font-headline text-mono-sm text-ink-dark">D10</span>
+                <span class="font-mono text-mono-sm text-ink-dark tabular-nums">76%</span>
+              </div>
+            </div>
+            <button type="button" aria-label="Guardar Café San Roque" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-ink-muted hover:bg-results-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark_border</span>
+            </button>
+          </div>
+        </article>
+
+      </section>
+    </main>
+
+    <!-- Menú inferior permanente: Inicio, Preferencias, botón central, Guardados y Perfil -->
+    <nav aria-label="Navegación principal" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-card-white border-t border-border-subtle px-2 py-2 z-40 flex items-center justify-between gap-1">
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">home</span>
+        <span class="font-body text-mono-sm">Inicio</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">tune</span>
+        <span class="font-body text-mono-sm">Preferencias</span>
+      </button>
+
+      <!-- Asistente conversacional central: botón circular grande (desborda 1/3 arriba), luz #BE1F23 -> encendido -->
+      <button type="button" aria-label="Abrir asistente conversacional" class="d10-btn-luz inline-flex items-center justify-center w-16 h-16 -mt-6 rounded-full bg-brand-vermilion text-card-white border-2 border-brand-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-vermilion focus-visible:ring-offset-2 focus-visible:ring-offset-card-white">
+        <span class="material-symbols-outlined text-icon-lg" style="filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));" aria-hidden="true">add_comment</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">bookmark_border</span>
+        <span class="font-body text-mono-sm">Guardados</span>
+      </button>
+
+      <button type="button" class="flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 text-ink-dark hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral rounded-md">
+        <span class="material-symbols-outlined text-icon-nav" aria-hidden="true">person_outline</span>
+        <span class="font-body text-mono-sm">Perfil</span>
+      </button>
+    </nav>
+
+  </div>
+
+
+</body></html>
