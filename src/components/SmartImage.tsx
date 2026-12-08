@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MapPin } from 'lucide-react';
 
 interface SmartImageProps {
@@ -15,6 +15,10 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   fallbackLabel,
 }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed || !src) {
     return (

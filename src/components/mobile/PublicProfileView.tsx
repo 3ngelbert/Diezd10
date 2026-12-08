@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { D10_IMAGES, DiscoveryPlace, RelatedVideo } from '../../data/diezd10Data';
+import { YouTubePlayerLifecycleState } from '../../hooks/useYouTubePlayer';
 import { CompatibilityRing } from '../CompatibilityRing';
+import { YouTubePlayer } from '../media/YouTubePlayer';
 import { SmartImage } from '../SmartImage';
 
 interface PublicProfileViewProps {
@@ -15,6 +17,13 @@ interface PublicProfileViewProps {
   onNotify: (message: string) => void;
 }
 
+interface ActiveModalVideo {
+  title: string;
+  youtubeId: string;
+  videoUrl?: string;
+  thumbnailUrl?: string;
+}
+
 export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   place,
   isLiked,
@@ -26,9 +35,96 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   onShare,
   onNotify,
 }) => {
-  const [isPlayingHero, setIsPlayingHero] = useState(false);
-  const [activeRelatedVideo, setActiveRelatedVideo] = useState<RelatedVideo | null>(null);
+  const [activeVideoModal, setActiveVideoModal] = useState<ActiveModalVideo | null>(null);
+  const [modalPlayerState, setModalPlayerState] = useState<YouTubePlayerLifecycleState>('idle');
   const [showDirections, setShowDirections] = useState(false);
+
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const notifiedPlayRef = useRef<string | null>(null);
+
+  const hasMainVideo =
+    place.video?.provider === 'youtube' && Boolean(place.video.youtubeId);
+
+  const openMainVideoModal = useCallback(() => {
+    if (!hasMainVideo || !place.video?.youtubeId) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    notifiedPlayRef.current = null;
+    setModalPlayerState('idle');
+    setActiveVideoModal({
+      title: place.title,
+      youtubeId: place.video.youtubeId,
+      videoUrl: place.video.videoUrl,
+      thumbnailUrl: place.video.thumbnailUrl || place.image,
+    });
+  }, [hasMainVideo, place]);
+
+  const openRelatedVideoModal = useCallback((vid: RelatedVideo) => {
+    if (vid.video?.provider !== 'youtube' || !vid.video.youtubeId) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    notifiedPlayRef.current = null;
+    setModalPlayerState('idle');
+    setActiveVideoModal({
+      title: vid.title,
+      youtubeId: vid.video.youtubeId,
+      videoUrl: vid.video.videoUrl,
+      thumbnailUrl: vid.video.thumbnailUrl || vid.image,
+    });
+  }, []);
+
+  const closeVideoModal = useCallback(() => {
+    setActiveVideoModal(null);
+    setModalPlayerState('idle');
+    notifiedPlayRef.current = null;
+    window.setTimeout(() => {
+      previousFocusRef.current?.focus?.();
+    }, 0);
+  }, []);
+
+  // Cerrar el modal audiovisual si cambia de lugar
+  useEffect(() => {
+    setActiveVideoModal(null);
+    setModalPlayerState('idle');
+    setShowDirections(false);
+    notifiedPlayRef.current = null;
+  }, [place.id]);
+
+  // Gestión de foco y cierre con Escape mientras el modal audiovisual está abierto
+  useEffect(() => {
+    if (!activeVideoModal) return;
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeVideoModal();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeVideoModal, closeVideoModal]);
+
+  const handleBackClick = () => {
+    if (activeVideoModal) {
+      closeVideoModal();
+    }
+    onBack();
+  };
+
+  const handleModalPlaying = () => {
+    if (!activeVideoModal) return;
+    if (notifiedPlayRef.current !== activeVideoModal.youtubeId) {
+      notifiedPlayRef.current = activeVideoModal.youtubeId;
+      onNotify(`Reproduciendo video: ${activeVideoModal.title}`);
+    }
+  };
+
+  const playableRelatedVideos = place.relatedVideos.filter(
+    (v) => v.video?.provider === 'youtube' && Boolean(v.video.youtubeId)
+  );
+  const illustrativeRelatedItems = place.relatedVideos.filter(
+    (v) => v.video?.provider !== 'youtube'
+  );
 
   return (
     <div className="flex-1 bg-[#F7F7F8] flex flex-col min-h-[calc(100vh-44px)]">
@@ -36,11 +132,9 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
       <header className="relative w-full aspect-[4/5] bg-[#121214] overflow-hidden shrink-0">
         <SmartImage
           src={place.image}
-          alt={`Vista panorámica de ${place.title}`}
+          alt={`Portada de ${place.title}`}
           fallbackLabel={place.title}
-          className={`w-full h-full object-cover transition-transform duration-700 ${
-            isPlayingHero ? 'scale-105' : 'scale-100'
-          }`}
+          className="w-full h-full object-cover"
         />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#121214]/55 to-transparent" />
         <div
@@ -55,7 +149,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleBackClick}
             aria-label="Regresar"
             className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#121214]/75 text-white hover:bg-[#121214] active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
           >
@@ -125,22 +219,14 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </div>
         </div>
 
-        {/* Botón de reproducción centrado */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsPlayingHero((p) => !p);
-            if (!isPlayingHero) onNotify(`Reproduciendo video de ${place.title}`);
-          }}
-          aria-label={`Reproducir video de ${place.title}`}
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-[60px] h-[60px] rounded-full bg-[#121214]/70 text-white border border-white hover:bg-[#121214]/85 active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
-        >
-          {isPlayingHero ? (
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="6" y="4" width="4" height="16" rx="1" />
-              <rect x="14" y="4" width="4" height="16" rx="1" />
-            </svg>
-          ) : (
+        {/* Botón central de reproducción: solo visible cuando el perfil cuenta con video real */}
+        {hasMainVideo && (
+          <button
+            type="button"
+            onClick={openMainVideoModal}
+            aria-label={`Ver video de ${place.title}`}
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-[60px] h-[60px] rounded-full bg-[#121214]/75 text-white border border-white hover:bg-[#FF4D5A] active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+          >
             <svg
               width="24"
               height="24"
@@ -151,13 +237,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             >
               <polygon points="6 3 20 12 6 21 6 3" />
             </svg>
-          )}
-        </button>
-
-        {isPlayingHero && (
-          <div className="absolute bottom-14 left-4 right-4 z-10 bg-[#121214]/80 text-white text-[12px] px-3 py-1.5 rounded-lg text-center">
-            {place.creatorCaption}
-          </div>
+          </button>
         )}
       </header>
 
@@ -175,7 +255,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             type="button"
             onClick={() => onOpenCompatibility(place)}
             aria-haspopup="dialog"
-            aria-label="Distintivo D10: Recomendado para ti. Toca para ver el detalle de compatibilidad."
+            aria-label="Distintivo D10. Toca para ver el detalle de compatibilidad."
             className="d10-capsule inline-flex items-center gap-2 h-12 min-w-[210px] px-2.5 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
           >
             <span className="d10-circle w-8 h-8 rounded-full bg-[#BE1F23] inline-flex items-center justify-center shrink-0">
@@ -191,7 +271,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 Distintivo D10
               </span>
               <span className="font-body text-[10.5px] font-medium text-[#95545C]">
-                Recomendado para ti
+                {place.isDemoMetrics ? 'Compatibilidad (demo)' : 'Recomendado para ti'}
               </span>
             </span>
             <svg
@@ -219,9 +299,9 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 {place.title}
               </h1>
               <p className="font-body text-[12px] font-medium text-[#52525B]">
-                {place.characteristics.placeType.split(' y ')[0]} · {place.city}
+                {place.categoryLabel}
               </p>
-              <p className="inline-flex items-center gap-1 font-body text-[12px] text-[#5E5E66] pt-0.5">
+              <p className="inline-flex items-start gap-1 font-body text-[12px] text-[#5E5E66] pt-0.5">
                 <svg
                   width="14"
                   height="14"
@@ -231,7 +311,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  className="text-[#FF4D5A] shrink-0"
+                  className="text-[#FF4D5A] shrink-0 mt-0.5"
                   aria-hidden="true"
                 >
                   <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
@@ -246,13 +326,19 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
               size="lg"
               theme="light"
               onClick={() => onOpenCompatibility(place)}
-              ariaLabel={`${place.score}% de compatibilidad D10. Coincide con tus intereses. Toca para ver razones y requisitos.`}
+              ariaLabel={`${place.score}% de compatibilidad D10 de demostración. Toca para ver razones y datos pendientes.`}
             />
           </div>
 
           <p className="font-body text-[14px] text-[#121214] text-pretty">
             {place.fullDesc}
           </p>
+
+          {place.tags && place.tags.length > 0 && (
+            <p className="font-body text-[12px] text-[#52525B]">
+              {place.tags.join(' · ')}
+            </p>
+          )}
 
           <button
             type="button"
@@ -264,7 +350,9 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 verified
               </span>
               <span className="font-body text-[12px] font-semibold text-[#121214]">
-                Coincide con tus intereses
+                {place.isDemoMetrics
+                  ? 'Compatibilidad ilustrativa (demo)'
+                  : 'Coincide con tus intereses'}
               </span>
             </span>
             <span className="inline-flex items-center gap-0.5 font-body text-[11px] font-semibold text-[#52525B]">
@@ -277,25 +365,47 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         </section>
 
         {/* Quick Actions Bar */}
-        <section aria-label="Quick Actions Bar" className="grid grid-cols-4 gap-2 py-1">
-          <button
-            type="button"
-            onClick={() => {
-              setIsPlayingHero(true);
-              onNotify(`Reproduciendo video de ${place.title}`);
-            }}
-            aria-label={`Ver video de ${place.title}`}
-            className="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg py-1"
-          >
-            <span className="w-[52px] h-[52px] rounded-full bg-[#FF4D5A] text-white shadow-sm inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5" aria-hidden="true">
-                <polygon points="6 3 20 12 6 21 6 3" />
-              </svg>
-            </span>
-            <span className="font-body text-[12px] font-bold text-[#202024] text-center leading-none">
-              Ver video
-            </span>
-          </button>
+        <section aria-label="Acciones rápidas" className="grid grid-cols-4 gap-2 py-1">
+          {hasMainVideo ? (
+            <button
+              type="button"
+              onClick={openMainVideoModal}
+              aria-label={`Ver video de ${place.title}`}
+              className="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg py-1"
+            >
+              <span className="w-[52px] h-[52px] rounded-full bg-[#FF4D5A] text-white shadow-sm inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  className="ml-0.5"
+                  aria-hidden="true"
+                >
+                  <polygon points="6 3 20 12 6 21 6 3" />
+                </svg>
+              </span>
+              <span className="font-body text-[12px] font-bold text-[#202024] text-center leading-none">
+                Ver video
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="Sin video disponible para este perfil"
+              className="flex flex-col items-center gap-1.5 rounded-lg py-1 opacity-55 cursor-not-allowed"
+            >
+              <span className="w-[52px] h-[52px] rounded-full bg-[#E4E4E7] text-[#52525B] inline-flex items-center justify-center">
+                <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                  videocam_off
+                </span>
+              </span>
+              <span className="font-body text-[12px] font-semibold text-[#52525B] text-center leading-none">
+                Sin video
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -382,18 +492,34 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         </section>
 
         {showDirections && (
-          <div className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-[13px] text-[#121214] shadow-sm flex items-start justify-between gap-3">
-            <div>
-              <p className="font-semibold text-[#121214]">Ruta recomendada</p>
-              <p className="text-[#5E5E66] mt-0.5">{place.characteristics.accessInfo}</p>
+          <div className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-[13px] text-[#121214] shadow-sm flex flex-col gap-2">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-semibold text-[#121214]">Ubicación y acceso</p>
+                <p className="text-[#5E5E66] mt-0.5">{place.address}</p>
+                <p className="text-[#5E5E66] mt-0.5">{place.characteristics.accessInfo}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDirections(false)}
+                className="text-[12px] font-semibold text-[#FF4D5A] shrink-0"
+              >
+                Cerrar
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowDirections(false)}
-              className="text-[12px] font-semibold text-[#FF4D5A] shrink-0"
-            >
-              Cerrar
-            </button>
+            {place.googleMapsUrl && (
+              <a
+                href={place.googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#121214] text-white text-[12px] font-semibold hover:bg-[#27272C] transition-colors self-start"
+              >
+                <span>Abrir en Google Maps</span>
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  open_in_new
+                </span>
+              </a>
+            )}
           </div>
         )}
 
@@ -409,6 +535,19 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
               <dd className="font-body text-[14px] text-[#121214]">
                 {place.characteristics.location}
               </dd>
+              {place.googleMapsUrl && (
+                <a
+                  href={place.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#FF4D5A] hover:underline self-start mt-1"
+                >
+                  <span>Ver en Google Maps</span>
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    open_in_new
+                  </span>
+                </a>
+              )}
             </div>
 
             <div className="py-2 flex flex-col gap-0.5">
@@ -436,7 +575,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                   {place.characteristics.accessConfirmed ? 'check_circle' : 'help'}
                 </span>
                 <span>
-                  {place.characteristics.accessConfirmed ? 'Confirmado' : 'Por confirmar'}
+                  {place.characteristics.accessConfirmed ? 'Confirmado' : 'Información pendiente'}
                 </span>
               </span>
             </div>
@@ -452,7 +591,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                   <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
                     help
                   </span>
-                  <span>Información no disponible</span>
+                  <span>Información pendiente</span>
                 </dd>
               )}
             </div>
@@ -477,87 +616,155 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </dl>
         </section>
 
-        {/* Videos relacionados: Descubre más */}
-        <section aria-label="Videos relacionados" className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-headline text-[18px] font-bold text-[#121214]">Descubre más</h2>
-            <span className="font-body text-[12px] font-medium text-[#52525B]">
-              {place.relatedVideos.length} videos
-            </span>
-          </div>
+        {/* Videos relacionados reales o galería ilustrativa (sin simular reproducción) */}
+        {playableRelatedVideos.length > 0 && (
+          <section aria-label="Videos relacionados" className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-[18px] font-bold text-[#121214]">
+                Videos relacionados
+              </h2>
+              <span className="font-body text-[12px] font-medium text-[#52525B]">
+                {playableRelatedVideos.length} videos
+              </span>
+            </div>
 
-          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
-            {place.relatedVideos.map((vid) => (
-              <button
-                key={vid.id}
-                type="button"
-                onClick={() => setActiveRelatedVideo(vid)}
-                className="shrink-0 w-36 bg-white rounded-xl border border-[#E4E4E7] overflow-hidden shadow-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] hover:border-[#FF4D5A]/50 transition-colors"
-              >
-                <div className="relative w-full aspect-[4/5] bg-[#121214]">
-                  <SmartImage
-                    src={vid.image}
-                    alt={vid.title}
-                    fallbackLabel={vid.title}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute inset-0 flex items-center justify-center bg-[#121214]/25 text-white">
-                    <span
-                      className="material-symbols-outlined text-[24px]"
-                      style={{ fontVariationSettings: "'FILL' 1" }}
-                      aria-hidden="true"
-                    >
-                      play_circle
+            <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              {playableRelatedVideos.map((vid) => (
+                <button
+                  key={vid.id}
+                  type="button"
+                  onClick={() => openRelatedVideoModal(vid)}
+                  className="shrink-0 w-36 bg-white rounded-xl border border-[#E4E4E7] overflow-hidden shadow-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] hover:border-[#FF4D5A]/50 transition-colors"
+                >
+                  <div className="relative w-full aspect-[9/16] bg-[#121214]">
+                    <SmartImage
+                      src={vid.video?.thumbnailUrl || vid.image}
+                      alt={vid.title}
+                      fallbackLabel={vid.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center bg-[#121214]/25 text-white">
+                      <span
+                        className="material-symbols-outlined text-[28px]"
+                        style={{ fontVariationSettings: "'FILL' 1" }}
+                        aria-hidden="true"
+                      >
+                        play_circle
+                      </span>
                     </span>
-                  </span>
-                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-mono text-[11px] font-semibold tabular-nums">
-                    {vid.duration}
-                  </span>
-                </div>
-                <div className="p-2">
-                  <p className="font-headline text-[12px] font-semibold text-[#121214] leading-snug">
-                    {vid.title}
-                  </p>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
+                    {vid.duration && (
+                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-mono text-[11px] font-semibold tabular-nums">
+                        {vid.duration}
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-2">
+                    <p className="font-headline text-[12px] font-semibold text-[#121214] leading-snug">
+                      {vid.title}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {illustrativeRelatedItems.length > 0 && (
+          <section aria-label="Galería ilustrativa" className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-[18px] font-bold text-[#121214]">
+                Galería ilustrativa
+              </h2>
+              <span className="font-body text-[12px] font-medium text-[#52525B]">
+                Contenido ilustrativo
+              </span>
+            </div>
+
+            <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              {illustrativeRelatedItems.map((item) => (
+                <article
+                  key={item.id}
+                  className="shrink-0 w-36 bg-white rounded-xl border border-[#E4E4E7] overflow-hidden shadow-sm text-left"
+                >
+                  <div className="relative w-full aspect-[4/5] bg-[#121214]">
+                    <SmartImage
+                      src={item.image}
+                      alt={`${item.title} (imagen ilustrativa)`}
+                      fallbackLabel={item.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-body text-[10px] font-semibold">
+                      Imagen
+                    </span>
+                  </div>
+                  <div className="p-2">
+                    <p className="font-headline text-[12px] font-semibold text-[#121214] leading-snug">
+                      {item.title}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
-      {/* Modal ligero de reproducción de video relacionado */}
-      {activeRelatedVideo && (
+      {/* Modal audiovisual real en proporción 9:16 con YouTubePlayer */}
+      {activeVideoModal && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={activeRelatedVideo.title}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#121214]/80 p-4"
+          aria-labelledby="profile-video-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#121214]/85 p-3 sm:p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setActiveRelatedVideo(null);
+            if (e.target === e.currentTarget) closeVideoModal();
           }}
         >
-          <div className="w-full max-w-[360px] bg-[#121214] text-white rounded-2xl overflow-hidden border border-white/15 shadow-2xl">
-            <div className="relative aspect-[4/5] bg-[#121214]">
-              <SmartImage
-                src={activeRelatedVideo.image}
-                alt={activeRelatedVideo.title}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#121214] via-transparent to-transparent" />
-              <button
-                type="button"
-                onClick={() => setActiveRelatedVideo(null)}
-                aria-label="Cerrar video"
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-[#121214]/75 text-white inline-flex items-center justify-center"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-              <div className="absolute bottom-3 left-3 right-3">
-                <p className="font-mono text-[11px] text-[#FF4D5A] mb-0.5">
-                  Duración {activeRelatedVideo.duration} · Con subtítulos
+          <div className="w-full max-w-[360px] bg-[#121214] text-white rounded-2xl overflow-hidden border border-white/15 shadow-2xl flex flex-col max-h-[92dvh]">
+            <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3
+                  id="profile-video-modal-title"
+                  className="font-headline text-[14px] font-bold text-white truncate"
+                >
+                  {activeVideoModal.title}
+                </h3>
+                <p className="font-body text-[11px] text-white/65">
+                  {modalPlayerState === 'playing'
+                    ? 'En reproducción vía YouTube'
+                    : modalPlayerState === 'paused'
+                    ? 'Pausado'
+                    : modalPlayerState === 'loading'
+                    ? 'Cargando reproductor…'
+                    : 'Video oficial en YouTube'}
                 </p>
-                <h3 className="font-headline text-[16px] font-bold">{activeRelatedVideo.title}</h3>
               </div>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                onClick={closeVideoModal}
+                aria-label="Cerrar video"
+                className="w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20 inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            <div className="relative w-full aspect-[9/16] max-h-[75dvh] mx-auto bg-[#121214]">
+              <YouTubePlayer
+                key={activeVideoModal.youtubeId}
+                videoId={activeVideoModal.youtubeId}
+                title={activeVideoModal.title}
+                active={Boolean(activeVideoModal)}
+                autoplay={true}
+                muted={false}
+                thumbnailUrl={activeVideoModal.thumbnailUrl}
+                videoUrl={activeVideoModal.videoUrl}
+                onPlaying={handleModalPlaying}
+                onStateChange={setModalPlayerState}
+              />
             </div>
           </div>
         </div>

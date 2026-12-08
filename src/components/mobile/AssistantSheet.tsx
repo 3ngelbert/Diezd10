@@ -42,10 +42,26 @@ export const AssistantSheet: React.FC<AssistantSheetProps> = ({
     const lower = trimmed.toLowerCase();
 
     let reply =
-      'Encontré 5 opciones con alta compatibilidad en Guanajuato este fin de semana, incluyendo la Ruta al Cerro de la Bufa (94%) y el Monumento al Pípila (91%).';
-    let suggestedPlaceId: string | undefined = 'cerro-bufa';
+      'Encontré opciones en Guanajuato incluyendo Casa Mercedes, Vamos con Lalo, el Museo Iconográfico del Quijote y el Museo de las Momias de Guanajuato.';
+    let suggestedPlaceId: string | undefined = 'casa-mercedes';
 
-    if (lower.includes('pípila') || lower.includes('pipila') || lower.includes('funicular')) {
+    if (lower.includes('mercedes') || lower.includes('restaurante') || lower.includes('cenar') || lower.includes('comer')) {
+      reply =
+        'Casa Mercedes en San Javier, Guanajuato ha sido considerado entre las 100 Experiencias Imperdibles y uno de los 120 mejores restaurantes de México.';
+      suggestedPlaceId = 'casa-mercedes';
+    } else if (lower.includes('lalo') || lower.includes('brunch') || lower.includes('desayun')) {
+      reply =
+        'Vamos con Lalo en El Cerrito, Guanajuato ofrece brunch y desayunos. Puedes ver su contenido audiovisual directamente en el feed.';
+      suggestedPlaceId = 'vamos-con-lalo';
+    } else if (lower.includes('quijote') || lower.includes('iconog') || lower.includes('arte') || lower.includes('literatura')) {
+      reply =
+        'El Museo Iconográfico del Quijote (Cantarranas 1, Zona Centro) reúne la mayor colección inspirada en don Quijote de la Mancha y cartelera cultural.';
+      suggestedPlaceId = 'museo-iconografico-del-quijote';
+    } else if (lower.includes('momia') || lower.includes('panteón') || lower.includes('panteon') || lower.includes('histór') || lower.includes('histor')) {
+      reply =
+        'El Museo de las Momias de Guanajuato se ubica en Explanada del Panteón Municipal s/n y documenta la historia patrimonial iniciada en la década de 1860.';
+      suggestedPlaceId = 'momias-de-guanajuato';
+    } else if (lower.includes('pípila') || lower.includes('pipila') || lower.includes('funicular')) {
       reply =
         'El Monumento al Pípila cuenta con acceso confirmado por funicular con plataforma amplia y vista panorámica del centro histórico (91% de compatibilidad).';
       suggestedPlaceId = 'monumento-pipila';

@@ -8,11 +8,21 @@ export type PlaceCategory =
   | 'Servicios'
   | 'Blogs';
 
+export interface VideoSource {
+  provider: 'youtube' | 'none';
+  youtubeId?: string;
+  videoUrl?: string;
+  embedUrl?: string;
+  thumbnailUrl?: string;
+  durationSeconds?: number;
+}
+
 export interface RelatedVideo {
   id: string;
   title: string;
-  duration: string;
+  duration?: string;
   image: string;
+  video?: VideoSource;
 }
 
 export interface DiscoveryPlace {
@@ -22,6 +32,8 @@ export interface DiscoveryPlace {
   filterCategories: PlaceCategory[];
   city: string;
   address: string;
+  googleMapsUrl?: string;
+  tags?: string[];
   shortDesc: string;
   fullDesc: string;
   creatorHandle: string;
@@ -30,7 +42,9 @@ export interface DiscoveryPlace {
   score: number;
   likes: number;
   likesDisplay: string;
+  isDemoMetrics?: boolean;
   image: string;
+  video?: VideoSource;
   accessBadge: {
     label: string;
     confirmed: boolean;
@@ -46,6 +60,8 @@ export interface DiscoveryPlace {
     hours: string | null;
     terrain: string;
     accessibility: string;
+    phone?: string | null;
+    priceRange?: string | null;
   };
   relatedVideos: RelatedVideo[];
 }
@@ -72,6 +88,224 @@ export const D10_IMAGES = {
 };
 
 export const DISCOVERY_PLACES: DiscoveryPlace[] = [
+  // === 4 PERFILES REALES QUE PROTAGONIZAN EL FEED AUDIOVISUAL PRINCIPAL ===
+  {
+    id: 'casa-mercedes',
+    title: 'Casa Mercedes',
+    categoryLabel: 'Restaurante · Guanajuato, México',
+    filterCategories: ['Negocios', 'Lugares'],
+    city: 'Guanajuato, México',
+    address: 'Calle de Arriba 6, San Javier, 36020 Guanajuato, Gto.',
+    googleMapsUrl:
+      'https://www.google.com/maps/search/?api=1&query=Casa+Mercedes+Calle+de+Arriba+6+Guanajuato',
+    tags: ['Gastronomía', 'restaurantes', 'turismo', 'cultura gastronómica'],
+    shortDesc:
+      'Considerado una de las 100 Experiencias Imperdibles y uno de los 120 mejores restaurantes de México.',
+    fullDesc:
+      'El restaurante Casa Mercedes®, ha sido considerado como una de las 100 Experiencias Imperdibles de México y listado como uno de los 120 mejores restaurantes de México.',
+    creatorHandle: '',
+    creatorCaption:
+      'El restaurante Casa Mercedes®, ha sido considerado como una de las 100 Experiencias Imperdibles de México y listado como uno de los 120 mejores restaurantes de México.',
+    duration: '',
+    score: 95,
+    likes: 1420,
+    likesDisplay: '1.4K',
+    isDemoMetrics: true,
+    image: 'https://i.ytimg.com/vi/rQE1R1DkdRY/hqdefault.jpg',
+    video: {
+      provider: 'youtube',
+      youtubeId: 'rQE1R1DkdRY',
+      videoUrl: 'https://www.youtube.com/shorts/rQE1R1DkdRY',
+      embedUrl: 'https://www.youtube.com/embed/rQE1R1DkdRY',
+      thumbnailUrl: 'https://i.ytimg.com/vi/rQE1R1DkdRY/hqdefault.jpg',
+    },
+    accessBadge: {
+      label: 'Información pendiente',
+      confirmed: false,
+    },
+    distintivoSubtitle: 'Negocio · Gastronomía (Demo)',
+    reasons: [
+      'Afinidad de demostración con intereses en gastronomía, restaurantes y cultura gastronómica en Guanajuato.',
+    ],
+    unconfirmedItems: [
+      'Horarios de operación, precios, teléfono y características de accesibilidad pendientes de confirmar.',
+    ],
+    characteristics: {
+      location: 'Calle de Arriba 6, San Javier, 36020 Guanajuato, Gto.',
+      placeType: 'Negocio · Restaurante',
+      accessInfo: 'Información pendiente de verificación en sitio.',
+      accessConfirmed: false,
+      hours: null,
+      terrain: 'Información pendiente.',
+      accessibility: 'Información pendiente (sin datos verificados de accesibilidad, teléfono o precios).',
+      phone: null,
+      priceRange: null,
+    },
+    relatedVideos: [],
+  },
+  {
+    id: 'vamos-con-lalo',
+    title: 'Vamos con Lalo',
+    categoryLabel: 'Restaurante de brunch · Guanajuato, México',
+    filterCategories: ['Negocios', 'Lugares'],
+    city: 'Guanajuato, México',
+    address: 'El Cerrito, 36250 Guanajuato, Gto.',
+    googleMapsUrl:
+      'https://www.google.com/maps/search/?api=1&query=Vamos+con+Lalo+El+Cerrito+Guanajuato',
+    tags: ['Gastronomía', 'brunch', 'desayunos'],
+    shortDesc: 'Descubre Vamos con Lalo a través de su contenido audiovisual.',
+    fullDesc: 'Descubre Vamos con Lalo a través de su contenido audiovisual.',
+    creatorHandle: '',
+    creatorCaption: 'Descubre Vamos con Lalo a través de su contenido audiovisual.',
+    duration: '',
+    score: 90,
+    likes: 860,
+    likesDisplay: '860',
+    isDemoMetrics: true,
+    image: 'https://i.ytimg.com/vi/3ljvLkql5bM/hqdefault.jpg',
+    video: {
+      provider: 'youtube',
+      youtubeId: '3ljvLkql5bM',
+      videoUrl: 'https://www.youtube.com/shorts/3ljvLkql5bM',
+      embedUrl: 'https://www.youtube.com/embed/3ljvLkql5bM',
+      thumbnailUrl: 'https://i.ytimg.com/vi/3ljvLkql5bM/hqdefault.jpg',
+    },
+    accessBadge: {
+      label: 'Información pendiente',
+      confirmed: false,
+    },
+    distintivoSubtitle: 'Negocio · Brunch y desayunos (Demo)',
+    reasons: [
+      'Afinidad de demostración con búsquedas de gastronomía, brunch y desayunos en Guanajuato.',
+    ],
+    unconfirmedItems: [
+      'Horarios de operación, precios, teléfono y características de accesibilidad pendientes de confirmar.',
+    ],
+    characteristics: {
+      location: 'El Cerrito, 36250 Guanajuato, Gto.',
+      placeType: 'Negocio · Restaurante de brunch',
+      accessInfo: 'Información pendiente de verificación en sitio.',
+      accessConfirmed: false,
+      hours: null,
+      terrain: 'Información pendiente.',
+      accessibility: 'Información pendiente (sin datos verificados de accesibilidad, teléfono o precios).',
+      phone: null,
+      priceRange: null,
+    },
+    relatedVideos: [],
+  },
+  {
+    id: 'museo-iconografico-del-quijote',
+    title: 'Museo Iconográfico del Quijote',
+    categoryLabel: 'Museo · Guanajuato, México',
+    filterCategories: ['Lugares'],
+    city: 'Guanajuato, México',
+    address: 'Cantarranas 1, Zona Centro, 36000 Guanajuato, Gto.',
+    googleMapsUrl:
+      'https://www.google.com/maps/search/?api=1&query=Museo+Iconografico+del+Quijote+Guanajuato',
+    tags: ['Arte', 'cultura', 'literatura', 'museos', 'historia', 'música'],
+    shortDesc:
+      'Centro de Arte y Cultura con la mayor colección inspirada en don Quijote de la Mancha en todo el mundo.',
+    fullDesc:
+      'Centro de Arte y Cultura con la mayor colección inspirada en don Quijote de la Mancha en todo el mundo. Ofrecemos una vasta cartelera en música, letras, cine.',
+    creatorHandle: '',
+    creatorCaption:
+      'Centro de Arte y Cultura con la mayor colección inspirada en don Quijote de la Mancha en todo el mundo. Ofrecemos una vasta cartelera en música, letras, cine.',
+    duration: '',
+    score: 93,
+    likes: 1180,
+    likesDisplay: '1.2K',
+    isDemoMetrics: true,
+    image: 'https://i.ytimg.com/vi/751W7UmLnpc/hqdefault.jpg',
+    video: {
+      provider: 'youtube',
+      youtubeId: '751W7UmLnpc',
+      videoUrl: 'https://www.youtube.com/shorts/751W7UmLnpc',
+      embedUrl: 'https://www.youtube.com/embed/751W7UmLnpc',
+      thumbnailUrl: 'https://i.ytimg.com/vi/751W7UmLnpc/hqdefault.jpg',
+    },
+    accessBadge: {
+      label: 'Información pendiente',
+      confirmed: false,
+    },
+    distintivoSubtitle: 'Lugar · Arte y cultura (Demo)',
+    reasons: [
+      'Afinidad de demostración con intereses en arte, literatura, museos, historia y música.',
+    ],
+    unconfirmedItems: [
+      'Horarios de operación, precios, teléfono y características de accesibilidad pendientes de confirmar.',
+    ],
+    characteristics: {
+      location: 'Cantarranas 1, Zona Centro, 36000 Guanajuato, Gto.',
+      placeType: 'Lugar · Museo',
+      accessInfo: 'Información pendiente de verificación en sitio.',
+      accessConfirmed: false,
+      hours: null,
+      terrain: 'Información pendiente.',
+      accessibility: 'Información pendiente (sin datos verificados de accesibilidad, teléfono o precios).',
+      phone: null,
+      priceRange: null,
+    },
+    relatedVideos: [],
+  },
+  {
+    id: 'momias-de-guanajuato',
+    title: 'Museo de las Momias de Guanajuato',
+    categoryLabel: 'Museo histórico · Guanajuato, México',
+    filterCategories: ['Lugares', 'Monumentos'],
+    city: 'Guanajuato, México',
+    address:
+      'Explanada del Panteón Municipal s/n, Nopal 15, Centro, Indeco Panteón, 36000 Guanajuato, Gto.',
+    googleMapsUrl:
+      'https://www.google.com/maps/search/?api=1&query=Museo+de+las+Momias+de+Guanajuato',
+    tags: ['Historia', 'museos', 'turismo', 'cultura', 'patrimonio'],
+    shortDesc:
+      'Historia patrimonial originada desde la década de 1860 a partir de las exhumaciones del panteón local.',
+    fullDesc:
+      'La historia de las momias de Guanajuato se remonta a la década de 1860, cuando el gobierno local empezó a exhumar cuerpos de un cementerio debido a la falta de espacio y la necesidad de reutilizar tumbas.',
+    creatorHandle: '',
+    creatorCaption:
+      'La historia de las momias de Guanajuato se remonta a la década de 1860, cuando el gobierno local empezó a exhumar cuerpos de un cementerio debido a la falta de espacio y la necesidad de reutilizar tumbas.',
+    duration: '',
+    score: 89,
+    likes: 1540,
+    likesDisplay: '1.5K',
+    isDemoMetrics: true,
+    image: 'https://i.ytimg.com/vi/5JMNmQv_oHA/hqdefault.jpg',
+    video: {
+      provider: 'youtube',
+      youtubeId: '5JMNmQv_oHA',
+      videoUrl: 'https://www.youtube.com/shorts/5JMNmQv_oHA',
+      embedUrl: 'https://www.youtube.com/embed/5JMNmQv_oHA',
+      thumbnailUrl: 'https://i.ytimg.com/vi/5JMNmQv_oHA/hqdefault.jpg',
+    },
+    accessBadge: {
+      label: 'Información pendiente',
+      confirmed: false,
+    },
+    distintivoSubtitle: 'Lugar · Historia y patrimonio (Demo)',
+    reasons: [
+      'Afinidad de demostración con intereses en historia, museos, turismo y patrimonio.',
+    ],
+    unconfirmedItems: [
+      'Horarios de operación, precios, teléfono y características de accesibilidad pendientes de confirmar.',
+    ],
+    characteristics: {
+      location:
+        'Explanada del Panteón Municipal s/n, Nopal 15, Centro, Indeco Panteón, 36000 Guanajuato, Gto.',
+      placeType: 'Lugar · Museo histórico',
+      accessInfo: 'Información pendiente de verificación en sitio.',
+      accessConfirmed: false,
+      hours: null,
+      terrain: 'Información pendiente.',
+      accessibility: 'Información pendiente (sin datos verificados de accesibilidad, teléfono o precios).',
+      phone: null,
+      priceRange: null,
+    },
+    relatedVideos: [],
+  },
+
+  // === PERFILES ILUSTRATIVOS DE STITCH (SOLO CATÁLOGO / BÚSQUEDAS, SIN VIDEO REAL) ===
   {
     id: 'cerro-bufa',
     title: 'Ruta al Cerro de la Bufa',
@@ -88,7 +322,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
     score: 94,
     likes: 1200,
     likesDisplay: '1.2K',
+    isDemoMetrics: true,
     image: D10_IMAGES.cerroBufa,
+    video: { provider: 'none' },
     accessBadge: {
       label: 'Acceso confirmado',
       confirmed: true,
@@ -109,9 +345,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
       accessibility: 'Tramo inicial amplio de baja pendiente; sanitarios en el tramo superior: Información no disponible.',
     },
     relatedVideos: [
-      { id: 'bufa-1', title: 'Mirador norte al amanecer', duration: '1:50', image: D10_IMAGES.cerroBufa },
-      { id: 'bufa-2', title: 'Sendero por Los Picachos', duration: '2:10', image: D10_IMAGES.pipilaMirador },
-      { id: 'bufa-3', title: 'Recomendaciones de calzado', duration: '1:15', image: D10_IMAGES.pipilaHistoria },
+      { id: 'bufa-1', title: 'Mirador norte al amanecer', image: D10_IMAGES.cerroBufa, video: { provider: 'none' } },
+      { id: 'bufa-2', title: 'Sendero por Los Picachos', image: D10_IMAGES.pipilaMirador, video: { provider: 'none' } },
+      { id: 'bufa-3', title: 'Recomendaciones de calzado', image: D10_IMAGES.pipilaHistoria, video: { provider: 'none' } },
     ],
   },
   {
@@ -130,7 +366,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
     score: 91,
     likes: 980,
     likesDisplay: '980',
+    isDemoMetrics: true,
     image: D10_IMAGES.pipila,
+    video: { provider: 'none' },
     accessBadge: {
       label: 'Acceso confirmado',
       confirmed: true,
@@ -151,9 +389,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
       accessibility: 'Ruta por funicular con plataforma amplia; sanitarios cercanos: Información no disponible.',
     },
     relatedVideos: [
-      { id: 'pipila-1', title: 'Historia del monumento', duration: '1:42', image: D10_IMAGES.pipilaHistoria },
-      { id: 'pipila-2', title: 'Recorrido hacia el mirador', duration: '2:05', image: D10_IMAGES.pipilaMirador },
-      { id: 'pipila-3', title: 'Vista panorámica de Guanajuato', duration: '1:18', image: D10_IMAGES.cerroBufa },
+      { id: 'pipila-1', title: 'Historia del monumento', image: D10_IMAGES.pipilaHistoria, video: { provider: 'none' } },
+      { id: 'pipila-2', title: 'Recorrido hacia el mirador', image: D10_IMAGES.pipilaMirador, video: { provider: 'none' } },
+      { id: 'pipila-3', title: 'Vista panorámica de Guanajuato', image: D10_IMAGES.cerroBufa, video: { provider: 'none' } },
     ],
   },
   {
@@ -172,7 +410,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
     score: 87,
     likes: 745,
     likesDisplay: '745',
+    isDemoMetrics: true,
     image: D10_IMAGES.centroHistorico,
+    video: { provider: 'none' },
     accessBadge: {
       label: 'Guía confirmada',
       confirmed: true,
@@ -193,9 +433,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
       accessibility: 'Audiodescripción y sistema FM incluidos; intérprete LSM bajo solicitud.',
     },
     relatedVideos: [
-      { id: 'tour-1', title: 'Plaza de la Paz y Basílica', duration: '1:28', image: D10_IMAGES.centroHistorico },
-      { id: 'tour-2', title: 'Callejón del Beso y alrededores', duration: '2:14', image: D10_IMAGES.pipilaHistoria },
-      { id: 'tour-3', title: 'Paradas de descanso en ruta', duration: '1:10', image: D10_IMAGES.cafeSanRoque },
+      { id: 'tour-1', title: 'Plaza de la Paz y Basílica', image: D10_IMAGES.centroHistorico, video: { provider: 'none' } },
+      { id: 'tour-2', title: 'Callejón del Beso y alrededores', image: D10_IMAGES.pipilaHistoria, video: { provider: 'none' } },
+      { id: 'tour-3', title: 'Paradas de descanso en ruta', image: D10_IMAGES.cafeSanRoque, video: { provider: 'none' } },
     ],
   },
   {
@@ -214,7 +454,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
     score: 82,
     likes: 612,
     likesDisplay: '612',
+    isDemoMetrics: true,
     image: D10_IMAGES.teatroJuarez,
+    video: { provider: 'none' },
     accessBadge: {
       label: 'Palcos sin confirmar',
       confirmed: false,
@@ -235,9 +477,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
       accessibility: 'Palcos bajos: Por confirmar en taquilla antes del evento.',
     },
     relatedVideos: [
-      { id: 'teatro-1', title: 'Acústica del recinto por dentro', duration: '1:05', image: D10_IMAGES.teatroJuarez },
-      { id: 'teatro-2', title: 'Fachada neoclásica nocturna', duration: '0:48', image: D10_IMAGES.centroHistorico },
-      { id: 'teatro-3', title: 'Llegada desde Plaza Jardín Unión', duration: '1:20', image: D10_IMAGES.cafeSanRoque },
+      { id: 'teatro-1', title: 'Acústica del recinto por dentro', image: D10_IMAGES.teatroJuarez, video: { provider: 'none' } },
+      { id: 'teatro-2', title: 'Fachada neoclásica nocturna', image: D10_IMAGES.centroHistorico, video: { provider: 'none' } },
+      { id: 'teatro-3', title: 'Llegada desde Plaza Jardín Unión', image: D10_IMAGES.cafeSanRoque, video: { provider: 'none' } },
     ],
   },
   {
@@ -256,7 +498,9 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
     score: 76,
     likes: 530,
     likesDisplay: '530',
+    isDemoMetrics: true,
     image: D10_IMAGES.cafeSanRoque,
+    video: { provider: 'none' },
     accessBadge: {
       label: 'Baño sin confirmar',
       confirmed: false,
@@ -277,12 +521,16 @@ export const DISCOVERY_PLACES: DiscoveryPlace[] = [
       accessibility: 'Menú en braille confirmado; sanitario adaptado: Información no disponible.',
     },
     relatedVideos: [
-      { id: 'cafe-1', title: 'Recorrido por la terraza', duration: '1:12', image: D10_IMAGES.cafeSanRoque },
-      { id: 'cafe-2', title: 'Carta en braille y café de olla', duration: '0:54', image: D10_IMAGES.centroHistorico },
-      { id: 'cafe-3', title: 'Cómo llegar desde Teatro Cervantes', duration: '1:30', image: D10_IMAGES.teatroJuarez },
+      { id: 'cafe-1', title: 'Recorrido por la terraza', image: D10_IMAGES.cafeSanRoque, video: { provider: 'none' } },
+      { id: 'cafe-2', title: 'Carta en braille y café de olla', image: D10_IMAGES.centroHistorico, video: { provider: 'none' } },
+      { id: 'cafe-3', title: 'Cómo llegar desde Teatro Cervantes', image: D10_IMAGES.teatroJuarez, video: { provider: 'none' } },
     ],
   },
 ];
+
+export const AUDIOVISUAL_FEED_PLACES: DiscoveryPlace[] = DISCOVERY_PLACES.filter(
+  (place) => place.video?.provider === 'youtube' && Boolean(place.video.youtubeId)
+);
 
 export const SEARCH_FILTER_CATEGORIES: Array<'Todos' | PlaceCategory> = [
   'Todos',

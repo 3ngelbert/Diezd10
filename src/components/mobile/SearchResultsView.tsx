@@ -52,6 +52,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         place.shortDesc,
         place.fullDesc,
         place.accessBadge.label,
+        ...(place.tags || []),
       ]
         .join(' ')
         .toLowerCase();
@@ -198,13 +199,23 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                   >
                     <SmartImage
                       src={place.image}
-                      alt={`Video de ${place.title}`}
+                      alt={`Portada de ${place.title}`}
                       fallbackLabel={place.title}
                       className="w-full h-full object-cover"
                     />
-                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-mono text-[11px] font-semibold tabular-nums">
-                      {place.duration}
-                    </span>
+                    {place.duration ? (
+                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-mono text-[11px] font-semibold tabular-nums">
+                        {place.duration}
+                      </span>
+                    ) : place.video?.provider === 'youtube' ? (
+                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#FF4D5A] text-white font-body text-[10px] font-semibold">
+                        Video
+                      </span>
+                    ) : (
+                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-body text-[10px] font-semibold">
+                        Foto
+                      </span>
+                    )}
                   </button>
 
                   <button

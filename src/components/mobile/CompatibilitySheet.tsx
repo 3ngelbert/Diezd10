@@ -52,7 +52,11 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
                 Compatibilidad D10 · {place.score}%
               </h2>
               <p className="font-body text-[12px] text-[#5E5E66]">
-                {variant === 'profile' ? 'Recomendación personalizada para ti' : place.title}
+                {place.isDemoMetrics
+                  ? `${place.title} · Métrica ilustrativa de demostración`
+                  : variant === 'profile'
+                  ? 'Recomendación personalizada para ti'
+                  : place.title}
               </p>
             </div>
           </div>
@@ -70,7 +74,7 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
 
         <p className="font-body text-[14px] text-[#5E5E66] bg-[#FFF0F1] border border-[#FF4D5A]/20 rounded-xl px-3 py-2">
           {variant === 'profile'
-            ? 'Este distintivo refleja afinidad con tus preferencias; no es una certificación oficial ni una calificación pública.'
+            ? 'Este distintivo es ilustrativo de demostración y refleja afinidad estimada; no es una certificación oficial ni una calificación pública.'
             : place.reasons[0]}
         </p>
 

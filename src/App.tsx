@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { DISCOVERY_PLACES, DiscoveryPlace } from './data/diezd10Data';
+import {
+  AUDIOVISUAL_FEED_PLACES,
+  DISCOVERY_PLACES,
+  DiscoveryPlace,
+} from './data/diezd10Data';
 import { DiscoveryFeedView } from './components/mobile/DiscoveryFeedView';
 import { SearchResultsView } from './components/mobile/SearchResultsView';
 import { PublicProfileView } from './components/mobile/PublicProfileView';
@@ -17,6 +21,7 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 
 type WorkspaceMode = 'mobile' | 'business' | 'admin';
 type MobileScreen = 'feed' | 'search' | 'profile';
+type ProfileReturnTarget = 'feed' | 'search' | 'guardados';
 
 const DEFAULT_PREFS: UserPreferences = {
   accessibleRoutes: true,
@@ -31,11 +36,12 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceMode>('mobile');
   const [mobileScreen, setMobileScreen] = useState<MobileScreen>('feed');
   const [mobileTab, setMobileTab] = useState<MobileTab>('inicio');
+  const [profileReturnTo, setProfileReturnTo] = useState<ProfileReturnTarget>('feed');
   const [feedIndex, setFeedIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState(
     '¿Qué puedo hacer este fin de semana en Guanajuato?'
   );
-  const [selectedPlaceId, setSelectedPlaceId] = useState<string>('monumento-pipila');
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string>('casa-mercedes');
 
   const [likedIds, setLikedIds] = useState<string[]>(() => {
     try {
@@ -122,10 +128,25 @@ export default function App() {
     showToast(`Enlace de "${place.title}" listo para compartir`);
   };
 
-  const openProfile = (placeId: string) => {
+  const openProfile = (placeId: string, returnTo: ProfileReturnTarget = 'feed') => {
     setSelectedPlaceId(placeId);
+    setProfileReturnTo(returnTo);
     setMobileTab('inicio');
     setMobileScreen('profile');
+  };
+
+  const handleBackFromProfile = () => {
+    if (profileReturnTo === 'guardados') {
+      setMobileTab('guardados');
+      return;
+    }
+    if (profileReturnTo === 'search') {
+      setMobileTab('inicio');
+      setMobileScreen('search');
+      return;
+    }
+    setMobileTab('inicio');
+    setMobileScreen('feed');
   };
 
   const openSearch = (query: string) => {
@@ -142,7 +163,14 @@ export default function App() {
   };
 
   const activeProfilePlace =
-    DISCOVERY_PLACES.find((p) => p.id === selectedPlaceId) || DISCOVERY_PLACES[1];
+    DISCOVERY_PLACES.find((p) => p.id === selectedPlaceId) || DISCOVERY_PLACES[0];
+
+  const isFeedActive =
+    workspace === 'mobile' &&
+    mobileTab === 'inicio' &&
+    mobileScreen === 'feed' &&
+    !assistantOpen &&
+    !compatSheet;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#121214]">
@@ -254,13 +282,14 @@ export default function App() {
           <div className="w-full max-w-[390px] bg-[#121214] flex flex-col relative min-h-[calc(100vh-44px)] shadow-2xl">
             {mobileTab === 'inicio' && mobileScreen === 'feed' && (
               <DiscoveryFeedView
-                places={DISCOVERY_PLACES}
+                places={AUDIOVISUAL_FEED_PLACES}
                 currentIndex={feedIndex}
+                active={isFeedActive}
                 likedIds={likedIds}
                 onChangeIndex={setFeedIndex}
                 onToggleLike={toggleLike}
                 onSearchSubmit={openSearch}
-                onOpenProfile={openProfile}
+                onOpenProfile={(placeId) => openProfile(placeId, 'feed')}
                 onOpenCompatibility={(place) =>
                   setCompatSheet({ place, variant: 'feed' })
                 }
@@ -275,7 +304,7 @@ export default function App() {
                 savedIds={savedIds}
                 onQueryChange={setSearchQuery}
                 onBack={() => setMobileScreen('feed')}
-                onSelectPlace={openProfile}
+                onSelectPlace={(placeId) => openProfile(placeId, 'search')}
                 onToggleSave={toggleSave}
                 onOpenCompatibility={(place) =>
                   setCompatSheet({ place, variant: 'feed' })
@@ -288,7 +317,7 @@ export default function App() {
                 place={activeProfilePlace}
                 isLiked={likedIds.includes(activeProfilePlace.id)}
                 isSaved={savedIds.includes(activeProfilePlace.id)}
-                onBack={() => setMobileScreen('search')}
+                onBack={handleBackFromProfile}
                 onToggleLike={toggleLike}
                 onToggleSave={toggleSave}
                 onOpenCompatibility={(place) =>
@@ -315,7 +344,7 @@ export default function App() {
               <SavedPlacesView
                 places={DISCOVERY_PLACES}
                 savedIds={savedIds}
-                onSelectPlace={openProfile}
+                onSelectPlace={(placeId) => openProfile(placeId, 'guardados')}
                 onRemoveSaved={toggleSave}
                 onExplore={() => {
                   setMobileTab('inicio');
@@ -350,7 +379,9 @@ export default function App() {
               variant={compatSheet?.variant || 'feed'}
               onClose={() => setCompatSheet(null)}
               onViewProfile={
-                compatSheet?.variant === 'feed' ? openProfile : undefined
+                compatSheet?.variant === 'feed'
+                  ? (placeId) => openProfile(placeId, 'feed')
+                  : undefined
               }
             />
 
@@ -359,11 +390,13 @@ export default function App() {
               contextPlace={
                 mobileScreen === 'profile'
                   ? activeProfilePlace
-                  : DISCOVERY_PLACES[feedIndex]
+                  : AUDIOVISUAL_FEED_PLACES[feedIndex] || DISCOVERY_PLACES[0]
               }
               onClose={() => setAssistantOpen(false)}
               onOpenSearch={openSearch}
-              onOpenProfile={openProfile}
+              onOpenProfile={(placeId) =>
+                openProfile(placeId, mobileScreen === 'search' ? 'search' : 'feed')
+              }
             />
 
             {toast && (
