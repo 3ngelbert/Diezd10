@@ -13,6 +13,7 @@ export interface DemoRegisteredUser {
   fullName: string;
   whatsappNumber: string;
   username: string;
+  avatarUrl?: string;
   registeredAt: string;
   authMode: 'demo-decoupled';
 }

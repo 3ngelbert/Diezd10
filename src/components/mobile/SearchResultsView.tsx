@@ -92,10 +92,10 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   }, [places, query, activeCategory]);
 
   return (
-    <div className="flex-1 bg-[#121214] flex flex-col min-h-[100dvh] md:min-h-[calc(100dvh-44px)]">
+    <div className="flex-1 min-h-0 bg-[#121214] flex flex-col overflow-hidden">
       {/* Encabezado oscuro #121214 con flecha de regreso y buscador editable */}
       <header
-        className="bg-[#121214] px-3 pb-3.5 flex items-center gap-2 sticky top-0 z-30"
+        className="bg-[#121214] px-3 pb-3.5 flex items-center gap-2 shrink-0 z-30"
         style={{ paddingTop: 'calc(12px + env(safe-area-inset-top, 0px))' }}
       >
         <button
@@ -144,10 +144,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       </header>
 
       {/* Área de resultados clara #F7F7F8 */}
-      <main
-        className="flex-1 bg-[#F7F7F8] rounded-t-2xl px-3.5 pt-3.5 flex flex-col gap-3"
-        style={{ paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))' }}
-      >
+      <div className="flex-1 min-h-0 overflow-y-auto bg-[#F7F7F8] rounded-t-2xl px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
         {/* Respuesta discreta de inteligencia artificial */}
         <section
           aria-label="Respuesta del asistente inteligente"
@@ -348,7 +345,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             })}
           </section>
         )}
-      </main>
+      </div>
     </div>
   );
 };

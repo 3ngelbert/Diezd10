@@ -102,7 +102,9 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
 
   const playerRef = useRef<D10MediaPlayerHandle | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const slot1Ref = useRef<HTMLDivElement | null>(null);
   const isResettingScrollRef = useRef(false);
+  const isUserScrollingRef = useRef(false);
   const snapPendingRef = useRef(false);
   const scrollSettleTimerRef = useRef<number | null>(null);
   const snapFallbackTimerRef = useRef<number | null>(null);
@@ -114,8 +116,6 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
 
   const gesturesDisabled = !active || commentsOpen || pausedByOverlay;
 
-  // CSS Scroll Snap controla el eje vertical de forma nativa;
-  // useDiscoveryGestures se encarga del eje horizontal (izquierda/derecha) y teclado accesible.
   const { gestureHandlers, dragOffset, activeTransition, triggerDirection } =
     useDiscoveryGestures({
       disabled: gesturesDisabled,
@@ -129,7 +129,6 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
       onSwipeRight,
     });
 
-  // Ayuda visual breve de ~3 segundos en el primer acceso al feed (sin cambiar publicación ni reiniciar video)
   useEffect(() => {
     if (!visualIntroActive || !active || pausedByOverlay) return;
     const hideTimer = window.setTimeout(() => {
@@ -156,15 +155,18 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
     }
   }, [place?.id]);
 
-  // Posicionar siempre el contenedor común Scroll Snap en el slide central activo (índice 1)
+  // Centrado exacto por offsetTop real del Slot 1
   const resetScrollToCenter = useCallback(() => {
     const el = scrollContainerRef.current;
-    if (!el) return;
-    const h = el.clientHeight;
-    if (h <= 0) return;
+    const slot1 = slot1Ref.current;
+    if (!el || !slot1) return;
+    const targetTop = slot1.offsetTop;
+    if (targetTop <= 0 && el.clientHeight <= 0) return;
+
     isResettingScrollRef.current = true;
     snapPendingRef.current = false;
-    el.scrollTo({ top: h, behavior: 'auto' });
+    isUserScrollingRef.current = false;
+    el.scrollTo({ top: targetTop || el.clientHeight, behavior: 'auto' });
     window.requestAnimationFrame(() => {
       isResettingScrollRef.current = false;
     });
@@ -178,13 +180,20 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
     const el = scrollContainerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      if (!snapPendingRef.current) {
-        resetScrollToCenter();
+      // No interferir si hay scroll activo o inercia en curso o el tab está inactivo
+      if (
+        !active ||
+        snapPendingRef.current ||
+        isUserScrollingRef.current ||
+        isResettingScrollRef.current
+      ) {
+        return;
       }
+      resetScrollToCenter();
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [resetScrollToCenter]);
+  }, [active, resetScrollToCenter]);
 
   useEffect(() => {
     return () => {
@@ -223,24 +232,39 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
 
   const evaluateSnapResolution = useCallback(() => {
     const el = scrollContainerRef.current;
-    if (!el || isResettingScrollRef.current || snapPendingRef.current || gesturesDisabled) {
+    const slot1 = slot1Ref.current;
+    if (
+      !el ||
+      !slot1 ||
+      isResettingScrollRef.current ||
+      snapPendingRef.current ||
+      gesturesDisabled
+    ) {
+      isUserScrollingRef.current = false;
       return;
     }
+    const centerTop = slot1.offsetTop || el.clientHeight;
     const h = el.clientHeight;
     if (h <= 0) return;
+
     const top = el.scrollTop;
+    const delta = top - centerTop;
 
     const triggerWithBounceFallback = (cb: () => void) => {
       snapPendingRef.current = true;
+      isUserScrollingRef.current = false;
       const originId = placeIdRef.current;
       cb();
       if (snapFallbackTimerRef.current !== null) {
         window.clearTimeout(snapFallbackTimerRef.current);
       }
       snapFallbackTimerRef.current = window.setTimeout(() => {
-        if (placeIdRef.current === originId && scrollContainerRef.current) {
+        if (placeIdRef.current === originId && scrollContainerRef.current && slot1Ref.current) {
           isResettingScrollRef.current = true;
-          scrollContainerRef.current.scrollTo({ top: h, behavior: 'smooth' });
+          scrollContainerRef.current.scrollTo({
+            top: slot1Ref.current.offsetTop || el.clientHeight,
+            behavior: 'smooth',
+          });
           window.setTimeout(() => {
             isResettingScrollRef.current = false;
             snapPendingRef.current = false;
@@ -248,28 +272,51 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
         } else {
           snapPendingRef.current = false;
         }
-      }, 110);
+      }, 150);
     };
 
-    if (top >= h * 1.62) {
+    if (delta >= h * 0.62) {
       triggerWithBounceFallback(onSwipeUp);
-    } else if (top <= h * 0.38) {
+    } else if (delta <= -h * 0.62) {
       triggerWithBounceFallback(onSwipeDown);
+    } else {
+      isUserScrollingRef.current = false;
+      if (Math.abs(delta) > 4) {
+        isResettingScrollRef.current = true;
+        el.scrollTo({ top: centerTop, behavior: 'smooth' });
+        window.setTimeout(() => {
+          isResettingScrollRef.current = false;
+        }, 200);
+      }
     }
   }, [gesturesDisabled, onSwipeUp, onSwipeDown]);
 
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const onNativeScrollEnd = () => {
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
+      }
+      evaluateSnapResolution();
+    };
+    el.addEventListener('scrollend', onNativeScrollEnd);
+    return () => el.removeEventListener('scrollend', onNativeScrollEnd);
+  }, [evaluateSnapResolution]);
+
   const handleContainerScroll = () => {
     if (isResettingScrollRef.current || snapPendingRef.current) return;
+    isUserScrollingRef.current = true;
     if (visualIntroActive) {
       onDismissVisualIntro();
     }
     if (scrollSettleTimerRef.current !== null) {
       window.clearTimeout(scrollSettleTimerRef.current);
     }
-    // Si ya alcanzó prácticamente el snap superior o inferior, esperar breve asentamiento (90ms)
     scrollSettleTimerRef.current = window.setTimeout(() => {
       evaluateSnapResolution();
-    }, 90);
+    }, 160);
   };
 
   if (!place) {
@@ -331,13 +378,8 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
   const showNudgeAnimation = visualIntroActive && !interfacePrefs?.reduceMotion;
 
   return (
-    <div
-      className="relative w-full flex-1 min-h-0 bg-[#121214] flex flex-col justify-between overflow-hidden select-none"
-      style={{
-        height: 'calc(100dvh - 62px - env(safe-area-inset-bottom, 0px))',
-      }}
-    >
-      {/* Nivel Superior: Buscador contextual ligero (sin contador visible de visitante) */}
+    <div className="relative w-full flex-1 min-h-0 bg-[#121214] flex flex-col justify-between overflow-hidden select-none">
+      {/* Buscador contextual ligero (sin contador visible de visitante) */}
       <header
         className="w-full px-3 pb-1.5 z-30 shrink-0 flex items-center gap-2 bg-gradient-to-b from-[#121214]/95 to-[#121214]/75"
         style={{
@@ -376,7 +418,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
         )}
       </header>
 
-      {/* Contenedor común CSS Scroll Snap para desplazamiento vertical natural + Pointer Events horizontales */}
+      {/* Contenedor común CSS Scroll Snap */}
       <div
         ref={scrollContainerRef}
         onScroll={handleContainerScroll}
@@ -391,7 +433,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
           WebkitOverflowScrolling: 'touch',
         }}
       >
-        {/* Slot 0 (Snap anterior ligero sin reproductor activo) */}
+        {/* Slot 0 (Anterior) */}
         <div
           aria-hidden="true"
           className="h-full w-full snap-start snap-always shrink-0 flex flex-col items-center justify-center bg-[#121214] px-6 text-center"
@@ -407,9 +449,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                 <p className="font-headline text-[14px] font-bold text-white truncate">
                   {prevPreviewPlace.title}
                 </p>
-                <p className="font-body text-[11px] text-white/75">
-                  Publicación anterior
-                </p>
+                <p className="font-body text-[11px] text-white/75">Publicación anterior</p>
               </div>
             </div>
           ) : (
@@ -419,179 +459,177 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
           )}
         </div>
 
-        {/* Slot 1 (Slide activo principal con el reproductor y ambas superficies laterales) */}
+        {/* Slot 1 (Slide activo principal: sin transform animation en el contenedor de snap) */}
         <div
-          className={`h-full w-full snap-start snap-always shrink-0 flex flex-col justify-between relative ${transitionClass} ${
-            showNudgeAnimation ? 'd10-intro-nudge' : ''
-          }`}
-          style={{
-            transform:
-              dragOffset.x !== 0
-                ? `translate3d(${dragOffset.x}px, 0, 0)`
-                : undefined,
-            transition:
-              dragOffset.x === 0
-                ? 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)'
-                : 'none',
-          }}
+          ref={slot1Ref}
+          className="h-full w-full snap-start snap-always shrink-0 flex flex-col justify-between relative"
         >
-          {/* Escenario audiovisual protagonista + dos superficies laterales cómodas y bidireccionales */}
           <div
-            className="relative flex-1 min-h-0 w-full flex items-stretch justify-center"
-            style={{ containerType: 'size' }}
+            className={`flex-1 min-h-0 w-full flex flex-col justify-between relative ${transitionClass} ${
+              showNudgeAnimation ? 'd10-intro-nudge' : ''
+            }`}
+            style={{
+              transform:
+                dragOffset.x !== 0 ? `translate3d(${dragOffset.x}px, 0, 0)` : undefined,
+              transition:
+                dragOffset.x === 0 ? 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
+            }}
           >
-            {/* Superficie lateral izquierda (deslizar arriba/abajo e izquierda/derecha) */}
+            {/* Escenario audiovisual protagonista + laterales */}
             <div
-              aria-hidden="true"
-              className={`flex-1 min-w-[28px] h-full flex flex-col items-center justify-center gap-1.5 transition-colors ${
-                visualIntroActive
-                  ? 'bg-[#FF4D5A]/20 border-r border-[#FFADB5]/45'
-                  : 'bg-transparent'
-              }`}
+              className="relative flex-1 min-h-0 w-full flex items-stretch justify-center"
+              style={{ containerType: 'size' }}
             >
-              {visualIntroActive && (
-                <>
-                  <span className="material-symbols-outlined text-[18px] text-white/90">
-                    keyboard_arrow_up
-                  </span>
-                  <span className="material-symbols-outlined text-[18px] text-white/90">
-                    keyboard_arrow_down
-                  </span>
-                </>
-              )}
-            </div>
+              <div
+                aria-hidden="true"
+                className={`flex-1 min-w-[28px] h-full flex flex-col items-center justify-center gap-1.5 transition-colors ${
+                  visualIntroActive
+                    ? 'bg-[#FF4D5A]/20 border-r border-[#FFADB5]/45'
+                    : 'bg-transparent'
+                }`}
+              >
+                {visualIntroActive && (
+                  <>
+                    <span className="material-symbols-outlined text-[18px] text-white/90">
+                      keyboard_arrow_up
+                    </span>
+                    <span className="material-symbols-outlined text-[18px] text-white/90">
+                      keyboard_arrow_down
+                    </span>
+                  </>
+                )}
+              </div>
 
-            {/* Reproductor híbrido 9:16 sin capas encima de los controles oficiales de YouTube */}
-            <div className="relative aspect-[9/16] w-[min(calc(100cqw-56px),calc(100cqh*9/16))] h-[min(100cqh,calc(calc(100cqw-56px)*16/9))] self-center bg-[#121214] overflow-hidden shrink-0">
-              <D10MediaPlayer
-                key={place.id}
-                ref={playerRef}
-                source={place.video}
-                title={place.title}
-                fallbackImage={place.image}
-                active={active}
-                autoplay={interfacePrefs?.autoplay ?? true}
-                muted={isMuted}
-                onProgress={(ct, dur) => {
-                  setCurrentTime(ct);
-                  setDuration(dur);
-                }}
-                onStateChange={setPlayerState}
-                onNext={onSwipeUp}
-              />
-            </div>
-
-            {/* Superficie lateral derecha (mismas capacidades de avance y retroceso) */}
-            <div
-              aria-hidden="true"
-              className={`flex-1 min-w-[28px] h-full flex flex-col items-center justify-center gap-1.5 transition-colors ${
-                visualIntroActive
-                  ? 'bg-[#FF4D5A]/20 border-l border-[#FFADB5]/45'
-                  : 'bg-transparent'
-              }`}
-            >
-              {visualIntroActive && (
-                <>
-                  <span className="material-symbols-outlined text-[18px] text-white/90">
-                    keyboard_arrow_up
-                  </span>
-                  <span className="material-symbols-outlined text-[18px] text-white/90">
-                    keyboard_arrow_down
-                  </span>
-                </>
-              )}
-            </div>
-
-            {/* Distintivo D10 temporal (2,000 ms al cambiar de lugar, luego se desmonta) */}
-            <div className="absolute top-2 left-3 z-20 pointer-events-none">
-              <div className="pointer-events-auto">
-                <TemporalDistintivoD10
-                  triggerKey={`${place.id}-${activeProfileName}-${compatibility?.score ?? place.score}`}
-                  score={compatibility?.score ?? place.score}
-                  compatibilityStatus={compatibility?.status}
-                  compatibilityStatusLabel={compatibility?.statusLabel}
-                  verifiedInfoStatus={compatibility?.verifiedInfoStatus}
-                  subtitle={place.distintivoSubtitle}
-                  onOpenDetails={() => onOpenCompatibility(place)}
+              {/* Reproductor reutilizable por provider: YT.Player se reutiliza entre videos */}
+              <div className="relative aspect-[9/16] w-[min(calc(100cqw-56px),calc(100cqh*9/16))] h-[min(100cqh,calc(calc(100cqw-56px)*16/9))] self-center bg-[#121214] overflow-hidden shrink-0">
+                <D10MediaPlayer
+                  key={place.video?.provider || 'none'}
+                  ref={playerRef}
+                  source={
+                    place.video
+                      ? { ...place.video, profileId: place.id }
+                      : undefined
+                  }
+                  title={place.title}
+                  fallbackImage={place.image}
+                  active={active}
+                  autoplay={interfacePrefs?.autoplay ?? true}
+                  muted={isMuted}
+                  onProgress={(ct, dur) => {
+                    setCurrentTime(ct);
+                    setDuration(dur);
+                  }}
+                  onStateChange={setPlayerState}
+                  onNext={onSwipeUp}
                 />
               </div>
-            </div>
 
-            {/* Mensaje temporal de introducción visual (~3 s) */}
-            {visualIntroActive && (
               <div
-                role="status"
-                aria-live="polite"
-                className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#121214]/92 backdrop-blur-md text-white font-body text-[12px] font-semibold border border-[#FFADB5]/50 shadow-lg whitespace-nowrap flex items-center gap-1.5"
+                aria-hidden="true"
+                className={`flex-1 min-w-[28px] h-full flex flex-col items-center justify-center gap-1.5 transition-colors ${
+                  visualIntroActive
+                    ? 'bg-[#FF4D5A]/20 border-l border-[#FFADB5]/45'
+                    : 'bg-transparent'
+                }`}
               >
-                <span className="material-symbols-outlined text-[15px] text-[#FF4D5A]" aria-hidden="true">
-                  swipe_vertical
-                </span>
-                <span>Desliza para descubrir más</span>
+                {visualIntroActive && (
+                  <>
+                    <span className="material-symbols-outlined text-[18px] text-white/90">
+                      keyboard_arrow_up
+                    </span>
+                    <span className="material-symbols-outlined text-[18px] text-white/90">
+                      keyboard_arrow_down
+                    </span>
+                  </>
+                )}
               </div>
-            )}
 
-            {/* Notificación breve de navegación horizontal / contexto (1.5 s) */}
-            {directionalNotice && !visualIntroActive && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#121214]/90 backdrop-blur-md text-white font-body text-[12px] font-semibold border border-white/20 shadow-lg whitespace-nowrap"
-              >
-                {directionalNotice}
+              {/* Distintivo D10 temporal */}
+              <div className="absolute top-2 left-3 z-20 pointer-events-none">
+                <div className="pointer-events-auto">
+                  <TemporalDistintivoD10
+                    triggerKey={`${place.id}-${activeProfileName}-${compatibility?.score ?? place.score}`}
+                    score={compatibility?.score ?? place.score}
+                    compatibilityStatus={compatibility?.status}
+                    compatibilityStatusLabel={compatibility?.statusLabel}
+                    verifiedInfoStatus={compatibility?.verifiedInfoStatus}
+                    subtitle={place.distintivoSubtitle}
+                    onOpenDetails={() => onOpenCompatibility(place)}
+                  />
+                </div>
               </div>
-            )}
 
-            {/* Columna compacta de acciones sociales */}
-            <aside
-              aria-label="Acciones sociales"
-              className="absolute right-2 bottom-10 z-20 flex flex-col items-center gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => onOpenCompatibility(place)}
-                aria-haspopup="dialog"
-                aria-label={`Compatibilidad D10 ${compatibility?.score ?? place.score}% (${compatibility?.statusLabel || 'Calculada'}). Toca para ver detalle.`}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-full"
-              >
-                <span className="d10-ring-halo relative w-9 h-9 rounded-full bg-[#121214]/85 border border-[#FF4D5A]/75 flex flex-col items-center justify-center leading-none">
-                  <span className="font-headline text-[8.5px] font-extrabold text-white">D10</span>
-                  <span className="font-mono text-[8.5px] font-semibold text-[#FFADB5] tabular-nums">
-                    {compatibility?.score ?? place.score}%
-                  </span>
-                </span>
-              </button>
-
-              {hasAudioCapableVideo && (
-                <button
-                  type="button"
-                  onClick={handleToggleSound}
-                  aria-label={isMuted ? 'Activar sonido del video' : 'Silenciar video'}
-                  aria-pressed={!isMuted}
-                  className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg"
+              {visualIntroActive && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#121214]/92 backdrop-blur-md text-white font-body text-[12px] font-semibold border border-[#FFADB5]/50 shadow-lg whitespace-nowrap flex items-center gap-1.5"
                 >
                   <span
-                    className={`w-9 h-9 rounded-full border inline-flex items-center justify-center transition-colors ${
-                      isMuted
-                        ? 'bg-[#121214]/75 border-white/25 text-white'
-                        : 'bg-[#FF4D5A] border-[#FF4D5A] text-white'
-                    }`}
+                    className="material-symbols-outlined text-[15px] text-[#FF4D5A]"
+                    aria-hidden="true"
                   >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      {isMuted ? 'volume_off' : 'volume_up'}
+                    swipe_vertical
+                  </span>
+                  <span>Desliza para descubrir más</span>
+                </div>
+              )}
+
+              {directionalNotice && !visualIntroActive && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#121214]/90 backdrop-blur-md text-white font-body text-[12px] font-semibold border border-white/20 shadow-lg whitespace-nowrap"
+                >
+                  {directionalNotice}
+                </div>
+              )}
+
+              {/* Acciones laterales ligeras (iconos lineales limpios 20-24px con hit area >=44px) */}
+              <aside
+                aria-label="Acciones sociales"
+                className="absolute right-1.5 bottom-6 z-20 flex flex-col items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenCompatibility(place)}
+                  aria-haspopup="dialog"
+                  aria-label={`Compatibilidad D10 ${compatibility?.score ?? place.score}% (${compatibility?.statusLabel || 'Calculada'}). Toca para ver detalle.`}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-full"
+                >
+                  <span className="d10-ring-halo relative w-9 h-9 rounded-full bg-[#121214]/85 border border-[#FF4D5A]/75 flex flex-col items-center justify-center leading-none">
+                    <span className="font-headline text-[8.5px] font-extrabold text-white">
+                      D10
+                    </span>
+                    <span className="font-mono text-[8.5px] font-semibold text-[#FFADB5] tabular-nums">
+                      {compatibility?.score ?? place.score}%
                     </span>
                   </span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={handleLikeClick}
-                aria-label="Me encanta"
-                aria-pressed={isLiked}
-                className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg"
-              >
-                <span className="w-9 h-9 rounded-full bg-[#121214]/65 inline-flex items-center justify-center">
+                {hasAudioCapableVideo && (
+                  <button
+                    type="button"
+                    onClick={handleToggleSound}
+                    aria-label={isMuted ? 'Activar sonido del video' : 'Silenciar video'}
+                    aria-pressed={!isMuted}
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-full drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
+                      isMuted ? 'text-white/95' : 'text-[#FF4D5A]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                      {isMuted ? 'volume_off' : 'volume_up'}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleLikeClick}
+                  aria-label="Me encanta"
+                  aria-pressed={isLiked}
+                  className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                >
                   <svg
                     width="22"
                     height="22"
@@ -606,240 +644,226 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                   >
                     <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
                   </svg>
-                </span>
-                <span className="font-mono text-[10.5px] font-semibold text-white drop-shadow tabular-nums">
-                  {displayLikes}
-                </span>
-              </button>
+                  <span className="font-mono text-[10.5px] font-semibold text-white tabular-nums">
+                    {displayLikes}
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={onOpenComments}
-                aria-label={`Comentarios (${commentCount})`}
-                aria-expanded={commentsOpen}
-                className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg"
-              >
-                <span
-                  className={`w-9 h-9 rounded-full inline-flex items-center justify-center transition-colors ${
-                    commentsOpen
-                      ? 'bg-[#FF4D5A] text-white'
-                      : 'bg-[#121214]/65 text-white hover:bg-[#121214]/85'
+                <button
+                  type="button"
+                  onClick={onOpenComments}
+                  aria-label={`Comentarios (${commentCount})`}
+                  aria-expanded={commentsOpen}
+                  className={`min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
+                    commentsOpen ? 'text-[#FF4D5A]' : 'text-white'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                     chat_bubble_outline
                   </span>
-                </span>
-                <span className="font-mono text-[10.5px] font-semibold text-white drop-shadow tabular-nums">
-                  {commentCount}
-                </span>
-              </button>
+                  <span className="font-mono text-[10.5px] font-semibold text-white tabular-nums">
+                    {commentCount}
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onToggleSave(place.id)}
-                aria-label={isSaved ? 'Quitar de guardados' : 'Guardar lugar'}
-                aria-pressed={isSaved}
-                className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg"
-              >
-                <span
-                  className={`w-9 h-9 rounded-full inline-flex items-center justify-center ${
-                    isSaved ? 'bg-[#FF4D5A] text-white' : 'bg-[#121214]/65 text-white'
+                <button
+                  type="button"
+                  onClick={() => onToggleSave(place.id)}
+                  aria-label={isSaved ? 'Gestionar destinos o guardados' : 'Guardar lugar'}
+                  aria-pressed={isSaved}
+                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
+                    isSaved ? 'text-[#FF4D5A]' : 'text-white'
                   }`}
                 >
                   <span
-                    className="material-symbols-outlined text-[20px]"
+                    className="material-symbols-outlined text-[23px]"
                     style={isSaved ? { fontVariationSettings: "'FILL' 1" } : undefined}
                     aria-hidden="true"
                   >
                     {isSaved ? 'bookmark' : 'bookmark_border'}
                   </span>
-                </span>
-              </button>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onShare(place)}
-                aria-label="Compartir"
-                className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg"
-              >
-                <span className="w-9 h-9 rounded-full bg-[#121214]/65 inline-flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                <button
+                  type="button"
+                  onClick={() => onShare(place)}
+                  aria-label="Compartir"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                >
+                  <span className="material-symbols-outlined text-[21px]" aria-hidden="true">
                     share
                   </span>
-                </span>
-              </button>
-            </aside>
+                </button>
+              </aside>
 
-            {/* Controles alternativos en 4 direcciones cuando está habilitado en Accesibilidad */}
-            {(showNavigationControls || Boolean(interfacePrefs?.accessibleNavigation)) && (
-              <nav
-                aria-label="Controles alternativos de navegación en 4 direcciones"
-                className="absolute left-2.5 bottom-12 z-20 grid grid-cols-3 gap-1 bg-[#121214]/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/15 shadow-lg"
+              {(showNavigationControls || Boolean(interfacePrefs?.accessibleNavigation)) && (
+                <nav
+                  aria-label="Controles alternativos de navegación en 4 direcciones"
+                  className="absolute left-2.5 bottom-6 z-20 grid grid-cols-3 gap-1 bg-[#121214]/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/15 shadow-lg"
+                >
+                  <span />
+                  <button
+                    type="button"
+                    onClick={() => triggerDirection('up')}
+                    aria-label="Siguiente contenido (Arriba)"
+                    className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      keyboard_arrow_up
+                    </span>
+                  </button>
+                  <span />
+                  <button
+                    type="button"
+                    onClick={() => triggerDirection('left')}
+                    aria-label="Misma categoría (Izquierda)"
+                    className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      keyboard_arrow_left
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerDirection('down')}
+                    aria-label="Contenido anterior (Abajo)"
+                    className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      keyboard_arrow_down
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerDirection('right')}
+                    aria-label="Zona e intereses (Derecha)"
+                    className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      keyboard_arrow_right
+                    </span>
+                  </button>
+                </nav>
+              )}
+            </div>
+
+            {/* Franja informativa simplificada y clicable: foto circular + nombre/categoría/descripción -> abre perfil público */}
+            <section
+              aria-label="Información del lugar"
+              className="w-full px-3.5 pt-1.5 pb-2 z-20 shrink-0 bg-gradient-to-t from-[#121214] via-[#121214]/95 to-[#121214]/80 flex flex-col gap-1"
+            >
+              {/* Reserva altura estable para barra de progreso para evitar saltos en Slot 1 */}
+              <div
+                className={`flex items-center gap-2 h-4 transition-opacity ${
+                  duration > 0 ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+                aria-hidden={duration <= 0}
               >
-                <span />
-                <button
-                  type="button"
-                  onClick={() => triggerDirection('up')}
-                  aria-label="Siguiente contenido (Arriba)"
-                  className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    keyboard_arrow_up
-                  </span>
-                </button>
-                <span />
-                <button
-                  type="button"
-                  onClick={() => triggerDirection('left')}
-                  aria-label="Misma categoría (Izquierda)"
-                  className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    keyboard_arrow_left
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerDirection('down')}
-                  aria-label="Contenido anterior (Abajo)"
-                  className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    keyboard_arrow_down
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerDirection('right')}
-                  aria-label="Zona e intereses (Derecha)"
-                  className="w-11 h-11 rounded-xl bg-white/10 text-white hover:bg-[#FF4D5A] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    keyboard_arrow_right
-                  </span>
-                </button>
-              </nav>
-            )}
-          </div>
-
-          {/* Información contextual compacta en superficie oscura (también permite iniciar gestos) */}
-          <section
-            aria-label="Información del lugar"
-            className="w-full px-3.5 pt-2 pb-2 z-20 shrink-0 bg-gradient-to-t from-[#121214] via-[#121214]/95 to-[#121214]/80 flex flex-col gap-1"
-          >
-            {duration > 0 && (
-              <div className="flex items-center gap-2 pb-0.5">
                 <div className="flex-1 h-1 bg-white/15 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-[#FF4D5A] transition-[width] duration-200"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
-                <span className="font-mono text-[10.5px] text-white/75 tabular-nums shrink-0">
+                <span className="font-mono text-[10px] text-white/75 tabular-nums shrink-0">
                   {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </span>
               </div>
-            )}
 
-            {interfacePrefs?.subtitles && place.creatorCaption && (
-              <p className="font-body text-[11.5px] text-white/90 bg-white/10 rounded-lg px-2.5 py-1 border border-white/10">
-                Subtítulo descriptivo: {place.creatorCaption}
-              </p>
-            )}
+              {interfacePrefs?.subtitles && place.creatorCaption && (
+                <p className="font-body text-[11px] text-white/90 bg-white/10 rounded-lg px-2.5 py-1 border border-white/10 line-clamp-2">
+                  Subtítulo descriptivo: {place.creatorCaption}
+                </p>
+              )}
 
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <h1 className="font-headline text-[21px] font-bold text-white leading-tight truncate">
-                    {place.title}
-                  </h1>
-                  {mode !== 'general' && collectionLabel && (
-                    <span className="font-body text-[11px] font-semibold text-[#FFADB5] shrink-0">
-                      · {collectionLabel}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                  <p className="font-body text-[12px] font-medium text-white/80 truncate">
-                    {place.categoryLabel}
-                  </p>
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenProfile(place.id)}
+                  aria-label={`Abrir perfil público de ${place.title}`}
+                  className="flex-1 min-w-0 flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-white/10 active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+                >
+                  <div className="w-11 h-11 rounded-full overflow-hidden border border-white/25 bg-[#252529] shrink-0">
+                    <SmartImage
+                      src={place.image}
+                      alt={place.title}
+                      fallbackLabel={place.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <h1 className="font-headline text-[19px] font-bold text-white leading-tight truncate">
+                        {place.title}
+                      </h1>
+                      {mode !== 'general' && collectionLabel && (
+                        <span className="font-body text-[11px] font-semibold text-[#FFADB5] shrink-0">
+                          · {collectionLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-body text-[12px] font-medium text-white/80 truncate mt-0.5">
+                      {place.categoryLabel}
+                    </p>
+                    <p className="font-body text-[12px] text-white/75 leading-snug line-clamp-2 mt-0.5 min-h-[32px]">
+                      {place.shortDesc || place.fullDesc}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex flex-col items-end gap-1 shrink-0 pt-1">
+                  {interfacePrefs?.readAloud &&
+                    typeof window !== 'undefined' &&
+                    'speechSynthesis' in window && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (readingAloud) {
+                            window.speechSynthesis.cancel();
+                            setReadingAloud(false);
+                            return;
+                          }
+                          window.speechSynthesis.cancel();
+                          const utterance = new SpeechSynthesisUtterance(
+                            `${place.title}. ${place.categoryLabel}. ${place.shortDesc}. ${compatibility?.statusLabel || ''}, ${compatibility?.score ?? place.score} por ciento.`
+                          );
+                          utterance.lang = 'es-MX';
+                          utterance.onend = () => setReadingAloud(false);
+                          utterance.onerror = () => setReadingAloud(false);
+                          setReadingAloud(true);
+                          window.speechSynthesis.speak(utterance);
+                        }}
+                        aria-label={
+                          readingAloud ? 'Detener lectura en voz alta' : 'Escuchar ficha'
+                        }
+                        className="w-9 h-9 rounded-lg bg-white/10 text-white hover:bg-white/20 inline-flex items-center justify-center"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          {readingAloud ? 'stop_circle' : 'volume_up'}
+                        </span>
+                      </button>
+                    )}
+
                   {onOpenExperienceProfiles && (
                     <button
                       type="button"
                       onClick={onOpenExperienceProfiles}
-                      className="font-body text-[11px] font-semibold text-[#FFADB5] hover:underline"
+                      className="font-body text-[10.5px] font-semibold text-[#FFADB5] hover:underline px-1.5 py-0.5 rounded bg-white/5"
                     >
-                      · Perfil: {activeProfileName}
+                      {activeProfileName}
                     </button>
+                  )}
+
+                  {descExpanded && (
+                    <span className="sr-only">Descripción expandida</span>
                   )}
                 </div>
               </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {interfacePrefs?.readAloud &&
-                  typeof window !== 'undefined' &&
-                  'speechSynthesis' in window && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (readingAloud) {
-                          window.speechSynthesis.cancel();
-                          setReadingAloud(false);
-                          return;
-                        }
-                        window.speechSynthesis.cancel();
-                        const utterance = new SpeechSynthesisUtterance(
-                          `${place.title}. ${place.categoryLabel}. ${place.shortDesc}. ${compatibility?.statusLabel || ''}, ${compatibility?.score ?? place.score} por ciento.`
-                        );
-                        utterance.lang = 'es-MX';
-                        utterance.onend = () => setReadingAloud(false);
-                        utterance.onerror = () => setReadingAloud(false);
-                        setReadingAloud(true);
-                        window.speechSynthesis.speak(utterance);
-                      }}
-                      aria-label={
-                        readingAloud ? 'Detener lectura en voz alta' : 'Escuchar ficha'
-                      }
-                      className="w-9 h-9 rounded-lg bg-white/10 text-white hover:bg-white/20 inline-flex items-center justify-center"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        {readingAloud ? 'stop_circle' : 'volume_up'}
-                      </span>
-                    </button>
-                  )}
-
-                <button
-                  type="button"
-                  onClick={() => onOpenProfile(place.id)}
-                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 font-body text-[12px] font-semibold text-[#FF4D5A] hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] whitespace-nowrap"
-                >
-                  <span>Ver perfil</span>
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    chevron_right
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setDescExpanded((v) => !v)}
-              aria-expanded={descExpanded}
-              className="text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FF4D5A] rounded"
-            >
-              <p
-                className={`font-body text-[13px] text-white/80 leading-snug ${
-                  descExpanded ? '' : 'line-clamp-2'
-                }`}
-              >
-                {place.shortDesc || place.fullDesc}
-              </p>
-            </button>
-          </section>
+            </section>
+          </div>
         </div>
 
-        {/* Slot 2 (Snap siguiente ligero sin reproductor activo) */}
+        {/* Slot 2 (Siguiente) */}
         <div
           aria-hidden="true"
           className="h-full w-full snap-start snap-always shrink-0 flex flex-col items-center justify-center bg-[#121214] px-6 text-center"
@@ -855,9 +879,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                 <p className="font-headline text-[14px] font-bold text-white truncate">
                   {nextPreviewPlace.title}
                 </p>
-                <p className="font-body text-[11px] text-white/75">
-                  Siguiente contenido
-                </p>
+                <p className="font-body text-[11px] text-white/75">Siguiente contenido</p>
               </div>
             </div>
           ) : (

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { D10_IMAGES, DiscoveryPlace, RelatedVideo } from '../../data/diezd10Data';
+import { D10_IMAGES, DiscoveryPlace } from '../../data/diezd10Data';
 import { YouTubePlayerLifecycleState } from '../../hooks/useYouTubePlayer';
 import {
   COMMENT_KIND_LABELS,
@@ -8,6 +8,11 @@ import {
   getComments,
 } from '../../services/commentsService';
 import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
+import {
+  getPopularVideosForPlace,
+  PlacePopularVideoItem,
+  ReactionsState,
+} from '../../services/reactionsService';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { D10MediaPlayer } from '../media/D10MediaPlayer';
 import { SmartImage } from '../SmartImage';
@@ -19,9 +24,11 @@ interface PublicProfileViewProps {
   readAloudEnabled?: boolean;
   isLiked: boolean;
   isSaved: boolean;
+  reactions: ReactionsState;
   commentsVersion?: number;
   onBack: () => void;
   onToggleLike: (placeId: string) => void;
+  onToggleContentLike: (contentId: string) => void;
   onToggleSave: (placeId: string) => void;
   onOpenCompatibility: (place: DiscoveryPlace) => void;
   onOpenComments: (contentId?: string) => void;
@@ -44,9 +51,11 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   readAloudEnabled = false,
   isLiked,
   isSaved,
+  reactions,
   commentsVersion = 0,
   onBack,
   onToggleLike,
+  onToggleContentLike,
   onToggleSave,
   onOpenCompatibility,
   onOpenComments,
@@ -63,6 +72,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const notifiedPlayRef = useRef<string | null>(null);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
 
   const hasMainVideo =
     (place.video?.provider === 'youtube' && Boolean(place.video.youtubeId)) ||
@@ -81,19 +91,14 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     });
   }, [hasMainVideo, place]);
 
-  const openRelatedVideoModal = useCallback((vid: RelatedVideo) => {
-    const valid =
-      (vid.video?.provider === 'youtube' && Boolean(vid.video.youtubeId)) ||
-      (vid.video?.provider === 'html5' &&
-        Boolean(vid.video.playbackUrl || vid.video.videoUrl));
-    if (!valid || !vid.video) return;
+  const openPopularVideoModal = useCallback((vid: PlacePopularVideoItem) => {
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     notifiedPlayRef.current = null;
     setModalPlayerState('idle');
     setActiveVideoModal({
       title: vid.title,
       source: vid.video,
-      fallbackImage: vid.image,
+      fallbackImage: vid.thumbnailUrl,
     });
   }, []);
 
@@ -106,7 +111,6 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     }, 0);
   }, []);
 
-  // Cerrar el modal audiovisual si cambia de lugar
   useEffect(() => {
     setActiveVideoModal(null);
     setModalPlayerState('idle');
@@ -114,7 +118,6 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     notifiedPlayRef.current = null;
   }, [place.id]);
 
-  // Gestión de foco y cierre con Escape mientras el modal audiovisual está abierto
   useEffect(() => {
     if (!activeVideoModal) return;
     closeBtnRef.current?.focus();
@@ -148,12 +151,12 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     }
   };
 
-  const playableRelatedVideos = place.relatedVideos.filter(
-    (v) =>
-      (v.video?.provider === 'youtube' && Boolean(v.video.youtubeId)) ||
-      (v.video?.provider === 'html5' &&
-        Boolean(v.video.playbackUrl || v.video.videoUrl))
+  // Carrusel “Los videos más populares de este lugar” ordenado por corazones Diezd10
+  const popularVideos = useMemo(
+    () => getPopularVideosForPlace(place, reactions),
+    [place, reactions]
   );
+
   const illustrativeRelatedItems = place.relatedVideos.filter(
     (v) => v.video?.provider !== 'youtube' && v.video?.provider !== 'html5'
   );
@@ -174,8 +177,12 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
       .slice(0, 3);
   }, [placeComments]);
 
+  const scrollCarouselBy = (delta: number) => {
+    carouselRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
   return (
-    <div className="flex-1 bg-[#F7F7F8] flex flex-col min-h-[100dvh] md:min-h-[calc(100dvh-44px)]">
+    <div className="flex-1 bg-[#F7F7F8] flex flex-col overflow-y-auto">
       {/* Encabezado audiovisual en formato 4:5 */}
       <header className="relative w-full aspect-[4/5] bg-[#121214] overflow-hidden shrink-0">
         <SmartImage
@@ -193,7 +200,6 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           }}
         />
 
-        {/* Controles superiores: regresar, me encanta y compartir */}
         <div
           className="absolute left-3 right-3 z-10 flex items-center justify-between gap-2"
           style={{ top: 'calc(12px + env(safe-area-inset-top, 0px))' }}
@@ -224,7 +230,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             <button
               type="button"
               onClick={() => onToggleLike(place.id)}
-              aria-label="Me encanta"
+              aria-label="Me encanta este lugar"
               aria-pressed={isLiked}
               className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/90 text-[#121214] shadow-sm hover:bg-white active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
             >
@@ -270,7 +276,6 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </div>
         </div>
 
-        {/* Botón central de reproducción: solo visible cuando el perfil cuenta con video real */}
         {hasMainVideo && (
           <button
             type="button"
@@ -292,16 +297,13 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         )}
       </header>
 
-      {/* Área de información clara #F7F7F8 */}
       <main
-        className="relative z-20 -mt-8 flex-1 px-4 pt-6 flex flex-col gap-4"
+        className="relative z-20 -mt-8 flex-1 px-4 pt-6 pb-8 flex flex-col gap-4"
         style={{
-          paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
           background:
             'linear-gradient(to bottom, rgba(247, 247, 248, 0) 0px, rgba(247, 247, 248, 0.86) 24px, #F7F7F8 52px)',
         }}
       >
-        {/* Distintivo D10 flotante: información verificada vs pendiente (separado de compatibilidad personal) */}
         <div className="-mt-[48px] self-start z-30">
           <button
             type="button"
@@ -347,7 +349,6 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </button>
         </div>
 
-        {/* Información principal + Indicador D10 de compatibilidad personal */}
         <section aria-label="Resumen del lugar y compatibilidad" className="flex flex-col gap-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1 min-w-0 flex flex-col gap-1">
@@ -422,9 +423,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             )}
 
           {place.tags && place.tags.length > 0 && (
-            <p className="font-body text-[12px] text-[#52525B]">
-              {place.tags.join(' · ')}
-            </p>
+            <p className="font-body text-[12px] text-[#52525B]">{place.tags.join(' · ')}</p>
           )}
 
           <div className="flex flex-col gap-1.5">
@@ -508,7 +507,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             type="button"
             onClick={() => onToggleSave(place.id)}
             aria-pressed={isSaved}
-            aria-label={isSaved ? 'Quitar de tu biblioteca' : 'Guardar en tu biblioteca'}
+            aria-label={isSaved ? 'Gestionar destinos de guardado' : 'Guardar lugar'}
             className="group flex flex-col items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-lg py-1"
           >
             <span className="w-[52px] h-[52px] rounded-full bg-[#FFE5E7] text-[#FF4D5A] inline-flex items-center justify-center group-active:scale-95 transition-transform duration-200">
@@ -713,67 +712,133 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </dl>
         </section>
 
-        {/* Videos relacionados reales o galería ilustrativa (sin simular reproducción) */}
-        {playableRelatedVideos.length > 0 && (
-          <section aria-label="Videos relacionados" className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-headline text-[18px] font-bold text-[#121214]">
-                Videos relacionados
+        {/* Carrusel horizontal “Los videos más populares de este lugar” */}
+        <section
+          aria-label="Los videos más populares de este lugar"
+          className="flex flex-col gap-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-headline text-[17px] font-extrabold text-[#121214]">
+                Los videos más populares de este lugar
               </h2>
-              <span className="font-body text-[12px] font-medium text-[#52525B]">
-                {playableRelatedVideos.length} videos
-              </span>
+              <p className="font-body text-[11px] text-[#5E5E66]">
+                Ordenados por corazones en Diezd10
+              </p>
             </div>
-
-            <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
-              {playableRelatedVideos.map((vid) => (
+            {popularVideos.length > 1 && (
+              <div className="flex items-center gap-1 shrink-0">
                 <button
-                  key={vid.id}
                   type="button"
-                  onClick={() => openRelatedVideoModal(vid)}
-                  className="shrink-0 w-36 bg-white rounded-xl border border-[#E4E4E7] overflow-hidden shadow-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] hover:border-[#FF4D5A]/50 transition-colors"
+                  onClick={() => scrollCarouselBy(-160)}
+                  aria-label="Desplazar carrusel a la izquierda"
+                  className="w-8 h-8 rounded-full bg-white border border-[#E4E4E7] text-[#121214] inline-flex items-center justify-center hover:border-[#FF4D5A]"
                 >
-                  <div className="relative w-full aspect-[9/16] bg-[#121214]">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    chevron_left
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollCarouselBy(160)}
+                  aria-label="Desplazar carrusel a la derecha"
+                  className="w-8 h-8 rounded-full bg-white border border-[#E4E4E7] text-[#121214] inline-flex items-center justify-center hover:border-[#FF4D5A]"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {popularVideos.length === 0 ? (
+            <div className="rounded-xl bg-white border border-[#E4E4E7] p-4 text-center">
+              <p className="font-body text-[12.5px] text-[#5E5E66]">
+                Aún no hay videos reales publicados para este perfil.
+              </p>
+            </div>
+          ) : (
+            <div
+              ref={carouselRef}
+              className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1"
+            >
+              {popularVideos.map((vid) => (
+                <article
+                  key={vid.contentId}
+                  className="shrink-0 w-40 bg-white rounded-xl border border-[#E4E4E7] overflow-hidden shadow-sm flex flex-col"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openPopularVideoModal(vid)}
+                    className="relative w-full aspect-[9/16] bg-[#121214] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+                  >
                     <SmartImage
-                      src={vid.video?.thumbnailUrl || vid.image}
+                      src={vid.thumbnailUrl}
                       alt={vid.title}
                       fallbackLabel={vid.title}
                       className="w-full h-full object-cover"
                     />
                     <span className="absolute inset-0 flex items-center justify-center bg-[#121214]/25 text-white">
                       <span
-                        className="material-symbols-outlined text-[28px]"
+                        className="material-symbols-outlined text-[30px]"
                         style={{ fontVariationSettings: "'FILL' 1" }}
                         aria-hidden="true"
                       >
                         play_circle
                       </span>
                     </span>
-                    {vid.duration && (
-                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-mono text-[11px] font-semibold tabular-nums">
-                        {vid.duration}
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-2">
-                    <p className="font-headline text-[12px] font-semibold text-[#121214] leading-snug">
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#121214]/85 text-white font-mono text-[10.5px] font-semibold tabular-nums">
+                      {vid.durationLabel}
+                    </span>
+                  </button>
+
+                  <div className="p-2.5 flex flex-col justify-between gap-2 flex-1">
+                    <p className="font-headline text-[12px] font-semibold text-[#121214] leading-snug line-clamp-2">
                       {vid.title}
                     </p>
+                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-[#F1F1F4]">
+                      <button
+                        type="button"
+                        onClick={() => onToggleContentLike(vid.contentId)}
+                        aria-pressed={vid.userLiked}
+                        aria-label={`Me encanta video ${vid.title}`}
+                        className={`inline-flex items-center gap-1 text-[11.5px] font-mono font-semibold tabular-nums ${
+                          vid.userLiked ? 'text-[#FF4D5A]' : 'text-[#52525B]'
+                        }`}
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill={vid.userLiked ? '#FF4D5A' : 'none'}
+                          stroke={vid.userLiked ? '#FF4D5A' : 'currentColor'}
+                          strokeWidth="2"
+                          aria-hidden="true"
+                        >
+                          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                        </svg>
+                        <span>{vid.totalHearts.toLocaleString('en-US')}</span>
+                      </button>
+                      {vid.isDemoMetric && (
+                        <span className="font-mono text-[9px] text-[#5E5E66]">Demo</span>
+                      )}
+                    </div>
                   </div>
-                </button>
+                </article>
               ))}
             </div>
-          </section>
-        )}
+          )}
+        </section>
 
         {illustrativeRelatedItems.length > 0 && (
           <section aria-label="Galería ilustrativa" className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <h2 className="font-headline text-[18px] font-bold text-[#121214]">
+              <h2 className="font-headline text-[16px] font-bold text-[#121214]">
                 Galería ilustrativa
               </h2>
-              <span className="font-body text-[12px] font-medium text-[#52525B]">
-                Contenido ilustrativo
+              <span className="font-body text-[11px] font-medium text-[#52525B]">
+                Imágenes de apoyo
               </span>
             </div>
 
@@ -805,16 +870,14 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </section>
         )}
 
-        {/* Sección Comunidad sincronizada con commentsService */}
+        {/* Sección Comunidad sincronizada */}
         <section
           aria-label="Comunidad"
           className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-headline text-[18px] font-bold text-[#121214]">
-                Comunidad
-              </h2>
+              <h2 className="font-headline text-[18px] font-bold text-[#121214]">Comunidad</h2>
               <p className="font-body text-[12px] text-[#5E5E66]">
                 Aportaciones locales y experiencias sobre {place.title}
               </p>
@@ -899,14 +962,15 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 onClick={() => onOpenEvidences(place.id)}
                 className="w-full py-2 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] font-body text-[12.5px] font-semibold hover:border-[#FF4D5A]"
               >
-                Aportar evidencia de accesibilidad
+                {isSaved
+                  ? 'Aportar evidencia de accesibilidad'
+                  : 'Guardar lugar y aportar evidencia'}
               </button>
             )}
           </div>
         </section>
       </main>
 
-      {/* Modal audiovisual real en proporción 9:16 con YouTubePlayer */}
       {activeVideoModal && (
         <div
           role="dialog"

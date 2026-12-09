@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { playbackMetricsService } from '../services/playbackMetricsService';
 
 export type YouTubePlayerLifecycleState =
   | 'idle'
@@ -22,6 +23,8 @@ interface YTPlayerInstance {
   playVideo: () => void;
   pauseVideo: () => void;
   stopVideo: () => void;
+  loadVideoById: (videoId: string) => void;
+  cueVideoById: (videoId: string) => void;
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;
@@ -201,6 +204,7 @@ export function getYouTubeErrorInfo(code: number): YouTubePlayerErrorDetail {
 
 export interface UseYouTubePlayerOptions {
   videoId: string;
+  placeId?: string;
   title: string;
   active: boolean;
   autoplay?: boolean;
@@ -226,6 +230,7 @@ function applyOfficialIframeAttributes(iframe: HTMLIFrameElement | null, title: 
 
 export function useYouTubePlayer({
   videoId,
+  placeId = 'unknown',
   title,
   active,
   autoplay = false,
@@ -240,6 +245,9 @@ export function useYouTubePlayer({
 }: UseYouTubePlayerOptions) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
+  const playerReadyRef = useRef(false);
+  const loadedVideoIdRef = useRef<string>('');
+  const requestIdRef = useRef(0);
   const progressTimerRef = useRef<number | null>(null);
 
   const [lifecycleState, setLifecycleState] = useState<YouTubePlayerLifecycleState>('idle');
@@ -273,6 +281,10 @@ export function useYouTubePlayer({
   autoplayRef.current = autoplay;
   const titleRef = useRef(title);
   titleRef.current = title;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const videoIdRef = useRef(videoId);
+  videoIdRef.current = videoId;
 
   const updateLifecycle = useCallback((next: YouTubePlayerLifecycleState) => {
     setLifecycleState(next);
@@ -303,6 +315,8 @@ export function useYouTubePlayer({
 
   const destroyPlayerInstance = useCallback(() => {
     clearProgressTimer();
+    playerReadyRef.current = false;
+    loadedVideoIdRef.current = '';
     const currentPlayer = playerRef.current;
     playerRef.current = null;
     if (currentPlayer) {
@@ -327,28 +341,90 @@ export function useYouTubePlayer({
     }
   }, [clearProgressTimer]);
 
+  // Limpieza definitiva únicamente al desmontar o cuando se fuerza reloadNonce
   useEffect(() => {
-    if (!active || !videoId) {
+    return () => {
+      requestIdRef.current += 1;
       destroyPlayerInstance();
-      setErrorDetail(null);
-      setCurrentTime(0);
-      setDuration(0);
+    };
+  }, [destroyPlayerInstance, reloadNonce]);
+
+  useEffect(() => {
+    const reqId = ++requestIdRef.current;
+
+    if (!active || !videoId) {
+      clearProgressTimer();
+      try {
+        playerRef.current?.pauseVideo?.();
+      } catch {
+        // ignore
+      }
+      if (!videoId) {
+        setErrorDetail(null);
+        setCurrentTime(0);
+        setDuration(0);
+      }
       updateLifecycle('idle');
       return;
     }
 
-    let cancelled = false;
     setErrorDetail(null);
     setCurrentTime(0);
     setDuration(0);
+
+    // Reutilizar la instancia existente de YT.Player si ya está lista
+    if (playerRef.current && playerReadyRef.current) {
+      if (loadedVideoIdRef.current === videoId) {
+        try {
+          if (mutedRef.current) playerRef.current.mute?.();
+          else playerRef.current.unMute?.();
+          if (autoplayRef.current) {
+            playerRef.current.playVideo?.();
+          } else {
+            updateLifecycle('ready');
+          }
+          readAndEmitProgress(playerRef.current);
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      updateLifecycle('loading');
+      loadedVideoIdRef.current = videoId;
+      playbackMetricsService.recordReuseTransition(placeId, videoId);
+      applyOfficialIframeAttributes(
+        playerRef.current.getIframe?.() || hostRef.current?.querySelector('iframe') || null,
+        titleRef.current
+      );
+      try {
+        if (mutedRef.current) playerRef.current.mute?.();
+        else playerRef.current.unMute?.();
+        if (autoplayRef.current) {
+          playerRef.current.loadVideoById(videoId);
+        } else {
+          playerRef.current.cueVideoById(videoId);
+        }
+      } catch {
+        // Si falla la reutilización directa, reinicializar abajo
+        destroyPlayerInstance();
+      }
+      if (playerRef.current) return;
+    }
+
     updateLifecycle('loading');
+    loadedVideoIdRef.current = videoId;
+    playbackMetricsService.recordInit();
+    playbackMetricsService.recordLoadStart(placeId, videoId);
 
     loadYouTubeIframeApi()
       .then((YT) => {
-        if (cancelled || !hostRef.current) return;
+        if (requestIdRef.current !== reqId || !hostRef.current || !activeRef.current) return;
 
-        destroyPlayerInstance();
+        // Evitar doble instancia si otra promesa resolvió antes
+        if (playerRef.current) return;
 
+        hostRef.current.innerHTML = '';
         const targetEl = document.createElement('div');
         targetEl.className = 'w-full h-full';
         hostRef.current.appendChild(targetEl);
@@ -377,7 +453,8 @@ export function useYouTubePlayer({
           playerVars,
           events: {
             onReady: (event) => {
-              if (cancelled) return;
+              playerReadyRef.current = true;
+              playbackMetricsService.recordReady(videoIdRef.current);
               applyOfficialIframeAttributes(
                 event.target.getIframe?.() || hostRef.current?.querySelector('iframe') || null,
                 titleRef.current
@@ -391,6 +468,28 @@ export function useYouTubePlayer({
               } catch {
                 // ignore
               }
+              if (!activeRef.current) {
+                try {
+                  event.target.pauseVideo();
+                } catch {
+                  // ignore
+                }
+                return;
+              }
+              // Si durante el boot cambió videoId, conmutar sin recrear el iframe
+              const targetId = videoIdRef.current;
+              if (targetId && loadedVideoIdRef.current !== targetId) {
+                loadedVideoIdRef.current = targetId;
+                playbackMetricsService.recordReuseTransition(placeId, targetId);
+                try {
+                  if (autoplayRef.current) event.target.loadVideoById(targetId);
+                  else event.target.cueVideoById(targetId);
+                } catch {
+                  // ignore
+                }
+                return;
+              }
+
               updateLifecycle('ready');
               readAndEmitProgress(event.target);
               callbacksRef.current.onReady?.();
@@ -404,10 +503,11 @@ export function useYouTubePlayer({
               }
             },
             onStateChange: (event) => {
-              if (cancelled) return;
+              if (!activeRef.current) return;
               const stateCode = event.data;
 
               if (stateCode === YT.PlayerState.PLAYING) {
+                playbackMetricsService.recordFirstPlay(videoIdRef.current);
                 updateLifecycle('playing');
                 readAndEmitProgress(event.target);
                 callbacksRef.current.onPlaying?.();
@@ -421,6 +521,7 @@ export function useYouTubePlayer({
                 updateLifecycle('paused');
                 callbacksRef.current.onPaused?.();
               } else if (stateCode === YT.PlayerState.BUFFERING) {
+                playbackMetricsService.recordBuffering();
                 updateLifecycle('buffering');
               } else if (stateCode === YT.PlayerState.ENDED) {
                 clearProgressTimer();
@@ -429,17 +530,19 @@ export function useYouTubePlayer({
                 callbacksRef.current.onEnded?.();
               } else if (stateCode === YT.PlayerState.CUED) {
                 clearProgressTimer();
+                playbackMetricsService.recordReady(videoIdRef.current);
                 updateLifecycle('ready');
               }
             },
             onAutoplayBlocked: () => {
-              if (cancelled) return;
+              if (!activeRef.current) return;
               clearProgressTimer();
               updateLifecycle('blocked');
             },
             onError: (event) => {
-              if (cancelled) return;
+              if (!activeRef.current) return;
               clearProgressTimer();
+              playbackMetricsService.recordError();
               const code = Number(event.data || -1);
               setErrorDetail(getYouTubeErrorInfo(code));
               updateLifecycle('error');
@@ -455,20 +558,17 @@ export function useYouTubePlayer({
         );
       })
       .catch(() => {
-        if (cancelled) return;
+        if (requestIdRef.current !== reqId) return;
         clearProgressTimer();
+        playbackMetricsService.recordError();
         setErrorDetail(getYouTubeErrorInfo(-1));
         updateLifecycle('error');
         callbacksRef.current.onError?.(-1);
       });
-
-    return () => {
-      cancelled = true;
-      destroyPlayerInstance();
-    };
   }, [
     active,
     videoId,
+    placeId,
     reloadNonce,
     destroyPlayerInstance,
     clearProgressTimer,
@@ -528,8 +628,9 @@ export function useYouTubePlayer({
 
   const retry = useCallback(() => {
     setErrorDetail(null);
+    destroyPlayerInstance();
     setReloadNonce((n) => n + 1);
-  }, []);
+  }, [destroyPlayerInstance]);
 
   return {
     hostRef,

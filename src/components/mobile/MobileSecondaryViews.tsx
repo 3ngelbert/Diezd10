@@ -23,6 +23,13 @@ import {
   StudioDemoPreviewState,
 } from '../../services/permissionsQuotaService';
 import { Assistant } from '../../services/privateAssistantsService';
+import {
+  formatSavedRelativeTime,
+  getSavedPlacesPage,
+  loadCircles,
+  loadCollections,
+  loadEvidences,
+} from '../../services/collectionsCirclesService';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { SmartImage } from '../SmartImage';
 import { CommunityHubTab } from './CommunityHubSheet';
@@ -125,10 +132,9 @@ export const PreferencesView: React.FC<PreferencesViewProps> = ({
 
   return (
     <div
-      className="flex-1 bg-[#F7F7F8] px-4 flex flex-col gap-3.5 min-h-[100dvh] md:min-h-[calc(100dvh-44px)]"
+      className="flex-1 min-h-0 overflow-y-auto bg-[#F7F7F8] px-4 pb-6 flex flex-col gap-3.5"
       style={{
         paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))',
-        paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
       }}
     >
       <div>
@@ -554,10 +560,13 @@ interface SavedPlacesViewProps {
   places: DiscoveryPlace[];
   compatibilityByPlaceId?: Record<string, PlaceCompatibilityEvaluation>;
   savedIds: string[];
+  communityVersion?: number;
+  currentUsername?: string;
   isRegistered: boolean;
   onRequireRegistration: () => void;
   onSelectPlace: (placeId: string) => void;
   onRemoveSaved: (placeId: string) => void;
+  onOpenSaveDestination: (placeId: string) => void;
   onOpenCommunityHub: (tab: CommunityHubTab) => void;
   onExplore: () => void;
 }
@@ -566,27 +575,57 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   places,
   compatibilityByPlaceId,
   savedIds,
+  communityVersion = 0,
+  currentUsername = 'tu.usuario',
   isRegistered,
   onRequireRegistration,
   onSelectPlace,
   onRemoveSaved,
+  onOpenSaveDestination,
   onOpenCommunityHub,
   onExplore,
 }) => {
-  const savedPlaces = places.filter((p) => savedIds.includes(p.id));
+  const [savedPage, setSavedPage] = useState(1);
+
+  void communityVersion;
+  const collectionsCount = loadCollections().length;
+  const activeCircles = loadCircles().filter((c) => c.status !== 'archived');
+  const cleanUser = currentUsername.trim().replace(/^@+/, '').toLowerCase();
+  const memberCirclesCount = activeCircles.filter((c) =>
+    c.members.some(
+      (m) =>
+        m.username.toLowerCase() === cleanUser ||
+        (m.id === 'm-1' && (!cleanUser || cleanUser === 'tu.usuario'))
+    )
+  ).length;
+  const ownedCirclesCount = activeCircles.filter((c) =>
+    c.members.some(
+      (m) =>
+        m.role === 'owner' &&
+        (m.username.toLowerCase() === cleanUser ||
+          (m.id === 'm-1' && (!cleanUser || cleanUser === 'tu.usuario')))
+    )
+  ).length;
+  const evidencesCount = loadEvidences().length;
+
+  const placesById = new Map(places.map((p) => [p.id, p]));
+  const pagedSaved = getSavedPlacesPage({
+    savedIds,
+    page: savedPage,
+    pageSize: 6,
+  });
 
   return (
     <div
-      className="flex-1 bg-[#F7F7F8] px-4 flex flex-col gap-3 min-h-[100dvh] md:min-h-[calc(100dvh-44px)]"
+      className="flex-1 min-h-0 overflow-y-auto bg-[#F7F7F8] px-4 pb-6 flex flex-col gap-3.5"
       style={{
         paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))',
-        paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
       }}
     >
       <div>
         <h1 className="font-headline text-[22px] font-extrabold text-[#121214]">Guardados</h1>
         <p className="font-body text-[13px] text-[#5E5E66]">
-          Tu biblioteca de lugares, rutas y accesos preparados en Guanajuato
+          Tu biblioteca personal, listas, círculos y evidencias en Guanajuato
         </p>
       </div>
 
@@ -605,49 +644,84 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
         </div>
       )}
 
-      {/* Accesos preparados: Colecciones y Círculos */}
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* Tres accesos principales con contadores reales */}
+      <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           onClick={() => onOpenCommunityHub('colecciones')}
-          className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-left hover:border-[#FF4D5A] transition-colors"
+          className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-left hover:border-[#FF4D5A] transition-colors flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
             <span className="material-symbols-outlined text-[20px] text-[#FF4D5A]" aria-hidden="true">
               collections_bookmark
             </span>
-            <span className="font-mono text-[10px] text-[#065F46]">Activas</span>
+            <span className="font-mono text-[12px] font-bold text-[#121214] tabular-nums">
+              {collectionsCount}
+            </span>
           </div>
-          <p className="font-headline text-[13.5px] font-bold text-[#121214] mt-1.5">
-            Colecciones
-          </p>
-          <p className="font-body text-[11px] text-[#5E5E66]">
-            Listas temáticas con notas
-          </p>
+          <div className="mt-2">
+            <p className="font-headline text-[13px] font-bold text-[#121214]">Colecciones</p>
+            <p className="font-body text-[10.5px] text-[#5E5E66] leading-tight mt-0.5">
+              Listas privadas
+            </p>
+          </div>
         </button>
 
         <button
           type="button"
           onClick={() => onOpenCommunityHub('circulos')}
-          className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-left hover:border-[#FF4D5A] transition-colors"
+          className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-left hover:border-[#FF4D5A] transition-colors flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
             <span className="material-symbols-outlined text-[20px] text-[#FF4D5A]" aria-hidden="true">
               diversity_3
             </span>
-            <span className="font-mono text-[10px] text-[#065F46]">Activos</span>
+            <span className="font-mono text-[12px] font-bold text-[#121214] tabular-nums">
+              {memberCirclesCount}
+            </span>
           </div>
-          <p className="font-headline text-[13.5px] font-bold text-[#121214] mt-1.5">
-            Círculos
-          </p>
-          <p className="font-body text-[11px] text-[#5E5E66]">
-            Grupos e invitaciones
-          </p>
+          <div className="mt-2">
+            <p className="font-headline text-[13px] font-bold text-[#121214]">Círculos</p>
+            <p className="font-body text-[10.5px] text-[#5E5E66] leading-tight mt-0.5">
+              {ownedCirclesCount > 0 ? `${ownedCirclesCount} propio${ownedCirclesCount > 1 ? 's' : ''}` : 'Compartidos'}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenCommunityHub('evidencias')}
+          className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-left hover:border-[#FF4D5A] transition-colors flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between">
+            <span className="material-symbols-outlined text-[20px] text-[#FF4D5A]" aria-hidden="true">
+              fact_check
+            </span>
+            <span className="font-mono text-[12px] font-bold text-[#121214] tabular-nums">
+              {evidencesCount}
+            </span>
+          </div>
+          <div className="mt-2">
+            <p className="font-headline text-[13px] font-bold text-[#121214]">Evidencias</p>
+            <p className="font-body text-[10.5px] text-[#5E5E66] leading-tight mt-0.5">
+              Aportaciones
+            </p>
+          </div>
         </button>
       </div>
 
-      {savedPlaces.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-3 mt-2">
+      {/* Sección Guardados recientemente ordenada por fecha descendente */}
+      <div className="flex items-center justify-between pt-1">
+        <h2 className="font-headline text-[15px] font-bold text-[#121214]">
+          Guardados recientemente
+        </h2>
+        <span className="font-mono text-[11px] text-[#5E5E66] tabular-nums">
+          {pagedSaved.total} {pagedSaved.total === 1 ? 'lugar' : 'lugares'}
+        </span>
+      </div>
+
+      {pagedSaved.total === 0 ? (
+        <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-3">
           <span className="material-symbols-outlined text-[32px] text-[#FF4D5A]">
             bookmark_border
           </span>
@@ -655,7 +729,7 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
             Aún no tienes lugares guardados
           </p>
           <p className="font-body text-[12.5px] text-[#5E5E66]">
-            Toca el ícono de marcador en cualquier resultado o perfil para guardarlo aquí.
+            Toca el ícono de marcador en cualquier video, resultado o perfil para elegir dónde guardarlo.
           </p>
           <button
             type="button"
@@ -667,11 +741,12 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
-          {savedPlaces.map((place) => {
+          {pagedSaved.entries.map((entry) => {
+            const place = placesById.get(entry.placeId);
+            if (!place) return null;
             const evalResult = compatibilityByPlaceId?.[place.id];
             const score = evalResult?.score ?? place.score;
             const status = evalResult?.status;
-            const statusLabel = evalResult?.statusLabel;
 
             return (
               <article
@@ -689,44 +764,57 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
                     className="w-full h-full object-cover"
                   />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectPlace(place.id)}
-                  className="flex-1 min-w-0 text-left"
-                >
-                  <h2 className="font-headline text-[14px] font-bold text-[#121214] truncate">
-                    {place.title}
-                  </h2>
-                  <p className="font-body text-[12px] text-[#5E5E66]">{place.categoryLabel}</p>
-                  {statusLabel && (
-                    <p className="font-body text-[11px] font-semibold text-[#121214] mt-0.5 truncate">
-                      {statusLabel}
-                    </p>
-                  )}
-                  <span
-                    className={`mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                      place.accessBadge.confirmed
-                        ? 'bg-[#ECFDF5] text-[#065F46]'
-                        : 'bg-[#FEF3C7] text-[#92400E]'
-                    }`}
-                  >
-                    {place.accessBadge.label}
-                  </span>
-                </button>
-                <div className="flex flex-col items-center gap-1 shrink-0">
-                  <CompatibilityRing score={score} status={status} size="sm" theme="light" />
+                <div className="flex-1 min-w-0">
                   <button
                     type="button"
-                    onClick={() => onRemoveSaved(place.id)}
-                    aria-label={`Quitar ${place.title}`}
-                    className="text-[11px] font-semibold text-[#5E5E66] hover:text-[#FF4D5A]"
+                    onClick={() => onSelectPlace(place.id)}
+                    className="w-full text-left"
                   >
-                    Quitar
+                    <h3 className="font-headline text-[14px] font-bold text-[#121214] truncate">
+                      {place.title}
+                    </h3>
+                    <p className="font-body text-[12px] text-[#5E5E66] truncate">
+                      {place.categoryLabel}
+                    </p>
+                    <p className="font-mono text-[10.5px] text-[#5E5E66] mt-0.5">
+                      {formatSavedRelativeTime(entry.savedAt)}
+                    </p>
                   </button>
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSaveDestination(place.id)}
+                      className="text-[11px] font-semibold text-[#BE1F23] hover:underline"
+                    >
+                      Gestionar destinos
+                    </button>
+                    <span className="text-[#D4D4D8]">·</span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveSaved(place.id)}
+                      aria-label={`Quitar ${place.title}`}
+                      className="text-[11px] font-semibold text-[#5E5E66] hover:text-[#FF4D5A]"
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  <CompatibilityRing score={score} status={status} size="sm" theme="light" />
                 </div>
               </article>
             );
           })}
+
+          {pagedSaved.hasMore && (
+            <button
+              type="button"
+              onClick={() => setSavedPage((p) => p + 1)}
+              className="w-full py-2.5 rounded-xl bg-white border border-[#E4E4E7] text-[#121214] text-[12.5px] font-semibold hover:border-[#FF4D5A]"
+            >
+              Ver más guardados ({pagedSaved.total - pagedSaved.entries.length} restantes)
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -746,6 +834,7 @@ interface UserProfileTabViewProps {
   onCycleTextSize: () => void;
   onToggleHighContrast: () => void;
   onOpenRegistration: () => void;
+  onUpdateDemoUserProfile?: (patch: { fullName?: string; avatarUrl?: string }) => void;
   onResetDemoSession: () => void;
   onOpenExperienceProfiles: () => void;
   onOpenPreferences: () => void;
@@ -758,8 +847,15 @@ interface UserProfileTabViewProps {
   onUpdateDemoPreview: (next: StudioDemoPreviewState) => void;
   onReplayVisualIntro: () => void;
   onOpenTutorial: () => void;
-  onSwitchWorkspace: (ws: 'mobile' | 'business' | 'admin') => void;
+  onSwitchWorkspace: (ws: 'mobile' | 'business') => void;
 }
+
+const DEMO_AVATAR_PRESETS = [
+  { id: 'av-default', label: 'Sofia', url: D10_IMAGES.avatar },
+  { id: 'av-pipila', label: 'Mirador', url: D10_IMAGES.pipilaMirador },
+  { id: 'av-centro', label: 'Centro', url: D10_IMAGES.centroHistorico },
+  { id: 'av-cafe', label: 'Café', url: D10_IMAGES.cafeSanRoque },
+];
 
 export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   visitorSession,
@@ -774,6 +870,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onCycleTextSize,
   onToggleHighContrast,
   onOpenRegistration,
+  onUpdateDemoUserProfile,
   onResetDemoSession,
   onOpenExperienceProfiles,
   onOpenPreferences,
@@ -790,30 +887,50 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
 }) => {
   const registered = isVisitorRegistered(visitorSession);
   const [devDemoOpen, setDevDemoOpen] = useState(demoPreview.enabled);
+  const [editingIdentity, setEditingIdentity] = useState(false);
+  const [draftName, setDraftName] = useState(visitorSession.user?.fullName || '');
+  const [draftAvatar, setDraftAvatar] = useState(
+    visitorSession.user?.avatarUrl || D10_IMAGES.avatar
+  );
   const { limits, consumption } = permissions;
+  const currentAvatarUrl = visitorSession.user?.avatarUrl || D10_IMAGES.avatar;
 
   return (
     <div
-      className="flex-1 bg-[#F7F7F8] px-4 flex flex-col gap-3.5 min-h-[100dvh] md:min-h-[calc(100dvh-44px)]"
+      className="flex-1 min-h-0 overflow-y-auto bg-[#F7F7F8] px-4 pb-6 flex flex-col gap-3.5"
       style={{
         paddingTop: 'calc(20px + env(safe-area-inset-top, 0px))',
-        paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
       }}
     >
       {/* Tarjeta de identidad (Visitante vs Demo Registrado por WhatsApp — sin contador numérico) */}
       <div className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3">
         <div className="flex items-center gap-3.5">
           <SmartImage
-            src={D10_IMAGES.avatar}
+            src={currentAvatarUrl}
             alt={registered && visitorSession.user ? visitorSession.user.fullName : 'Visitante Diezd10'}
             className="w-14 h-14 rounded-full object-cover border border-[#E4E4E7] shrink-0"
           />
           <div className="min-w-0 flex-1">
             {registered && visitorSession.user ? (
               <>
-                <h1 className="font-headline text-[18px] font-extrabold text-[#121214] truncate">
-                  {visitorSession.user.fullName}
-                </h1>
+                <div className="flex items-center justify-between gap-2">
+                  <h1 className="font-headline text-[18px] font-extrabold text-[#121214] truncate">
+                    {visitorSession.user.fullName}
+                  </h1>
+                  {onUpdateDemoUserProfile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftName(visitorSession.user?.fullName || '');
+                        setDraftAvatar(visitorSession.user?.avatarUrl || D10_IMAGES.avatar);
+                        setEditingIdentity((v) => !v);
+                      }}
+                      className="font-body text-[11px] font-semibold text-[#BE1F23] hover:underline shrink-0"
+                    >
+                      {editingIdentity ? 'Cerrar' : 'Editar'}
+                    </button>
+                  )}
+                </div>
                 <p className="font-body text-[12.5px] text-[#065F46] font-semibold truncate">
                   @{visitorSession.user.username} · {visitorSession.user.whatsappNumber}
                 </p>
@@ -833,6 +950,64 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             )}
           </div>
         </div>
+
+        {registered && editingIdentity && onUpdateDemoUserProfile && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onUpdateDemoUserProfile({
+                fullName: draftName.trim() || visitorSession.user?.fullName,
+                avatarUrl: draftAvatar,
+              });
+              setEditingIdentity(false);
+            }}
+            className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2.5"
+          >
+            <label className="block">
+              <span className="font-body text-[11px] font-semibold text-[#52525B]">
+                Nombre visible (demo local)
+              </span>
+              <input
+                type="text"
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[13px]"
+              />
+            </label>
+
+            <div>
+              <span className="font-body text-[11px] font-semibold text-[#52525B] block mb-1.5">
+                Avatar de demostración
+              </span>
+              <div className="flex items-center gap-2">
+                {DEMO_AVATAR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setDraftAvatar(preset.url)}
+                    className={`rounded-full p-0.5 border-2 transition-colors ${
+                      draftAvatar === preset.url ? 'border-[#FF4D5A]' : 'border-transparent'
+                    }`}
+                    aria-label={`Seleccionar avatar ${preset.label}`}
+                  >
+                    <SmartImage
+                      src={preset.url}
+                      alt={preset.label}
+                      className="w-9 h-9 rounded-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2 rounded-lg bg-[#121214] text-white text-[12px] font-semibold"
+            >
+              Guardar perfil local
+            </button>
+          </form>
+        )}
 
         {registered ? (
           <button
@@ -1264,35 +1439,25 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         </button>
       </section>
 
-      {/* Configuración -> Entorno de desarrollo + D10 Business / Admin */}
+      {/* Acceso comercial D10 Business (sin botón D10 Admin en app pública) */}
       <section
-        aria-label="Configuración"
+        aria-label="Espacio comercial"
         className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
       >
         <div>
           <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-            Otros entornos Diezd10
+            Gestión comercial Diezd10
           </h2>
           <p className="font-body text-[12px] text-[#5E5E66]">
-            Cambia a tu gestión comercial o al panel de administración.
+            Administra tus organizaciones, perfiles comerciales, asistentes y resultados con tu misma identidad.
           </p>
         </div>
         <button
           type="button"
           onClick={() => onSwitchWorkspace('business')}
-          className="w-full py-2.5 px-3 rounded-xl bg-[#121214] text-white text-[13px] font-semibold flex items-center justify-between hover:bg-[#252529]"
+          className="w-full py-3 px-3.5 rounded-xl bg-[#121214] text-white text-[13.5px] font-semibold flex items-center justify-between hover:bg-[#252529]"
         >
           <span>D10 Business</span>
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            arrow_forward
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onSwitchWorkspace('admin')}
-          className="w-full py-2.5 px-3 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] text-[13px] font-semibold flex items-center justify-between hover:bg-[#FFE6E8]"
-        >
-          <span>D10 Admin Panel</span>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
             arrow_forward
           </span>
@@ -1342,8 +1507,10 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
                       {(
                         [
                           { id: 'free', label: 'Free' },
-                          { id: 'personal_premium', label: 'P. Premium' },
+                          { id: 'essential', label: 'Essential' },
+                          { id: 'business', label: 'Business' },
                           { id: 'growth', label: 'Growth' },
+                          { id: 'personal_premium', label: 'P. Premium' },
                         ] as Array<{ id: PlanTier; label: string }>
                       ).map((opt) => (
                         <button

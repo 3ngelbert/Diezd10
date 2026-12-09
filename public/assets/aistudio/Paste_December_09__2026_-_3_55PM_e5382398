@@ -1,0 +1,2153 @@
+# DIEZD10 — BLOQUE 02: CONSOLIDACIÓN FINAL DEL FRONTEND, D10 BUSINESS Y SUSCRIPCIONES
+
+Actúa como un equipo senior especializado en arquitectura de software, React, TypeScript, UX/UI móvil, accesibilidad, plataformas sociales, reproducción audiovisual y aplicaciones SaaS multiusuario.
+
+Continúa sobre el proyecto existente de Diezd10.
+
+Repositorio:
+https://github.com/3ngelbert/Diezd10
+
+Despliegue:
+https://diezd10.vercel.app/
+
+El Bloque 01 ya fue implementado y desplegado. El registro simulado funciona correctamente según las pruebas del propietario. El reproductor híbrido, Scroll Snap, preferencias, compatibilidad, colecciones, círculos, VIDEOS y SPEECH ya cuentan con implementaciones que deberán reutilizarse.
+
+El objetivo de esta intervención es cerrar el desarrollo del frontend de App Descubrimiento y D10 Business antes de comenzar, en una etapa independiente, los flujos de automatización y la integración de infraestructura.
+
+Esta especificación prevalece sobre instrucciones anteriores que resulten contradictorias.
+
+---
+
+## 1. PROTOCOLO DE CONTINUIDAD
+
+Antes de modificar archivos:
+
+- Revisar PROJECT_STATUS.md.
+- Revisar los componentes y servicios existentes.
+- Identificar qué funcionalidades ya están implementadas.
+- Conservar la identidad visual aprobada.
+- Conservar los datos persistentes.
+- Reutilizar componentes, contratos y servicios.
+- No crear un nuevo proyecto.
+- No reconstruir toda la plataforma.
+- No duplicar servicios.
+- No modificar package.json ni package-lock.json sin necesidad justificada.
+- No generar una nueva base de datos.
+- No ejecutar SQL.
+- No conectar Supabase, Stripe, Evolution API, n8n, R2, FFmpeg ni modelos de inteligencia artificial.
+- No solicitar credenciales.
+- No modificar el diseño interno de D10 Admin.
+- No generar informes extensos después de cada cambio.
+
+Trabajar por prioridades internas dentro de una misma intervención.
+
+Si existen limitaciones en el entorno, conservar los avances funcionales y documentar exactamente las pruebas o integraciones pendientes.
+
+No declarar terminada una funcionalidad que solamente contiene botones, notificaciones o pantallas estáticas.
+
+---
+
+# PARTE A — CORRECCIONES FINALES DE APP DESCUBRIMIENTO
+
+## 2. CORREGIR EL DESFASE DEL FEED Y SCROLL SNAP
+
+Prioridad P0.
+
+El propietario ha comprobado que el desplazamiento táctil funciona, pero después de cambiar de video la publicación queda descentrada.
+
+En una captura real de Android Chrome se observa un espacio negro considerable entre el buscador y el video, mientras que la información contextual del lugar queda fuera de la zona visible.
+
+No eliminar Scroll Snap.
+
+No sustituirlo por botones.
+
+No modificar arbitrariamente la apariencia aprobada del reproductor.
+
+### 2.1. Auditar la implementación existente
+
+Revisar:
+
+- src/App.tsx
+- src/index.css
+- src/components/mobile/DiscoveryFeedView.tsx
+- src/hooks/useDiscoveryGestures.ts
+- src/services/discoveryNavigationService.ts
+- src/components/media/D10MediaPlayer.tsx
+- src/components/media/YouTubePlayer.tsx
+- src/hooks/useYouTubePlayer.ts
+- src/components/media/NativeVideoPlayer.tsx
+- src/components/mobile/MobileBottomNav.tsx
+
+La implementación consultada utiliza tres posiciones:
+
+- Slot anterior.
+- Slot central activo.
+- Slot siguiente.
+
+También utiliza clientHeight, resetScrollToCenter, ResizeObserver, temporizadores de asentamiento y mecanismos de retorno al centro.
+
+Auditar si estas operaciones compiten entre sí o se ejecutan durante la inercia del desplazamiento.
+
+### 2.2. Layout estable
+
+Definir un único contenedor principal con altura dinámica del viewport.
+
+En móvil:
+
+- Altura disponible basada en 100dvh con alternativas compatibles.
+- Buscador contextual superior.
+- Área de descubrimiento flexible.
+- Navegación inferior permanente.
+- Safe areas aplicadas una sola vez.
+
+Utilizar correctamente:
+
+- min-height: 0.
+- flex: 1.
+- box-sizing: border-box.
+- overflow.
+- scroll-snap-type.
+- scroll-snap-align.
+- scroll-snap-stop.
+- overscroll-behavior.
+- touch-action.
+
+No combinar alturas independientes que provoquen que el total exceda el viewport disponible.
+
+El contenedor raíz no debe crecer según la altura de sus publicaciones.
+
+Evitar un scroll exterior adicional.
+
+Cada publicación debe medir exactamente la altura disponible del scrollport, incluyendo su información contextual.
+
+La altura de la publicación no debe cambiar cuando:
+
+- Aparecen metadatos del video.
+- Se actualiza el progreso.
+- Aparece o desaparece el Distintivo D10.
+- Cambian los corazones.
+- Se actualizan los comentarios.
+- Se carga una fotografía.
+- Se modifica el estado del reproductor.
+
+Reservar dimensiones estables para los elementos que puedan aparecer posteriormente.
+
+### 2.3. Centrado correcto
+
+Mantener una única fuente de verdad para:
+
+- Publicación activa.
+- Posición del scroll.
+- Identificador de contenido.
+- Estado de transición.
+
+Preferir posiciones reales de los elementos respecto al contenedor, en lugar de asumir que el desplazamiento siempre equivale a un múltiplo exacto de una altura calculada independientemente.
+
+Si se mantiene la arquitectura de tres slots:
+
+- Detectar el elemento seleccionado después de terminar el desplazamiento.
+- Confirmar el cambio de contenido una sola vez.
+- Reposicionar el slot central sin animación visible.
+- Evitar que el reposicionamiento dispare otro cambio de publicación.
+- Cancelar temporizadores anteriores.
+- No corregir la posición mientras el usuario todavía está deslizando.
+- Comprobar nuevamente el centrado cuando se estabilice el layout.
+
+Se puede utilizar scrollend cuando esté disponible y un mecanismo alternativo compatible con navegadores que no lo soporten.
+
+No depender exclusivamente de un temporizador fijo.
+
+Revisar las animaciones verticales existentes para evitar que compitan con CSS Scroll Snap.
+
+La animación introductoria de ayuda no deberá modificar los puntos reales de snap.
+
+Si la arquitectura de tres slots continúa provocando desfases, se permite utilizar una ventana virtualizada de publicaciones con posiciones estables.
+
+No renderizar todo el catálogo ni cientos de reproductores.
+
+### 2.4. Navegación gestual
+
+Conservar:
+
+- Arriba: siguiente contenido.
+- Abajo: contenido anterior.
+- Izquierda: misma categoría.
+- Derecha: zona y preferencias.
+
+Ambas superficies laterales de YouTube deberán permitir iniciar el desplazamiento vertical en ambas direcciones.
+
+Los videos propios mediante HTML5 deberán permitir deslizar desde su superficie audiovisual, excepto sobre controles interactivos.
+
+No colocar capas transparentes encima del reproductor oficial de YouTube.
+
+No bloquear sus controles.
+
+No prometer captura de gestos dentro del iframe si técnicamente no están disponibles.
+
+Mantener controles accesibles alternativos y navegación mediante teclado.
+
+### 2.5. Criterios de aceptación
+
+Después de cada gesto:
+
+- El video queda correctamente centrado.
+- La información contextual permanece visible.
+- No existe un espacio vacío provocado por un desfase del scroll.
+- No se corta la parte inferior de la publicación.
+- No se producen cambios duplicados.
+- No se pierde el menú inferior.
+- No es necesario corregir manualmente la posición.
+
+Los espacios negros inherentes a la proporción original de un video son distintos de los errores de posicionamiento. No deformar ni recortar videos para ocultar un error de layout.
+
+---
+
+## 3. OPTIMIZACIÓN DE CARGA AUDIOVISUAL
+
+Mantener exclusivamente:
+
+- YouTube mediante IFrame Player API.
+- Videos propios o autorizados mediante HTML5, preparados para Cloudflare R2.
+
+No implementar reproductores de Facebook, Instagram ni TikTok.
+
+### 3.1. Reutilización del reproductor de YouTube
+
+El código actual utiliza el identificador del lugar como key del reproductor y destruye la instancia al cambiar de video.
+
+Modificar este ciclo de vida para reutilizar una instancia estable cuando el proveedor siga siendo YouTube.
+
+Utilizar las funciones oficiales:
+
+- loadVideoById().
+- cueVideoById().
+- playVideo().
+- pauseVideo().
+
+Ampliar los tipos TypeScript existentes cuando corresponda.
+
+No crear un iframe nuevo para cada cambio de video si puede reutilizarse correctamente el anterior.
+
+Separar:
+
+- Inicialización de la API.
+- Inicialización de la instancia.
+- Cambio de video.
+- Estado de reproducción.
+- Estado activo.
+- Desmontaje definitivo.
+
+Destruir la instancia cuando realmente sea necesario:
+
+- Salir de la experiencia audiovisual.
+- Cambiar de proveedor cuando corresponda.
+- Desmontar el componente.
+- Recuperar un error que requiera reinicialización.
+
+Evitar que eventos atrasados de un video anterior actualicen el estado del nuevo video.
+
+Utilizar identificadores de solicitud o mecanismos equivalentes para evitar condiciones de carrera.
+
+Respetar las preferencias de autoplay y sonido.
+
+No forzar la reproducción cuando el navegador la bloquea.
+
+### 3.2. Anticipación del siguiente contenido
+
+Preparar de manera limitada:
+
+- Miniatura anterior.
+- Miniatura siguiente.
+- Metadatos del siguiente contenido.
+- Identificadores.
+- Dimensiones.
+- Información contextual.
+
+Evaluar preconnect o mecanismos equivalentes para los dominios oficiales necesarios.
+
+Cargar la API de YouTube una sola vez.
+
+Durante el cambio de publicación mostrar inmediatamente su portada y metadatos.
+
+Cuando la reproducción real esté lista, sustituir el estado de carga.
+
+No mostrar el video anterior asociado al título de un lugar nuevo.
+
+No mostrar una portada como si ya fuera un video en reproducción.
+
+No crear múltiples reproductores activos para simular precarga.
+
+### 3.3. Videos HTML5
+
+Utilizar:
+
+- playsInline.
+- preload adecuado.
+- poster.
+- Estados reales de carga.
+- Metadatos.
+- Buffering.
+- Manejo de errores.
+
+Se permite preparar información del siguiente video autorizado de manera limitada.
+
+Respetar modos de ahorro de datos cuando exista información disponible.
+
+No descargar automáticamente grandes archivos.
+
+Preparar el contrato para futuros videos MP4 optimizados mediante FFmpeg y distribuidos desde R2.
+
+No conectar todavía R2.
+
+No descargar videos de terceros desde YouTube.
+
+### 3.4. Medición
+
+Preparar métricas locales de desarrollo para:
+
+- Tiempo desde selección hasta reproductor listo.
+- Tiempo hasta primer estado real de reproducción.
+- Número de reinicializaciones.
+- Tiempo de buffering.
+- Errores.
+- Cambios duplicados de publicación.
+
+No mostrar estas métricas al consumidor normal.
+
+No inventar resultados de rendimiento.
+
+Comparar antes y después cuando existan condiciones de prueba equivalentes.
+
+---
+
+## 4. SIMPLIFICAR LA INFORMACIÓN DEL FEED
+
+Conservar el diseño audiovisual general aprobado.
+
+Recuperar la fotografía circular asociada al perfil público del lugar.
+
+La fotografía debe corresponder al establecimiento o lugar, no inventar la identidad del creador.
+
+Crear una superficie interactiva integrada que contenga:
+
+- Fotografía circular.
+- Nombre del lugar.
+- Categoría.
+- Ciudad.
+- Descripción breve.
+
+Toda esta superficie deberá abrir la tarjeta del perfil público.
+
+Eliminar el enlace independiente “Ver perfil público”.
+
+No sustituirlo por otro botón grande.
+
+Mantener el título visible y legible.
+
+Limitar inicialmente la descripción a dos líneas, salvo que las preferencias de accesibilidad requieran una adaptación.
+
+Conservar una etiqueta accesible equivalente a “Abrir perfil de [nombre del lugar]”.
+
+Al regresar desde el perfil público, recuperar el mismo video y contexto de navegación.
+
+### Iconografía
+
+Reducir el peso visual de las acciones sociales.
+
+Utilizar iconos de contorno consistentes, aproximadamente de 20 a 24 px como referencia.
+
+Evitar:
+
+- Fondos circulares excesivamente grandes.
+- Bordes gruesos.
+- Sombras innecesarias.
+- Contadores duplicados.
+- Leyendas permanentes para todas las acciones.
+
+Conservar:
+
+- Me encanta.
+- Comentarios.
+- Guardar.
+- Compartir.
+- Sonido.
+- Compatibilidad D10.
+
+Mantener áreas táctiles amplias aunque el icono visible sea pequeño.
+
+Respetar la preferencia de controles grandes.
+
+Conservar el Distintivo D10 temporal de dos segundos.
+
+Conservar el botón central iluminado sin parpadeos.
+
+---
+
+## 5. PERFILES PÚBLICOS Y VIDEOS POPULARES
+
+Conservar el diseño existente de PublicProfileView.tsx.
+
+No reconstruir las tarjetas públicas.
+
+Mantener:
+
+- Información del establecimiento.
+- Fotografías.
+- Descripción.
+- Ubicación.
+- Google Maps.
+- Compatibilidad.
+- Información confirmada y pendiente.
+- Acciones.
+- Evidencias.
+- Comunidad.
+
+### Nueva sección inferior
+
+Añadir al final de la tarjeta:
+
+“Los videos más populares de este lugar”.
+
+Crear un carrusel horizontal de videos asociados al perfil.
+
+Cada elemento incluirá:
+
+- Miniatura real.
+- Indicador de reproducción.
+- Título cuando esté disponible.
+- Número de corazones recibidos dentro de Diezd10.
+
+Ordenar de mayor a menor por corazones.
+
+En caso de empate, utilizar fecha de publicación e identificador estable.
+
+El carrusel deberá permitir desplazamiento táctil horizontal y controles accesibles alternativos.
+
+No reproducir todos los videos simultáneamente.
+
+Al seleccionar un elemento, abrir el reproductor híbrido correspondiente.
+
+Pausar otros reproductores activos.
+
+No utilizar fotografías como videos.
+
+No duplicar videos para llenar el carrusel.
+
+Si solo existe un video, mostrar únicamente ese video.
+
+Si no existe contenido audiovisual, mostrar un estado vacío discreto o no renderizar la sección.
+
+### Modelo de reacciones
+
+Separar las reacciones de:
+
+- Perfil público.
+- Publicación audiovisual.
+
+Introducir o reutilizar un identificador estable contentId para cada video.
+
+Permitir que un mismo lugar tenga múltiples publicaciones.
+
+Los corazones recibidos por un video deben actualizar su posición dentro del carrusel y sus estadísticas.
+
+No atribuir automáticamente los corazones del establecimiento a todos sus videos.
+
+Preservar los datos antiguos de likedIds mediante una adaptación compatible.
+
+No inventar reacciones históricas reales.
+
+---
+
+## 6. NAVEGACIÓN INFERIOR PERMANENTE
+
+Crear o consolidar PublicAppLayout.
+
+La navegación inferior de App Descubrimiento debe ser independiente del contenido desplazable.
+
+Conservar cinco posiciones:
+
+1. Inicio.
+2. Preferencias.
+3. Asistente D10.
+4. Guardados.
+5. Perfil.
+
+El menú debe mantenerse fijo abajo durante la navegación normal por:
+
+- Feed.
+- Resultados de búsqueda.
+- Recomendaciones compatibles.
+- Perfil público.
+- Preferencias.
+- Guardados.
+- Colecciones.
+- Detalle de colección.
+- Círculos.
+- Detalle de círculo.
+- Evidencias.
+- Mi perfil.
+- VIDEOS.
+- SPEECH.
+- Resultados personales.
+- Asistentes privados.
+- Comparación de planes.
+
+No permitir que el menú forme parte del scroll interno de una pantalla.
+
+Los paneles deberán utilizar el espacio disponible encima de la navegación inferior.
+
+Conservar un mecanismo centralizado de navegación.
+
+Considerar:
+
+- Android Chrome.
+- iOS Safari.
+- Barra dinámica del navegador.
+- Safe areas.
+- Teclado virtual.
+- VisualViewport cuando sea necesario.
+- Escritorio.
+- Tablet.
+
+El contenido nunca debe quedar oculto detrás del menú.
+
+No duplicar padding inferior ni aplicar dos veces las áreas seguras.
+
+Cuando se utilice una operación verdaderamente modal, el fondo debe quedar inactivo y gestionarse correctamente el foco. La navegación puede permanecer visible, pero no deberá ejecutar acciones accidentales detrás del diálogo.
+
+Las excepciones del navegador, como pantalla completa nativa de video, teclado del sistema o teleprompter inmersivo, deberán restaurar correctamente la barra al regresar.
+
+Conservar el botón central D10:
+
+- Toque corto: escribir o adjuntar imagen.
+- Pulsación prolongada: modalidad de voz.
+- Iluminación estática.
+- Sin parpadeos.
+
+---
+
+## 7. NUEVO COMPORTAMIENTO DE GUARDAR
+
+El botón Guardar no deberá limitarse a activar o desactivar una reacción.
+
+Al presionarlo desde:
+
+- Feed.
+- Resultados.
+- Perfil público.
+- Tarjetas.
+
+Abrir un componente reutilizable SaveDestinationSheet.
+
+Mostrar fotografía y nombre del lugar.
+
+Ofrecer destinos:
+
+- Mis guardados.
+- Colecciones existentes.
+- Círculos donde tenga autorización para compartir.
+
+Permitir seleccionar uno o varios destinos.
+
+Añadir:
+
+- Crear colección.
+- Crear círculo.
+- Confirmar.
+- Cancelar.
+
+Las selecciones ya existentes deberán mostrarse activadas.
+
+Confirmar la operación de manera consistente.
+
+No crear referencias duplicadas.
+
+No eliminar automáticamente un lugar de todos los círculos al retirarlo de una colección.
+
+Los permisos de círculos deberán comprobarse.
+
+Si un visitante no está registrado:
+
+- Abrir el registro simulado existente.
+- Conservar el lugar y la acción que originaron el registro.
+- Regresar a SaveDestinationSheet después de completar el recorrido.
+
+Conservar la funcionalidad aprobada del registro.
+
+Mantener invisible el contador de descubrimiento de tres contenidos.
+
+---
+
+## 8. GUARDADOS — PANTALLA PRINCIPAL
+
+Conservar la identidad visual de SavedPlacesView.
+
+Simplificar la jerarquía.
+
+Mostrar tres accesos principales:
+
+- Colecciones.
+- Círculos.
+- Evidencias.
+
+### Contadores
+
+Colecciones:
+
+Mostrar el número de colecciones creadas por el usuario.
+
+Círculos:
+
+Mostrar el número de círculos a los que pertenece, diferenciando los propios si corresponde.
+
+Evidencias:
+
+Mostrar el número de evidencias aportadas por el usuario.
+
+Calcular estos contadores a partir de los servicios compartidos.
+
+No utilizar números fijos.
+
+### Guardados recientemente
+
+Mostrar una sección con:
+
+- Fotografía.
+- Nombre.
+- Categoría.
+- Fecha de guardado cuando sea útil.
+
+Ordenar por fecha real de guardado descendente.
+
+Conservar referencias a los perfiles públicos.
+
+Permitir abrir la tarjeta.
+
+Permitir gestionar destinos de guardado.
+
+Preparar el modelo para un gran volumen de lugares mediante paginación o carga incremental.
+
+No cargar todo el catálogo para mostrar los guardados.
+
+Mantener los datos existentes y adaptar sus registros cuando no dispongan de una fecha previa.
+
+No inventar fechas históricas.
+
+---
+
+## 9. COLECCIONES — REDISEÑO DE LA INTERFAZ
+
+Reutilizar collectionsCirclesService.ts.
+
+La vista inicial de Colecciones deberá ser una lista sencilla.
+
+Cada fila tendrá:
+
+- Fotografía cuadrada o ligeramente rectangular.
+- Nombre de la colección en negritas.
+- Indicador discreto de acceso al detalle.
+
+Utilizar como portada la fotografía de un lugar que pertenece a la colección.
+
+No utilizar fotografías externas que no correspondan a sus elementos.
+
+Si está vacía, mostrar un icono de colección.
+
+No mostrar permanentemente:
+
+- Formularios de edición.
+- Selectores de lugares.
+- Campos para introducir nombres.
+- Tarjetas administrativas.
+- Botones grandes repetidos.
+
+Añadir un botón superior para crear una colección.
+
+### Detalle de colección
+
+Al presionar una fila, abrir una vista independiente.
+
+Mostrar:
+
+- Nombre.
+- Portada.
+- Lugares contenidos.
+- Notas privadas cuando existan.
+- Menú de tres puntos.
+
+Acciones:
+
+- Renombrar.
+- Añadir lugares guardados.
+- Eliminar referencias.
+- Reordenar.
+- Compartir lugares individualmente.
+- Gestionar la colección.
+- Eliminar colección con confirmación.
+
+Las notas son privadas.
+
+Compartir una tarjeta pública no deberá compartir automáticamente las notas privadas de la colección.
+
+No convertir una colección privada en pública sin autorización.
+
+La selección de nuevos lugares deberá utilizar búsquedas dentro de los guardados, no un selector con todo el catálogo.
+
+---
+
+## 10. CÍRCULOS — REDISEÑO DE LA INTERFAZ
+
+La pantalla inicial de Círculos deberá utilizar la misma estructura de lista sencilla que Colecciones.
+
+Cada fila mostrará:
+
+- Fotografía de un lugar compartido dentro del círculo.
+- Nombre en negritas.
+- Acceso al detalle.
+
+Si el círculo no tiene lugares, mostrar una portada neutra.
+
+### Detalle de círculo
+
+Mostrar en este orden:
+
+1. Fotografía de portada.
+2. Nombre del círculo.
+3. Miembros.
+4. Lugares compartidos.
+5. Comentarios.
+
+En el encabezado incluir un menú de tres puntos.
+
+### Miembros
+
+Mostrar hasta tres avatares.
+
+Mostrar los nombres correspondientes.
+
+Ejemplo ilustrativo:
+
+“Están Juan, Patricia, Remo y 45 personas más”.
+
+El texto debe calcularse dinámicamente.
+
+Si existen dos miembros, mostrar dos.
+
+Si existen más de tres, calcular el número restante correctamente.
+
+Utilizar las fotografías de los usuarios cuando existan.
+
+En caso contrario, utilizar iniciales.
+
+Permitir abrir la lista completa de miembros.
+
+### Menú de tres puntos
+
+Según permisos:
+
+- Renombrar círculo.
+- Compartir enlace de invitación.
+- Agregar miembros.
+- Gestionar miembros.
+- Editar privacidad.
+- Abandonar círculo.
+- Archivar círculo.
+
+No mostrar acciones administrativas a miembros que no tengan autorización.
+
+Las invitaciones deberán continuar siendo demostrativas.
+
+Permitir compartir manualmente un enlace cuando pueda resolverse dentro de la navegación implementada.
+
+No afirmar que una invitación local proporciona acceso real desde otro dispositivo.
+
+Preparar el contrato para invitaciones reales posteriores.
+
+### Lugares compartidos
+
+Mostrar tarjetas de los lugares que pertenecen al círculo.
+
+Cada tarjeta abrirá el perfil público.
+
+Permitir compartir referencias desde:
+
+- Feed.
+- Guardados.
+- Colecciones.
+- Resultados de búsqueda.
+
+Evitar referencias duplicadas.
+
+No copiar todo el contenido del establecimiento a cada círculo.
+
+### Comentarios
+
+Ubicar la conversación del círculo en la parte inferior.
+
+Permitir:
+
+- Publicar.
+- Responder.
+- Mencionar usuarios.
+- Editar comentarios propios.
+- Eliminar comentarios propios.
+- Reportar.
+
+Los comentarios contextuales deberán permanecer separados de los comentarios públicos de videos y establecimientos.
+
+Un círculo privado no debe exponer sus conversaciones a usuarios no autorizados.
+
+No incorporar conversaciones privadas al conocimiento público ni a futuros sistemas RAG públicos.
+
+---
+
+## 11. EVIDENCIAS — BÚSQUEDA ENTRE LUGARES GUARDADOS
+
+La implementación actual de CommunityHubSheet.tsx utiliza un selector generado a partir del catálogo DISCOVERY_PLACES.
+
+Eliminar este mecanismo para las evidencias de consumidores.
+
+El catálogo futuro puede contener millones de lugares.
+
+No cargar todos los perfiles dentro de un selector.
+
+### Nuevo recorrido
+
+1. El usuario abre Evidencias.
+2. Presiona Aportar evidencia.
+3. Escribe el nombre del lugar.
+4. El sistema busca exclusivamente entre los lugares guardados por el usuario.
+5. Se muestran coincidencias limitadas.
+6. Selecciona el lugar.
+7. Selecciona el aspecto observado.
+8. Escribe la descripción.
+9. Adjunta fotografía o archivo cuando corresponda.
+10. Envía la evidencia.
+
+### Buscador
+
+Normalizar:
+
+- Mayúsculas.
+- Minúsculas.
+- Acentos.
+- Espacios.
+
+Mostrar inicialmente un máximo configurable de resultados, por ejemplo diez.
+
+Permitir buscar nuevamente.
+
+Preparar el contrato para consultas paginadas en backend.
+
+No realizar búsquedas de catálogo completo desde el componente.
+
+Si no existen coincidencias, mostrar:
+
+“No encontramos este lugar entre tus guardados”.
+
+Ofrecer una acción para explorar y guardar lugares.
+
+Si el usuario inicia una evidencia desde un perfil público no guardado, ofrecer guardar primero el lugar y continuar con el formulario.
+
+### Evidencias disponibles
+
+Conservar categorías existentes, incluyendo:
+
+- Acceso físico.
+- Rampas.
+- Sanitarios.
+- Información visual.
+- Información auditiva.
+- Horarios.
+- Ubicación.
+- Servicios.
+- Corrección de información.
+- Otras características.
+
+Las evidencias deberán conservar:
+
+- Identificador.
+- Usuario.
+- Lugar.
+- Tipo.
+- Descripción.
+- Fecha.
+- Archivos o referencias cuando existan.
+- Estado.
+- Origen.
+- Historial de revisión.
+
+No afirmar que una evidencia ha sido verificada por guardarla localmente.
+
+Conservar el estado pendiente de verificación.
+
+Los archivos seleccionados deberán gestionarse mediante recursos locales compatibles, no almacenar archivos pesados en LocalStorage.
+
+---
+
+## 12. MENCIONES INTELIGENTES EN TODOS LOS COMENTARIOS
+
+Crear un componente reutilizable MentionInput o equivalente.
+
+Utilizarlo en todos los componentes de comentarios:
+
+- Comentarios del feed.
+- Comentarios de videos.
+- Comentarios de perfiles públicos.
+- Respuestas.
+- Comentarios internos de círculos.
+
+No crear una implementación diferente para cada pantalla.
+
+### Activación
+
+Cuando el usuario escriba @, mostrar sugerencias.
+
+Permitir buscar mediante:
+
+- Nombre.
+- @usuario.
+- Número de teléfono completo cuando exista autorización y coincidencia permitida.
+
+La búsqueda telefónica deberá respetar las reglas de privacidad.
+
+No mostrar números telefónicos de terceros.
+
+No permitir enumeración de usuarios mediante coincidencias parciales de teléfono.
+
+Normalizar el número cuando corresponda.
+
+La mención final utilizará el @usuario y una referencia estable al identificador de usuario.
+
+No insertar el teléfono dentro del comentario publicado.
+
+### Ordenamiento de sugerencias
+
+Priorizar:
+
+1. Coincidencia con el texto escrito.
+2. Miembros de los círculos del usuario.
+3. Personas con las que comparte lugares frecuentemente.
+4. Personas mencionadas recientemente.
+5. Otras coincidencias autorizadas.
+
+En círculos privados, limitar las sugerencias a usuarios que tengan acceso al contexto cuando corresponda.
+
+No revelar la pertenencia de terceros a grupos privados.
+
+### Interfaz
+
+Cada sugerencia mostrará:
+
+- Avatar.
+- Nombre.
+- @usuario.
+
+Permitir seleccionar mediante:
+
+- Toque.
+- Ratón.
+- Teclado.
+
+Insertar la mención en la posición actual del cursor.
+
+Cerrar sugerencias cuando corresponda.
+
+Evitar interferencias con teclados móviles.
+
+### Persistencia
+
+Guardar:
+
+- Texto.
+- Identificadores de usuarios mencionados.
+- Contexto.
+- Autor.
+- Fecha.
+
+Preparar eventos de notificación interna.
+
+En esta etapa, las notificaciones y usuarios serán locales o de demostración.
+
+No enviar mensajes automáticos por WhatsApp.
+
+No consultar contactos reales del teléfono sin consentimiento.
+
+---
+
+## 13. HACER COMPLETAMENTE FUNCIONAL MI PERFIL
+
+Conservar el diseño visual actual.
+
+El propietario reporta que sus componentes no responden como se espera.
+
+Auditar cada control y su callback antes de reconstruirlo.
+
+Comprobar:
+
+- Registro.
+- Edición del nombre de demostración cuando corresponda.
+- Avatar.
+- Preferencias.
+- Configuración.
+- Accesibilidad.
+- Guardados.
+- Colecciones.
+- Círculos.
+- Evidencias.
+- Mi plan.
+- VIDEOS.
+- SPEECH.
+- RESULTADOS personales.
+- Mis asistentes.
+- Ayuda.
+- Cerrar sesión.
+- Acceso a D10 Business.
+
+No dejar botones que únicamente muestran “Próximamente” cuando existe un módulo local que puede abrirse.
+
+Si una operación requiere backend, desarrollar su recorrido local y representar honestamente el estado pendiente.
+
+### Acción principal
+
+Conservar un botón grande:
+
+SUBIR UN VIDEO.
+
+Debe abrir directamente el módulo VIDEOS en la modalidad de carga.
+
+Si el usuario no está registrado, utilizar el registro existente y retomar la acción.
+
+### Mi estudio
+
+Mostrar únicamente herramientas disponibles:
+
+- VIDEOS.
+- SPEECH.
+- RESULTADOS cuando corresponda.
+- Mis asistentes cuando existan autorizaciones.
+
+No crear herramientas principales independientes de subtítulos, edición o generación de voz.
+
+Reutilizar los módulos existentes.
+
+### D10 Business
+
+Conservar el botón grande inferior para acceder a la interfaz empresarial.
+
+Una misma identidad puede acceder a sus organizaciones y perfiles comerciales.
+
+No exigir otra cuenta.
+
+### Eliminar D10 Admin del perfil
+
+Eliminar completamente el botón “D10 Admin Panel”.
+
+Eliminar su acceso desde menús públicos y selectores de workspace de consumidores y negocios.
+
+No eliminar el código ni el diseño interno del panel administrativo.
+
+Preparar una habilitación exclusiva de desarrollo o un entorno privado protegido.
+
+No permitir acceso administrativo mediante un interruptor de demostración disponible para cualquier visitante.
+
+Los permisos definitivos se implementarán con autenticación y autorización real en backend.
+
+No considerar ocultar un botón, utilizar una URL desconocida o comprobar LocalStorage como una medida suficiente de seguridad.
+
+---
+
+# PARTE B — D10 BUSINESS FUNCIONAL Y SUSCRIPCIONES
+
+## 14. CORREGIR LA ARQUITECTURA BUSINESS
+
+Actualmente BusinessDashboard.tsx concentra numerosas secciones empresariales que reutilizan estructuras similares.
+
+La navegación no debe limitarse a cambiar el título de una pantalla.
+
+Separar:
+
+- BusinessLayout.
+- BusinessSidebar.
+- BusinessHeader.
+- BusinessDashboard.
+- Vistas específicas.
+- Servicios compartidos.
+- Organización activa.
+- Perfil comercial activo.
+- Permisos efectivos.
+
+Conservar el dashboard de Stitch y su diseño general.
+
+El dashboard general debe aparecer únicamente dentro de Inicio.
+
+Cada módulo deberá disponer de:
+
+- Composición específica.
+- Funcionalidades propias.
+- Formularios adecuados.
+- Estados vacíos.
+- Datos correspondientes.
+- Acciones funcionales.
+- Adaptación responsive.
+
+No duplicar gráficas y KPIs de Inicio en cada apartado.
+
+---
+
+## 15. IDENTIDAD, ORGANIZACIONES Y PERFILES COMERCIALES
+
+Una identidad personal puede gestionar varias organizaciones.
+
+Puede también colaborar en organizaciones de otras personas.
+
+Mantener separados:
+
+- Espacio personal.
+- Organización.
+- Perfil comercial.
+- Sucursal.
+- Suscripción.
+- Permisos delegados.
+- Recursos consumidos.
+
+Permitir:
+
+- Crear organización de demostración.
+- Seleccionar organización.
+- Consultar perfiles.
+- Crear perfil comercial.
+- Reclamar un perfil existente.
+- Editar.
+- Gestionar sucursales.
+- Vista previa pública.
+- Archivar.
+- Gestionar colaboradores.
+
+No duplicar establecimientos cuando se solicite reclamarlos.
+
+No afirmar que una organización de demostración es propietaria real de los establecimientos del catálogo.
+
+Las verificaciones comerciales, DENUE y documentales quedan preparadas para futuras integraciones.
+
+---
+
+## 16. ROLES Y PERMISOS
+
+Implementar:
+
+### Propietario
+
+Gestiona:
+
+- Organización.
+- Perfiles.
+- Miembros.
+- Suscripción.
+- Herramientas.
+- Integraciones.
+- Configuración.
+- Permisos.
+
+### Publicador
+
+Puede, dentro de sus perfiles autorizados:
+
+- Crear guiones.
+- Subir videos.
+- Editar.
+- Preparar publicaciones.
+- Publicar cuando exista autorización real.
+- Consultar resultados permitidos.
+
+No puede gestionar automáticamente la suscripción ni las integraciones.
+
+### Lector
+
+Puede consultar:
+
+- Perfiles autorizados.
+- Contenidos.
+- Resultados permitidos.
+
+No puede modificar ni publicar.
+
+Permitir delegar acceso mediante @usuario.
+
+Los permisos pueden concederse por organización o perfil comercial.
+
+Un publicador de un restaurante no debe adquirir acceso a todos los negocios del propietario.
+
+Utilizar un servicio centralizado.
+
+Los permisos locales son demostrativos y no sustituyen la seguridad de backend.
+
+---
+
+## 17. MOTOR DEFINITIVO DE PLANES Y CUOTAS
+
+Reutilizar permissionsQuotaService.ts.
+
+El código actual contiene valores provisionales contradictorios para Personal Premium y Growth, además de omitir Essential y Business como niveles completos.
+
+Sustituir esos valores por el catálogo aprobado.
+
+No mantener límites comerciales contradictorios en distintos componentes.
+
+### Catálogo mensual aprobado
+
+| Recurso | Personal Free / Business Free | Essential | Business | Growth / Personal Premium |
+|---|---:|---:|---:|---:|
+| Precio MXN | 0 | 350 | 600 | 3200 |
+| Originales | 2 | 8 | 16 | 24 |
+| Minutos originales | 2 | 20 | 45 | 90 |
+| Piezas procesadas | 2 | 16 | 32 | 48 |
+| Guiones | 2 | 16 | 32 | 60 |
+| Originales con voz en off | 0 | 2 | 4 | 7 |
+
+Free:
+
+- Máximo de un minuto por original.
+- Dos minutos originales totales al mes.
+- Sin generación de voz en off.
+
+La duración individual máxima de los planes superiores debe mantenerse configurable cuando no exista una decisión aprobada.
+
+No inventar límites individuales, minutos de voz, almacenamiento o cantidad de asistentes.
+
+La cuota de voz en off para planes de pago corresponde a:
+
+floor(originales incluidos en el plan * 0.30)
+
+Representa originales distintos autorizados para generación de voz, no regeneraciones ilimitadas.
+
+Los límites de segundos de voz y regeneraciones deberán mantenerse pendientes hasta su definición comercial y técnica.
+
+### Paridad Growth y Personal Premium
+
+Personal Premium tendrá el mismo precio y recursos aprobados que Growth, aplicados a un espacio personal.
+
+Conservar:
+
+- 24 originales.
+- 90 minutos.
+- 48 piezas procesadas.
+- 60 guiones.
+- 7 originales con voz en off cuando esté habilitada.
+- Conocimiento privado.
+- 200 consultas internas iniciales ampliables.
+- Un asistente WhatsApp propio.
+- Un asistente web.
+- 2,000 contactos.
+- 500 contactos de campaña por mes.
+- 1,500 respuestas comerciales por mes.
+- Conservación de videos finales publicados durante seis meses.
+
+No exigir que un usuario Personal Premium cree una organización comercial ficticia.
+
+Las funciones de representación comercial, sucursales y roles empresariales corresponden a organizaciones reales.
+
+### Estados y consumo
+
+Separar:
+
+- Cuota incluida.
+- Cuota consumida.
+- Cuota reservada.
+- Cuota restante.
+- Periodo.
+- Estado de suscripción.
+- Servicio habilitado.
+- Fase de lanzamiento.
+
+Crear o completar funciones equivalentes a:
+
+- getEffectiveEntitlements().
+- canAccessFeature().
+- canPerformAction().
+- getRemainingQuota().
+- reserveQuota().
+- releaseQuota().
+- consumeQuota().
+
+No consumir dos veces la misma cuota por abrir un borrador.
+
+No mezclar recursos personales y comerciales.
+
+Conservar los consumos locales existentes mediante una adaptación versionada.
+
+No simular reservas atómicas reales de backend.
+
+### Disponibilidad comercial
+
+Conservar las fases aprobadas.
+
+Fase 1:
+
+- Free.
+- Essential cuando estén operativos el servicio, los pagos y sus condiciones.
+
+Fase 2:
+
+- Business.
+- Growth.
+- Personal Premium.
+- Voz en off.
+- Publicación automática.
+- Asistentes y capacidades correspondientes.
+
+La implementación completa del frontend no significa activación comercial real.
+
+Mostrar funciones futuras exclusivamente mediante un entorno DEMO controlado.
+
+La interfaz normal deberá mostrar solamente capacidades disponibles y autorizadas.
+
+---
+
+## 18. MENÚ DEFINITIVO D10 BUSINESS
+
+Organizar el menú lateral en:
+
+1. Inicio.
+2. Mis perfiles.
+3. Videos.
+4. Speech.
+5. Asistente.
+6. Evidencias.
+7. Resultados.
+8. Mi plan.
+9. Configuración.
+
+Integrar los anteriores módulos de Contenido y Me encanta dentro de VIDEOS.
+
+Integrar Documentos e Integraciones dentro de ASISTENTE.
+
+No conservar herramientas duplicadas.
+
+Conservar el diseño general del sidebar.
+
+Mostrar únicamente los módulos disponibles según plan, rol y contexto.
+
+Mantener un acceso para regresar al perfil personal.
+
+No incorporar acceso público a D10 Admin.
+
+---
+
+## 19. INICIO — DASHBOARD EMPRESARIAL
+
+Conservar el dashboard existente.
+
+Mostrar:
+
+- KPIs.
+- Actividad reciente.
+- Consumo.
+- Perfiles activos.
+- Alertas.
+- Acciones rápidas.
+- Estado del plan.
+
+Añadir una acción protagonista:
+
+Subir un video.
+
+Cada acción rápida deberá abrir el módulo correspondiente.
+
+No utilizar un formulario genérico de perfiles para todas las acciones.
+
+Filtros por:
+
+- Organización.
+- Perfil comercial.
+- Periodo.
+
+Separar métricas DEMO de datos generados durante la sesión local.
+
+---
+
+## 20. MIS PERFILES
+
+Crear una vista independiente de gestión.
+
+Incluir:
+
+- Tabla o cuadrícula.
+- Buscador.
+- Filtros.
+- Creación.
+- Edición.
+- Reclamación.
+- Sucursales.
+- Miembros autorizados.
+- Estado de verificación.
+- Vista previa.
+
+Reutilizar el componente de perfil público existente.
+
+Las modificaciones locales autorizadas deben reflejarse en el perfil público correspondiente.
+
+No crear una segunda versión visual incompatible de las tarjetas públicas.
+
+---
+
+## 21. VIDEOS — ESTUDIO AUDIOVISUAL COMPARTIDO
+
+Reutilizar:
+
+- VideosStudioSheet.tsx.
+- videosStudioService.ts.
+- D10MediaPlayer.tsx.
+- Componentes de subtítulos y edición existentes.
+
+No reconstruir el estudio audiovisual del Bloque 01.
+
+Adaptar su presentación al espacio empresarial.
+
+Incluir:
+
+- Biblioteca.
+- Selector de perfil.
+- Carga.
+- Originales.
+- Borradores.
+- Edición.
+- Subtítulos.
+- Audio.
+- Previsualización.
+- Procesamientos.
+- Descargas.
+- Publicación.
+- Historial.
+- Consumo.
+
+### Edición
+
+El usuario selecciona su video y decide:
+
+- Recorte.
+- Formato.
+- Subtítulos.
+- Audio original.
+- Archivo de voz en off.
+- Volumen.
+- Título.
+- Descripción.
+
+Conservar los controles funcionales existentes.
+
+No generar archivos de video ficticios.
+
+Preparar configuraciones que posteriormente serán procesadas mediante FFmpeg.
+
+### Publicación
+
+YouTube será el destino predeterminado cuando exista autorización.
+
+Preparar también:
+
+- Facebook.
+- Instagram.
+- TikTok.
+
+El usuario podrá seleccionar los destinos autorizados.
+
+No implementar sus reproductores dentro del feed de Diezd10.
+
+No publicar contenido real.
+
+No marcar cuentas como conectadas si no existe integración.
+
+Conservar la publicación manual como alternativa de la primera fase.
+
+---
+
+## 22. SPEECH — ESTUDIO DE GUIONES
+
+Reutilizar:
+
+- D10SpeechSheet.tsx.
+- speechStudioService.ts.
+
+Crear una presentación empresarial de escritorio.
+
+Organizar:
+
+- Historial lateral.
+- Conversación principal.
+- Formulario contextual opcional.
+- Selector de perfil comercial.
+- Guiones.
+- Revisión.
+- Aprobación.
+- Teleprompter.
+- Voz en off cuando esté habilitada.
+
+### Metodología
+
+Utilizar las ocho piezas narrativas aprobadas:
+
+1. Gancho.
+2. Introducción.
+3. Primer cuerpo.
+4. Primer bucle abierto.
+5. Segundo cuerpo.
+6. Segundo bucle abierto.
+7. Último cuerpo.
+8. Llamada a la acción.
+
+Permitir que la conversación y estructura se adapten a la duración y a las decisiones del usuario.
+
+No obligar a completar ocho piezas artificiales en un guion muy corto.
+
+Los resultados locales deben identificarse como demostrativos.
+
+### Guion aprobado
+
+Permitir:
+
+- Editar.
+- Guardar.
+- Versionar.
+- Aprobar.
+- Copiar.
+- Abrir teleprompter.
+- Solicitar voz en off cuando esté disponible.
+
+La voz en off se genera desde SPEECH y produce un archivo reutilizable en VIDEOS cuando exista el servicio real.
+
+No confundir la lectura por voz del navegador con un archivo de audio procesado.
+
+Compartir el mismo motor entre espacio personal y comercial.
+
+---
+
+## 23. ASISTENTE — ADMINISTRACIÓN Y USO COMPARTIDO
+
+Reutilizar privateAssistantsService.ts y PrivateAssistantSheet.tsx.
+
+Distinguir:
+
+- Asistente urbano público Diezd10.
+- Asistentes privados configurables.
+
+La administración de asistentes se realiza desde D10 Business.
+
+El uso conversacional también estará disponible desde Mi perfil personal.
+
+### Pestañas internas de administración
+
+#### Conversación
+
+- Chat de prueba.
+- Historial autorizado.
+- Contexto.
+- Respuestas demostrativas.
+- Consumo.
+
+#### Documentos
+
+- Biblioteca documental.
+- Archivos.
+- Documentos de texto.
+- Formularios.
+- Entrevistas.
+- Preguntas frecuentes.
+- Fuentes autorizadas.
+- Visibilidad.
+- Estado de procesamiento.
+
+No afirmar que existe indexación vectorial real.
+
+#### Configuración
+
+- Nombre.
+- Avatar.
+- Descripción.
+- Tono.
+- Instrucciones.
+- Mensaje de bienvenida.
+- Fuentes de conocimiento.
+- Comportamiento.
+- Límites configurados.
+- Vista previa.
+
+#### Integraciones
+
+- Bot web.
+- Asistente WhatsApp.
+- Configuración de canales autorizados.
+- Estado de conexión.
+
+No solicitar credenciales reales.
+
+No generar código de instalación que aparente conectar un servicio inexistente.
+
+#### Accesos compartidos
+
+Permitir:
+
+- Buscar por @usuario.
+- Añadir usuarios autorizados.
+- Definir permiso de consulta.
+- Definir permiso de compartición.
+- Definir permiso administrativo cuando corresponda.
+- Revocar.
+- Consultar invitaciones.
+
+No conceder acceso automático a la organización por compartir un asistente.
+
+### Acceso personal
+
+Desde Mi perfil, mostrar “Mis asistentes” únicamente cuando existan asistentes propios o compartidos autorizados.
+
+Separar:
+
+- Asistentes propios.
+- Compartidos conmigo.
+
+Permitir abrir una conversación directamente.
+
+Un usuario Free podrá utilizar un asistente compartido por otra cuenta con recursos suficientes.
+
+El consumo se imputará al espacio propietario.
+
+No duplicar el cobro de consultas en la cuenta del invitado.
+
+Los usuarios de consulta no deberán poder abrir documentos privados, instrucciones internas, credenciales ni conversaciones ajenas.
+
+Un usuario Personal Premium podrá administrar sus asistentes personales desde el entorno Business sin crear una organización ficticia.
+
+Conservar la paridad con Growth.
+
+---
+
+## 24. EVIDENCIAS BUSINESS
+
+Crear una herramienta específica.
+
+Mostrar:
+
+- Evidencias por perfil comercial.
+- Características aportadas.
+- Fuente.
+- Archivos.
+- Fecha.
+- Estado.
+- Solicitudes de revisión.
+
+Permitir:
+
+- Añadir evidencia.
+- Editar aportaciones propias cuando corresponda.
+- Responder solicitudes.
+- Corregir información.
+- Consultar historial.
+
+Los usuarios empresariales podrán aportar evidencias sobre los perfiles que administran.
+
+La restricción de buscar entre lugares guardados corresponde a consumidores, no a los perfiles comerciales autorizados de Business.
+
+No verificar automáticamente una afirmación empresarial.
+
+Mantener trazabilidad.
+
+---
+
+## 25. RESULTADOS PERSONALES Y COMERCIALES
+
+Crear una vista de analítica independiente.
+
+No reutilizar Inicio como una copia del dashboard.
+
+Mostrar, según los recursos disponibles:
+
+- Reproducciones.
+- Corazones.
+- Comentarios.
+- Guardados.
+- Visitas al perfil.
+- Clics.
+- Videos publicados.
+- Rendimiento por video.
+- Rendimiento por perfil.
+- Rendimiento por plataforma.
+- Consultas al asistente.
+
+Filtros:
+
+- Periodo.
+- Perfil.
+- Organización.
+- Canal.
+- Contenido.
+
+Permitir ordenar publicaciones por corazones y otras métricas.
+
+Mantener sincronizadas las reacciones de contenido con el carrusel de videos populares del perfil público.
+
+No confundir reacciones internas de Diezd10 con estadísticas externas de YouTube u otras plataformas.
+
+Distinguir métricas:
+
+- DEMO.
+- Generadas durante la sesión local.
+- Pendientes de conexión.
+
+Implementar también Resultados personales con una interfaz adaptada al móvil, cuando el usuario tenga acceso según su plan.
+
+No dejar esta acción como una simple notificación.
+
+---
+
+## 26. MI PLAN Y COMPARACIÓN DE SUSCRIPCIONES
+
+Crear una pantalla específica.
+
+Mostrar:
+
+- Plan activo.
+- Precio.
+- Espacio responsable.
+- Periodo.
+- Recursos incluidos.
+- Recursos utilizados.
+- Recursos restantes.
+- Historial demostrativo.
+- Comparación de planes.
+
+Reutilizar PlanComparisonSheet.tsx.
+
+No duplicar catálogos de precios.
+
+Utilizar el servicio centralizado de planes.
+
+Las cuotas audiovisuales sí deben ser visibles.
+
+El contador de descubrimiento del visitante debe permanecer oculto.
+
+No mostrar funciones no operativas como servicios disponibles para contratación real.
+
+Permitir simular planes exclusivamente dentro del entorno DEMO autorizado.
+
+No procesar pagos reales.
+
+Cuando cambie un plan de demostración, actualizar inmediatamente:
+
+- Menús.
+- Herramientas.
+- Recursos.
+- Permisos.
+- Acciones disponibles.
+
+---
+
+## 27. CONFIGURACIÓN BUSINESS
+
+Crear apartados específicos para:
+
+- Organización.
+- Perfil personal.
+- Miembros.
+- Roles.
+- Permisos.
+- Notificaciones.
+- Privacidad.
+- Configuración comercial.
+- Preferencias.
+
+Mostrar únicamente las opciones autorizadas.
+
+El propietario podrá gestionar colaboradores.
+
+Publicadores y lectores deberán recibir interfaces limitadas según sus permisos.
+
+No confiar exclusivamente en controles visuales como arquitectura definitiva de autorización.
+
+---
+
+# PARTE C — ARQUITECTURA Y VALIDACIÓN FINAL
+
+## 28. PERSISTENCIA Y SERVICIOS
+
+Reutilizar los servicios existentes:
+
+- visitorAuthService.ts.
+- discoveryNavigationService.ts.
+- preferencesService.ts.
+- experienceProfilesService.ts.
+- compatibilityEngine.ts.
+- commentsService.ts.
+- collectionsCirclesService.ts.
+- permissionsQuotaService.ts.
+- videosStudioService.ts.
+- speechStudioService.ts.
+- privateAssistantsService.ts.
+
+Crear nuevos servicios únicamente cuando no exista una responsabilidad equivalente.
+
+Evitar que los componentes manipulen directamente múltiples claves de LocalStorage.
+
+Utilizar contratos preparados para backend.
+
+Versionar los cambios de almacenamiento.
+
+Conservar los datos anteriores.
+
+No restablecer automáticamente preferencias, guardados, perfiles, colecciones, círculos ni guiones.
+
+Separar las operaciones por identidad y espacio responsable.
+
+---
+
+## 29. NAVEGACIÓN Y RENDIMIENTO GENERAL
+
+Preparar navegación persistente mediante URLs para las vistas principales y perfiles públicos.
+
+Conservar compatibilidad con la navegación existente.
+
+Los enlaces compartidos deben identificar el recurso correspondiente.
+
+No generar enlaces que aparentan funcionar entre usuarios cuando solamente contienen datos locales no disponibles en otros dispositivos.
+
+Separar por carga diferida:
+
+- App Descubrimiento.
+- D10 Business.
+- D10 Admin.
+- Módulos pesados.
+
+El consumidor no debería descargar todos los módulos empresariales y administrativos al abrir el feed.
+
+Revisar tamaños del bundle.
+
+No incorporar dependencias pesadas sin justificación.
+
+No ocultar advertencias de compilación.
+
+---
+
+## 30. MATRIZ DE PRUEBAS RESPONSIVE
+
+Probar cuando exista un entorno de navegador disponible.
+
+### Android Chrome
+
+Resoluciones CSS:
+
+- 360 × 800.
+- 393 × 873.
+- 412 × 915.
+
+Comprobar:
+
+- Gestos táctiles.
+- Centrado.
+- Barra dinámica del navegador.
+- Teclado.
+- Menú fijo.
+- Videos.
+- Guardado.
+- Comentarios.
+- Menciones.
+
+### iOS Safari
+
+Resoluciones de referencia:
+
+- 375 × 667.
+- 390 × 844.
+- 430 × 932.
+
+Comprobar:
+
+- Scroll Snap.
+- Inercia.
+- Safe areas.
+- Autoplay.
+- playsInline.
+- Teclado.
+- VoiceOver cuando exista dispositivo disponible.
+- Apertura de paneles.
+- Menú inferior.
+
+### Escritorio
+
+Resoluciones:
+
+- 1280 × 720.
+- 1440 × 900.
+- 1920 × 1080.
+
+Comprobar:
+
+- Feed mediante rueda y teclado.
+- Menú público.
+- Perfiles.
+- D10 Business.
+- Sidebar.
+- Tablas.
+- Gráficas.
+- Formularios.
+- Cambio de organización.
+- Navegación entre módulos.
+
+D10 Business deberá adaptarse también a tablet y móvil.
+
+Distinguir pruebas mediante emulación y pruebas en dispositivos físicos.
+
+No declarar probado Safari real solamente por utilizar una resolución móvil en Chromium.
+
+---
+
+## 31. ESCENARIOS OBLIGATORIOS DE ACEPTACIÓN
+
+### A. Descubrimiento
+
+- Deslizar verticalmente diez veces en ambas direcciones.
+- Confirmar que cada publicación queda centrada.
+- Verificar cambios horizontales.
+- Comprobar ausencia de saltos duplicados.
+- Confirmar que la información del lugar permanece visible.
+- Confirmar que solo existe una reproducción activa.
+- Comprobar que el iframe de YouTube no se reinicializa innecesariamente.
+
+### B. Perfil público
+
+- Presionar fotografía, título y descripción.
+- Abrir la tarjeta correcta.
+- Consultar videos populares.
+- Reproducir un video del carrusel.
+- Regresar al contenido de origen.
+
+### C. Guardar
+
+- Abrir SaveDestinationSheet.
+- Guardar en biblioteca personal.
+- Añadir a una colección.
+- Compartir en un círculo autorizado.
+- Comprobar persistencia.
+- Evitar duplicados.
+
+### D. Colecciones
+
+- Crear colección.
+- Guardar lugares.
+- Abrir detalle.
+- Renombrar.
+- Compartir una tarjeta.
+- Conservar notas privadas.
+
+### E. Círculos
+
+- Crear círculo.
+- Agregar miembros demo.
+- Mostrar hasta tres avatares.
+- Calcular miembros restantes.
+- Compartir lugar.
+- Publicar comentario.
+- Verificar separación de comentarios públicos.
+
+### F. Evidencias
+
+- Buscar un lugar guardado.
+- Seleccionar tipo.
+- Escribir descripción.
+- Adjuntar evidencia local.
+- Enviar a revisión demostrativa.
+- Impedir aportaciones sobre lugares no guardados hasta completar el guardado.
+
+### G. Menciones
+
+- Escribir @.
+- Obtener sugerencias.
+- Seleccionar un usuario.
+- Insertar su @usuario.
+- Persistir el identificador.
+- No revelar teléfonos.
+- Mantener restricciones de círculos privados.
+
+### H. Mi perfil
+
+Probar individualmente todas las acciones.
+
+Confirmar que VIDEOS y SPEECH se abren.
+
+Confirmar que Resultados personales funcionan cuando están habilitados.
+
+Confirmar que no existe acceso público a D10 Admin.
+
+### I. Business
+
+- Acceder desde una identidad personal.
+- Seleccionar organización.
+- Cambiar perfil comercial.
+- Probar Propietario, Publicador y Lector.
+- Abrir cada módulo del menú.
+- Confirmar que las pantallas son diferentes y funcionales.
+- Reutilizar VIDEOS y SPEECH.
+- Administrar un asistente demo.
+- Compartirlo con un usuario.
+- Acceder al asistente desde el perfil personal autorizado.
+- Revocar acceso y comprobar el estado.
+
+### J. Suscripciones
+
+- Confirmar todos los precios.
+- Confirmar todas las cuotas.
+- Confirmar paridad Growth y Personal Premium.
+- Comprobar independencia de recursos personales y comerciales.
+- Simular cambios de plan.
+- Actualizar permisos.
+- No exponer herramientas no autorizadas.
+
+### K. Navegación inferior
+
+Confirmar que se mantiene fija durante la navegación normal en todas las vistas públicas.
+
+Comprobar:
+
+- Recomendaciones compatibles.
+- Resultados.
+- Perfil público.
+- Guardados.
+- Colecciones.
+- Círculos.
+- Mi perfil.
+- Herramientas personales.
+
+### L. Integridad
+
+Ejecutar:
+
+npm run lint
+
+npm run build
+
+Comprobar:
+
+- Ausencia de errores críticos.
+- Generación correcta de dist.
+- Conservación de dependencias.
+- Conservación del diseño administrativo.
+- Ausencia de conexiones externas no autorizadas.
+- Conservación de datos persistentes.
+
+---
+
+## 32. ORDEN INTERNO DE IMPLEMENTACIÓN
+
+Realizar dentro de esta intervención:
+
+1. Corregir centrado y rendimiento del feed.
+2. Consolidar el layout y menú inferior.
+3. Simplificar información contextual e iconografía.
+4. Implementar carrusel de videos populares.
+5. Corregir Guardar.
+6. Simplificar Colecciones y Círculos.
+7. Corregir Evidencias.
+8. Implementar menciones.
+9. Hacer funcional Mi perfil.
+10. Eliminar accesos públicos a Admin.
+11. Consolidar el motor de planes.
+12. Separar módulos Business.
+13. Completar herramientas empresariales.
+14. Completar asistentes compartidos.
+15. Revisar rendimiento general.
+16. Ejecutar pruebas.
+17. Documentar el estado final.
+
+No detenerse después de generar un plan.
+
+Modificar directamente el proyecto.
+
+---
+
+## 33. DOCUMENTACIÓN FINAL PARA INTEGRACIÓN DE BACKEND
+
+Actualizar o crear:
+
+- PROJECT_STATUS.md.
+- ARCHITECTURE.md.
+- DATA_CONTRACTS.md.
+
+Registrar:
+
+- Componentes funcionales.
+- Servicios.
+- Contratos.
+- Identidades.
+- Organizaciones.
+- Perfiles.
+- Contenido audiovisual.
+- Reacciones.
+- Guardados.
+- Colecciones.
+- Círculos.
+- Menciones.
+- Evidencias.
+- VIDEOS.
+- SPEECH.
+- Asistentes.
+- Planes.
+- Permisos.
+- Cuotas.
+- Datos simulados.
+- Claves persistentes.
+- Operaciones que necesitan backend.
+- Limitaciones.
+- Pruebas pendientes.
+
+No crear una base de datos alternativa.
+
+No generar migraciones SQL sin autorización.
+
+Preparar los contratos para que en una nueva etapa podamos conectar:
+
+- Supabase Auth.
+- PostgreSQL.
+- PostGIS.
+- pgvector.
+- n8n.
+- Evolution API.
+- Cloudflare R2.
+- FFmpeg.
+- IA generativa.
+- TTS.
+- Stripe.
+- YouTube Data API.
+- Meta API.
+- TikTok API.
+
+---
+
+## 34. INFORME FINAL COMPACTO
+
+Al finalizar entregar exclusivamente:
+
+1. Correcciones realizadas.
+2. Archivos modificados y creados.
+3. Solución aplicada al desfase del feed.
+4. Optimización de YouTube.
+5. Estado de Guardados, Colecciones y Círculos.
+6. Estado de Evidencias y menciones.
+7. Estado de Mi perfil.
+8. Estado de cada módulo Business.
+9. Catálogo de planes aplicado.
+10. Estado de asistentes compartidos.
+11. Pruebas reales ejecutadas.
+12. Pruebas mediante emulación.
+13. Pruebas pendientes.
+14. Resultado de lint y build.
+15. Integraciones pendientes.
+16. Problemas conocidos.
+
+No repetir toda esta especificación.
+
+No declarar realizadas pruebas que el entorno no permite ejecutar.
+
+No afirmar que el frontend es una plataforma segura de producción mientras la autenticación y autorización sean simuladas.
+
+El resultado esperado es un frontend completo, coherente y funcional de Diezd10 Público y D10 Business, preparado para conectar los servicios reales en la siguiente etapa.
+
+Implementa ahora la consolidación final del frontend de Diezd10.

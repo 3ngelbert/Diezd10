@@ -14,6 +14,8 @@ import {
   toggleHelpful,
   updateComment,
 } from '../../services/commentsService';
+import { DemoRegisteredUser } from '../../services/visitorAuthService';
+import { MentionInput } from '../common/MentionInput';
 
 export type CommentSortOrder = 'recent' | 'helpful' | 'all';
 
@@ -22,6 +24,7 @@ interface CommentsSheetProps {
   profileId: string;
   contentId?: string;
   placeTitle: string;
+  currentUser?: DemoRegisteredUser | null;
   onClose: () => void;
   onCommentsChanged: () => void;
   onNotify?: (message: string) => void;
@@ -36,11 +39,25 @@ const KIND_OPTIONS: Array<{ value: CommentKind; label: string }> = [
   { value: 'question', label: 'Pregunta' },
 ];
 
+function renderTextWithMentions(text: string): React.ReactNode {
+  const parts = text.split(/(@[a-zA-Z0-9._]{2,24})/g);
+  return parts.map((part, i) =>
+    part.startsWith('@') && part.length > 2 ? (
+      <span key={i} className="font-semibold text-[#BE1F23]">
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+}
+
 export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   open,
   profileId,
   contentId,
   placeTitle,
+  currentUser,
   onClose,
   onCommentsChanged,
   onNotify,
@@ -49,15 +66,17 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   const [sortOrder, setSortOrder] = useState<CommentSortOrder>('recent');
   const [comments, setComments] = useState<Comment[]>([]);
   const [draftText, setDraftText] = useState('');
+  const [draftMentions, setDraftMentions] = useState<string[]>([]);
   const [selectedKind, setSelectedKind] = useState<CommentKind>('general');
   const [replyTarget, setReplyTarget] = useState<Comment | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [editingMentions, setEditingMentions] = useState<string[]>([]);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [viewportOffset, setViewportOffset] = useState(0);
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const refreshComments = useCallback(() => {
@@ -99,7 +118,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     }
   }, [open]);
 
-  // Adaptación al teclado virtual con VisualViewport
   useEffect(() => {
     if (!open || typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
@@ -131,7 +149,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
       }
     }
 
-    // Ordenar respuestas cronológicamente (antigua -> nueva)
     for (const [pid, list] of repliesMap.entries()) {
       list.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
       repliesMap.set(pid, list);
@@ -154,6 +171,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
 
   if (!open) return null;
 
+  const actorAuthorName = currentUser?.fullName || CURRENT_PUBLIC_USER.name;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draftText.trim();
@@ -163,20 +182,25 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
       replyToComment(replyTarget.id, {
         profileId,
         contentId,
+        authorName: actorAuthorName,
         text: trimmed,
         kind: selectedKind,
+        mentionedUserIds: draftMentions,
       });
       setReplyTarget(null);
     } else {
       createComment({
         profileId,
         contentId,
+        authorName: actorAuthorName,
         text: trimmed,
         kind: selectedKind,
+        mentionedUserIds: draftMentions,
       });
     }
 
     setDraftText('');
+    setDraftMentions([]);
     setSelectedKind('general');
     refreshComments();
     onCommentsChanged();
@@ -192,15 +216,17 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   const handleStartEdit = (comment: Comment) => {
     setEditingId(comment.id);
     setEditingText(comment.text);
+    setEditingMentions(comment.mentionedUserIds || []);
     setOpenMenuId(null);
   };
 
   const handleSaveEdit = (commentId: string) => {
     const trimmed = editingText.trim();
     if (!trimmed) return;
-    updateComment(commentId, CURRENT_PUBLIC_USER.id, trimmed);
+    updateComment(commentId, CURRENT_PUBLIC_USER.id, trimmed, editingMentions);
     setEditingId(null);
     setEditingText('');
+    setEditingMentions([]);
     refreshComments();
     onCommentsChanged();
     onNotify?.('Comentario actualizado');
@@ -335,12 +361,16 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
 
         {isEditing ? (
           <div className="mt-2 flex flex-col gap-2">
-            <textarea
-              value={editingText}
-              onChange={(e) => setEditingText(e.target.value)}
+            <MentionInput
+              multiline
               rows={2}
-              maxLength={500}
-              className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3 py-2 font-body text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+              value={editingText}
+              onChange={setEditingText}
+              onMentionedUsersChange={setEditingMentions}
+              placeId={profileId}
+              currentUser={currentUser}
+              ariaLabel="Editar comentario"
+              inputClassName="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3 py-2 font-body text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
             />
             <div className="flex items-center justify-end gap-2">
               <button
@@ -364,7 +394,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           </div>
         ) : (
           <p className="mt-2 font-body text-[13.5px] text-[#121214] leading-snug whitespace-pre-wrap break-words">
-            {comment.text}
+            {renderTextWithMentions(comment.text)}
           </p>
         )}
 
@@ -435,7 +465,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
               : 'env(safe-area-inset-bottom, 0px)',
         }}
       >
-        {/* Drag handle */}
         <div className="pt-2 pb-1 flex justify-center shrink-0">
           <button
             type="button"
@@ -445,7 +474,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           />
         </div>
 
-        {/* Sticky Header */}
         <header className="px-4 pb-3 border-b border-[#E4E4E7] shrink-0 flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -490,7 +518,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             </div>
           </div>
 
-          {/* Ordenación */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(
               [
@@ -519,7 +546,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           </div>
         </header>
 
-        {/* Scrollable Thread */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 bg-[#F7F7F8]">
           {rootComments.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-2 my-4">
@@ -535,7 +561,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
                 Sé la primera persona en compartir información sobre este lugar.
               </p>
               <p className="font-body text-[12px] text-[#5E5E66] max-w-[270px]">
-                Comparte datos de accesibilidad, horarios recientes o consejos útiles para la comunidad.
+                Usa @usuario para mencionar a acompañantes o comparte datos de accesibilidad.
               </p>
             </div>
           ) : (
@@ -551,7 +577,6 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           )}
         </div>
 
-        {/* Fixed Bottom Composer */}
         <footer className="px-3.5 pt-2.5 pb-3 bg-white border-t border-[#E4E4E7] shrink-0 space-y-2">
           {replyTarget && (
             <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#FFF0F1] border border-[#FFADB5]">
@@ -590,18 +615,20 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="flex items-center gap-2">
-            <input
-              ref={inputRef}
-              type="text"
+            <MentionInput
+              inputRefExternal={inputRef}
               value={draftText}
-              maxLength={500}
-              onChange={(e) => setDraftText(e.target.value)}
+              onChange={setDraftText}
+              onMentionedUsersChange={setDraftMentions}
+              placeId={profileId}
+              currentUser={currentUser}
               placeholder={
                 replyTarget
-                  ? 'Escribe tu respuesta...'
-                  : 'Comparte una experiencia o dato útil...'
+                  ? 'Escribe tu respuesta (usa @ para mencionar)...'
+                  : 'Comparte una experiencia o usa @ para mencionar...'
               }
-              className="flex-1 min-w-0 bg-[#F7F7F8] border border-[#E4E4E7] rounded-full px-3.5 py-2.5 text-[13.5px] text-[#121214] placeholder:text-[#5E5E66] focus:outline-none focus:border-[#FF4D5A]"
+              ariaLabel="Escribir comentario"
+              inputClassName="w-full bg-[#F7F7F8] border border-[#E4E4E7] rounded-full px-3.5 py-2.5 text-[13.5px] text-[#121214] placeholder:text-[#5E5E66] focus:outline-none focus:border-[#FF4D5A]"
             />
             <button
               type="submit"

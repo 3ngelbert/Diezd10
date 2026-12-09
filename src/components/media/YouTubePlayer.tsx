@@ -16,6 +16,7 @@ export interface YouTubePlayerHandle {
 
 export interface YouTubePlayerProps {
   videoId: string;
+  placeId?: string;
   title: string;
   active: boolean;
   autoplay?: boolean;
@@ -37,6 +38,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
   (
     {
       videoId,
+      placeId,
       title,
       active,
       autoplay = false,
@@ -66,6 +68,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
       retry,
     } = useYouTubePlayer({
       videoId,
+      placeId,
       title,
       active,
       autoplay,

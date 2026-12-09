@@ -18,6 +18,7 @@ export interface Comment {
   text: string;
   kind: CommentKind;
   parentId?: string;
+  mentionedUserIds?: string[];
   createdAt: string;
   updatedAt?: string;
   status: CommentStatus;
@@ -125,6 +126,12 @@ export function getCommentCount(profileId: string, contentId?: string): number {
   return getComments(profileId, contentId).length;
 }
 
+export function getAllLocalCommentsCount(): number {
+  return readCommentsStore().filter(
+    (comment) => comment.status !== 'deleted' && comment.status !== 'hidden'
+  ).length;
+}
+
 export interface CreateCommentPayload {
   profileId: string;
   contentId?: string;
@@ -134,6 +141,7 @@ export interface CreateCommentPayload {
   text: string;
   kind?: CommentKind;
   parentId?: string;
+  mentionedUserIds?: string[];
 }
 
 export function createComment(payload: CreateCommentPayload): Comment {
@@ -151,6 +159,7 @@ export function createComment(payload: CreateCommentPayload): Comment {
     text: trimmed,
     kind,
     parentId: payload.parentId,
+    mentionedUserIds: payload.mentionedUserIds?.length ? payload.mentionedUserIds : undefined,
     createdAt: now,
     status: 'published',
     helpfulByUserIds: [],
@@ -165,7 +174,8 @@ export function createComment(payload: CreateCommentPayload): Comment {
 export function updateComment(
   commentId: string,
   authorId: string,
-  text: string
+  text: string,
+  mentionedUserIds?: string[]
 ): Comment | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
@@ -177,6 +187,7 @@ export function updateComment(
       updated = {
         ...comment,
         text: trimmed,
+        mentionedUserIds: mentionedUserIds ?? comment.mentionedUserIds,
         updatedAt: new Date().toISOString(),
       };
       return updated;

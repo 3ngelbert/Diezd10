@@ -7,12 +7,14 @@ import {
 interface PlanComparisonSheetProps {
   open: boolean;
   currentPlan: PlanTier;
+  onSelectDemoPlan?: (tier: PlanTier) => void;
   onClose: () => void;
 }
 
 export const PlanComparisonSheet: React.FC<PlanComparisonSheetProps> = ({
   open,
   currentPlan,
+  onSelectDemoPlan,
   onClose,
 }) => {
   useEffect(() => {
@@ -47,10 +49,10 @@ export const PlanComparisonSheet: React.FC<PlanComparisonSheetProps> = ({
               id="plan-comparison-title"
               className="font-headline text-[18px] font-extrabold text-[#121214]"
             >
-              Comparación de planes Diezd10
+              Planes y cuotas mensuales Diezd10
             </h2>
             <p className="font-body text-[12px] text-[#5E5E66]">
-              Espacios personales separados de los planes comerciales de D10 Business
+              Espacios personales independientes de las organizaciones D10 Business
             </p>
           </div>
           <button
@@ -79,15 +81,25 @@ export const PlanComparisonSheet: React.FC<PlanComparisonSheetProps> = ({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[10px] uppercase tracking-wider text-[#5E5E66]">
-                      {row.contextScope}
-                    </p>
-                    <h3 className="font-headline text-[16px] font-extrabold text-[#121214]">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E4E7] font-mono text-[9.5px] font-semibold text-[#52525B]">
+                        {row.phaseLabel}
+                      </span>
+                      {row.badgeText && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#ECFDF5] text-[#065F46] font-mono text-[9.5px] font-semibold">
+                          {row.badgeText}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-headline text-[16px] font-extrabold text-[#121214] mt-1">
                       {row.name}
                     </h3>
+                    <p className="font-body text-[11px] text-[#5E5E66]">
+                      {row.contextScope}
+                    </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="font-body text-[12px] font-bold text-[#121214] block">
+                    <span className="font-body text-[12.5px] font-bold text-[#121214] block">
                       {row.monthlyPriceLabel}
                     </span>
                     {isCurrent && (
@@ -114,12 +126,22 @@ export const PlanComparisonSheet: React.FC<PlanComparisonSheetProps> = ({
                     </li>
                   ))}
                 </ul>
+
+                {onSelectDemoPlan && !isCurrent && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDemoPlan(row.tier)}
+                    className="w-full py-2 rounded-xl bg-[#121214] text-white font-body text-[12px] font-semibold hover:bg-[#252529]"
+                  >
+                    Simular {row.name} en vista previa
+                  </button>
+                )}
               </section>
             );
           })}
 
           <div className="rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] p-3 text-[11.5px] font-body text-[#5E5E66]">
-            En este Bloque 01 no se procesan cobros reales ni Stripe. Si un establecimiento te comparte su asistente privado, el consumo pertenece al espacio propietario sin exigirte contratar un plan comercial.
+            En esta demostración no existen cobros reales ni Stripe activo. Los límites de voz en off corresponden al tope máximo del 30% de originales mensuales en planes de pago; si un establecimiento te comparte su asistente privado, su consumo pertenece al espacio propietario.
           </div>
         </div>
       </div>

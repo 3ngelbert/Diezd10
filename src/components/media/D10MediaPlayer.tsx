@@ -101,6 +101,7 @@ export const D10MediaPlayer = forwardRef<D10MediaPlayerHandle, D10MediaPlayerPro
         <YouTubePlayer
           ref={youtubeRef}
           videoId={source.youtubeId}
+          placeId={source.profileId}
           title={title}
           active={active}
           autoplay={autoplay}

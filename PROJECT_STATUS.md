@@ -1,36 +1,37 @@
 # PROJECT_STATUS — Diezd10
 
-Estado actual: **Bloque 01 completado (Consolidación del frontend de consumidores y estudio de creación)**.
+Estado actual: **Bloque 02 completado (Consolidación final del frontend, D10 Business y suscripciones)**.
 Fecha de actualización: 2026-12-09.
 
-## Alcance implementado en Bloque 01
+## Alcance consolidado (Bloques 01 y 02)
 
-1. **Navegación del Feed (P0)**:
-   - Contenedor común con **CSS Scroll Snap (`snap-y snap-mandatory`)** en `src/components/mobile/DiscoveryFeedView.tsx`.
-   - Laterales izquierdo y derecho alrededor del reproductor 9:16 habilitados para desplazamiento vertical bidireccional (arriba = siguiente, abajo = anterior) y horizontal (izquierda = misma categoría, derecha = zona e intereses), sin bloquear controles oficiales del reproductor.
-   - Ayuda visual inicial no bloqueante (~3 s) al entrar por primera vez al feed (`d10_feed_visual_intro_seen_v1`), con resaltado de franjas laterales, indicador `"Desliza para descubrir más"`, micro-nudge CSS (~16 px) sin cambiar de publicación, soporte de `reduceMotion` y botón de repetición desde `Mi perfil -> Ayuda`.
+1. **Shell público de consumidores (`PublicAppLayout` + menú solo iconos)**:
+   - Contenedor común en `src/components/mobile/PublicAppLayout.tsx` con la barra inferior fija (`src/components/mobile/MobileBottomNav.tsx`) visible en feed, búsqueda, perfiles públicos, preferencias, guardados y mi perfil.
+   - El menú principal inferior renderiza **únicamente iconos** con `aria-label` accesibles y botón central D10 (toque corto texto, pulsación larga voz).
+   - Fondo inerte automático (`backgroundInert`) al abrir hojas modales y sincronización de ruta por hash (`#/?tab=...&place=...&screen=...`).
 
-2. **Reproductor híbrido (`D10MediaPlayer`)**:
-   - `src/components/media/D10MediaPlayer.tsx` + `src/components/media/NativeVideoPlayer.tsx` + `YouTubePlayer`.
-   - Conserva intactos los 4 perfiles de Guanajuato en YouTube mediante IFrame Player API.
-   - Añade soporte real HTML5 (`playsInline`, progreso y duración reales, buffering, pausa, carga diferida, manejo de errores) y contrato extensible para `facebook` / `tiktok` en etapas posteriores.
+2. **Navegación del Feed y Reproductor Híbrido (`D10MediaPlayer`)**:
+   - Contenedor con CSS Scroll Snap (`snap-y snap-mandatory`), laterals táctiles izquierda/derecha para navegación bidireccional y ayuda visual inicial (~3 s) repetible desde Ayuda.
+   - `src/components/media/D10MediaPlayer.tsx` + `src/hooks/useYouTubePlayer.ts`: reproducción real en YouTube IFrame Player API con los 4 perfiles de Guanajuato (`rQE1R1DkdRY`, `3ljvLkql5bM`, `751W7UmLnpc`, `5JMNmQv_oHA`), más reproducción HTML5 local y métricas locales reales de reproducción (`src/services/playbackMetricsService.ts`).
 
-3. **Visitantes, Registro, Colecciones y Círculos**:
-   - Eliminado todo contador numérico visible de vistas gratuitas (`1/3`, `2/3`, `3/3`, `X de 3 contenidos`) en UI; el límite de 3 contenidos distintos se conserva internamente en `src/services/visitorAuthService.ts`.
-   - Registro por WhatsApp con selector internacional de prefijo telefónico en `src/components/mobile/RegistrationGateSheet.tsx`.
-   - `Colecciones` y `Círculos` completos en local (`src/services/collectionsCirclesService.ts` + `src/components/mobile/CommunityHubSheet.tsx`).
+3. **Reacciones separadas, Comentarios con `@usuario`, Guardados y Comunidad**:
+   - `src/services/reactionsService.ts` separa `likedPlaceIds`, `likedContentIds` y `savedPlaceIds`, alimentando el carrusel **Videos más populares** en `PublicProfileView` y métricas comerciales.
+   - `src/services/mentionsService.ts` + `src/components/common/MentionInput.tsx` habilitan autocompletado de `@usuario` en comentarios y círculos.
+   - `src/components/mobile/SaveDestinationSheet.tsx` permite guardar en *Mis guardados*, *Colecciones personales* y *Círculos*, recordando la acción si se dispara el registro por WhatsApp.
+   - `Guardados` ordena descendentemente por `savedAt` (`getSavedPlacesPage`) con paginación incremental y enlaces directos a *Colecciones*, *Círculos* y *Evidencias*.
 
-4. **Permisos provisionales, Cuotas y Estudio reutilizable (`VIDEOS` & `SPEECH`)**:
-   - `src/services/permissionsQuotaService.ts`: resolución centralizada para contextos `personal | organization | authorized_profile`, límites gratuitos (2 videos originales/mes, máx. 60 s c/u, 120 s totales, 2 piezas procesadas, 2 guiones) sin doble cobro al reabrir borradores, comparación de planes y `Modo DEMO de desarrollo`.
-   - `src/components/studio/VideosStudioSheet.tsx` + `src/services/videosStudioService.ts`: biblioteca, carga local en IndexedDB + ObjectURL (validación de MIME, tamaño, duración real y cuota + prueba directa en el feed HTML5), editor básico (recorte, proporción, mezcla local), subtítulos SRT reales (importar/exportar/editar) y resumen de publicación con YouTube como destino predeterminado.
-   - `src/components/mobile/D10SpeechSheet.tsx` + `src/services/speechStudioService.ts`: chat abierto principal, formulario breve opcional conmutado, sistema de prompts en 8 pasos adaptables sin inventar datos, gestión de guiones `borrador` vs `aprobado`, teleprompter en pantalla completa sin permiso de cámara y pestaña de voz en off condicional por plan/fase/servicio.
+4. **D10 Business modular (`src/components/business/*`)**:
+   - Reemplazo del monolito anterior por 9 módulos: `Inicio`, `Mis perfiles`, `Videos`, `Speech`, `Asistente`, `Evidencias`, `Resultados`, `Mi plan` y `Configuración`.
+   - Roles implementados: `owner` (Propietario), `publisher` (Publicador) y `lector` (Lector), con selector de rol DEMO para validar permisos en interfaz.
+   - Separación estricta de cuotas entre espacio organizacional y espacio personal (`Personal Premium` con paridad exacta respecto a `Growth`).
+   - Eliminado todo acceso o botón visible hacia `D10 Admin` desde la app pública y desde `D10 Business` (`?d10_dev_admin=1` exclusivo de desarrollo; `src/components/admin/*` intacto).
 
-5. **Nuevo `Mi perfil` y `Mis asistentes`**:
-   - `UserProfileTabView` en `src/components/mobile/MobileSecondaryViews.tsx`: botón principal **SUBIR UN VIDEO**, `Mi estudio` (`VIDEOS`, `SPEECH` y `RESULTADOS personales` solo cuando aplica), `Comparar planes`, `Mis asistentes` condicional (`src/services/privateAssistantsService.ts` + `src/components/mobile/PrivateAssistantSheet.tsx`) y `Modo DEMO de desarrollo` separado.
+5. **Rendimiento y Lazy Loading**:
+   - `React.lazy` + `Suspense` en `src/App.tsx` para `BusinessDashboard`, `AdminDashboard`, `VideosStudioSheet`, `D10SpeechSheet`, `SaveDestinationSheet`, `CommunityHubSheet`, `PersonalResultsView`, `PrivateAssistantSheet` y `PlanComparisonSheet`.
 
-## Integraciones intencionalmente pendientes (Bloque 02)
+## Clasificación transparente de capacidades
 
-- Conexión real con Supabase Auth, base de datos Postgres, almacenamiento en Cloudflare R2 y cola de transcodificación FFmpeg.
-- Proveedores de IA reales (D10 Speech LLM, transcripción automática de subtítulos y voz en off neuronal).
-- WhatsApp OTP mediante Evolution API + flujos n8n, Stripe y publicación OAuth en YouTube / Facebook / Instagram / TikTok.
-- Reconexión de `VIDEOS` y `SPEECH` dentro de `D10 Business` (`src/components/business/*` sin reconstruir en Bloque 01).
+- **Datos reales en dispositivo (localStorage / IndexedDB)**: preferencias de interfaz y descubrimiento, perfiles de experiencia, sesión visitante/registro demo por WhatsApp, reacciones (`likedPlaceIds`, `likedContentIds`, `savedPlaceIds`), historial de timestamps en Guardados, comentarios, menciones, colecciones, círculos, evidencias y adjuntos, proyectos/SRT de D10 Videos, conversaciones/guiones de D10 Speech, configuración de asistentes privados, consumo de cuotas mensuales y organizaciones/perfiles comerciales.
+- **Datos DEMO simulados (identificados en UI)**: cifras base de catálogo (`views`, `compatibilityAvg`, `baseHearts`), gráfica de tendencia en `D10 Business -> Inicio`, respuestas generativas de D10 Speech y asistente privado, y cambio rápido de plan / rol sin backend ni Stripe.
+- **Integraciones intencionalmente pendientes de backend**: Supabase Auth + Postgres + RLS, Evolution API (WhatsApp OTP real y canal WhatsApp comercial), Cloudflare R2 + cola FFmpeg, LLM real y síntesis de voz neuronal (tope 30%), Stripe y OAuth de publicación/métricas para YouTube / Facebook / Instagram / TikTok.
+- **Verificación en dispositivos físicos pendiente**: pruebas manuales directas en Chrome Android y Safari iOS sobre scroll-snap táctil, Safe Area y teclado virtual en iOS.
