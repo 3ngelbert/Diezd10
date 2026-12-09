@@ -14,13 +14,19 @@ import {
   TextSizeScale,
 } from '../../services/preferencesService';
 import {
-  FREE_VISITOR_CONTENT_LIMIT,
   isVisitorRegistered,
   VisitorSessionSnapshot,
 } from '../../services/visitorAuthService';
+import {
+  PermissionsResolution,
+  PlanTier,
+  StudioDemoPreviewState,
+} from '../../services/permissionsQuotaService';
+import { Assistant } from '../../services/privateAssistantsService';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { SmartImage } from '../SmartImage';
 import { CommunityHubTab } from './CommunityHubSheet';
+import { VideosStudioTab } from '../studio/VideosStudioSheet';
 
 type PreferencesSubTab = 'perfiles' | 'descubrimiento' | 'interfaz';
 
@@ -610,13 +616,13 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
             <span className="material-symbols-outlined text-[20px] text-[#FF4D5A]" aria-hidden="true">
               collections_bookmark
             </span>
-            <span className="font-mono text-[10px] text-[#5E5E66]">Próximamente</span>
+            <span className="font-mono text-[10px] text-[#065F46]">Activas</span>
           </div>
           <p className="font-headline text-[13.5px] font-bold text-[#121214] mt-1.5">
             Colecciones
           </p>
           <p className="font-body text-[11px] text-[#5E5E66]">
-            Listas temáticas organizadas
+            Listas temáticas con notas
           </p>
         </button>
 
@@ -629,13 +635,13 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
             <span className="material-symbols-outlined text-[20px] text-[#FF4D5A]" aria-hidden="true">
               diversity_3
             </span>
-            <span className="font-mono text-[10px] text-[#5E5E66]">Próximamente</span>
+            <span className="font-mono text-[10px] text-[#065F46]">Activos</span>
           </div>
           <p className="font-headline text-[13.5px] font-bold text-[#121214] mt-1.5">
             Círculos
           </p>
           <p className="font-body text-[11px] text-[#5E5E66]">
-            Grupos con acompañantes
+            Grupos e invitaciones
           </p>
         </button>
       </div>
@@ -730,6 +736,9 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
 interface UserProfileTabViewProps {
   visitorSession: VisitorSessionSnapshot;
   activeProfile: ExperienceProfile;
+  permissions: PermissionsResolution;
+  authorizedAssistants: Assistant[];
+  demoPreview: StudioDemoPreviewState;
   savedCount: number;
   likedCount: number;
   interfacePrefs: InterfacePreferences;
@@ -741,7 +750,13 @@ interface UserProfileTabViewProps {
   onOpenExperienceProfiles: () => void;
   onOpenPreferences: () => void;
   onOpenCommunityHub: (tab: CommunityHubTab) => void;
+  onOpenVideosStudio: (initialTab: VideosStudioTab) => void;
   onOpenSpeech: () => void;
+  onOpenPersonalResults: () => void;
+  onOpenPrivateAssistant: (assistant: Assistant) => void;
+  onOpenPlanComparison: () => void;
+  onUpdateDemoPreview: (next: StudioDemoPreviewState) => void;
+  onReplayVisualIntro: () => void;
   onOpenTutorial: () => void;
   onSwitchWorkspace: (ws: 'mobile' | 'business' | 'admin') => void;
 }
@@ -749,6 +764,9 @@ interface UserProfileTabViewProps {
 export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   visitorSession,
   activeProfile,
+  permissions,
+  authorizedAssistants,
+  demoPreview,
   savedCount,
   likedCount,
   interfacePrefs,
@@ -760,12 +778,19 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onOpenExperienceProfiles,
   onOpenPreferences,
   onOpenCommunityHub,
+  onOpenVideosStudio,
   onOpenSpeech,
+  onOpenPersonalResults,
+  onOpenPrivateAssistant,
+  onOpenPlanComparison,
+  onUpdateDemoPreview,
+  onReplayVisualIntro,
   onOpenTutorial,
   onSwitchWorkspace,
 }) => {
   const registered = isVisitorRegistered(visitorSession);
-  const viewedCount = visitorSession.viewedContentIds.length;
+  const [devDemoOpen, setDevDemoOpen] = useState(demoPreview.enabled);
+  const { limits, consumption } = permissions;
 
   return (
     <div
@@ -775,7 +800,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
       }}
     >
-      {/* Tarjeta de identidad (Visitante vs Demo Registrado por WhatsApp) */}
+      {/* Tarjeta de identidad (Visitante vs Demo Registrado por WhatsApp — sin contador numérico) */}
       <div className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3">
         <div className="flex items-center gap-3.5">
           <SmartImage
@@ -793,7 +818,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
                   @{visitorSession.user.username} · {visitorSession.user.whatsappNumber}
                 </p>
                 <p className="font-mono text-[10.5px] text-[#5E5E66]">
-                  Sesión de demostración local (sin Supabase Auth)
+                  Cuenta local activa · Plan {permissions.planLabel}
                 </p>
               </>
             ) : (
@@ -802,7 +827,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
                   Visitante Diezd10
                 </h1>
                 <p className="font-body text-[12.5px] text-[#5E5E66]">
-                  Exploración gratuita: {viewedCount} de {FREE_VISITOR_CONTENT_LIMIT} contenidos distintos
+                  Modo exploración · Activa tu cuenta para crear y guardar
                 </p>
               </>
             )}
@@ -830,6 +855,195 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           </button>
         )}
       </div>
+
+      {/* Botón principal destacado en la parte superior del perfil */}
+      <button
+        type="button"
+        onClick={() => onOpenVideosStudio('carga')}
+        className="w-full rounded-2xl bg-[#FF4D5A] hover:bg-[#BE1F23] text-white px-4 py-3.5 shadow-md flex items-center justify-between gap-3 transition-colors"
+      >
+        <div className="flex items-center gap-3 text-left min-w-0">
+          <span className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+              video_call
+            </span>
+          </span>
+          <div className="min-w-0">
+            <span className="block font-headline text-[15px] font-extrabold tracking-tight">
+              SUBIR UN VIDEO
+            </span>
+            <span className="block font-body text-[12px] text-white/90">
+              Crea, edita y comparte contenido
+            </span>
+          </div>
+        </div>
+        <span className="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">
+          arrow_forward
+        </span>
+      </button>
+
+      {/* Plan personal activo + Comparación de planes */}
+      <section
+        aria-label="Plan personal activo"
+        className="bg-white rounded-2xl border border-[#E4E4E7] p-3.5 shadow-sm flex items-center justify-between gap-3"
+      >
+        <div className="min-w-0">
+          <p className="font-mono text-[10.5px] uppercase tracking-wider text-[#5E5E66]">
+            Tu plan personal
+          </p>
+          <p className="font-headline text-[15px] font-bold text-[#121214] truncate">
+            {permissions.planLabel}
+          </p>
+          <p className="font-body text-[11.5px] text-[#5E5E66]">
+            {consumption.originalVideosCount}/{limits.maxOriginalVideosPerMonth} videos ·{' '}
+            {consumption.scriptsCount}/{limits.maxScriptsPerMonth} guiones este mes
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenPlanComparison}
+          className="px-3 py-2 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[12px] font-semibold hover:border-[#FF4D5A] shrink-0"
+        >
+          Comparar planes
+        </button>
+      </section>
+
+      {/* Mi estudio: VIDEOS, SPEECH y RESULTADOS personales (solo si el plan lo permite) */}
+      <section
+        aria-label="Mi estudio"
+        className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
+      >
+        <div>
+          <h2 className="font-headline text-[15px] font-bold text-[#121214]">
+            Mi estudio
+          </h2>
+          <p className="font-body text-[12px] text-[#5E5E66]">
+            Herramientas de creación audiovisual y guiones para tu espacio personal
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenVideosStudio('biblioteca')}
+            className="p-3 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-left hover:bg-[#FFE6E8]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-headline text-[13.5px] font-bold text-[#BE1F23]">
+                VIDEOS
+              </span>
+              <span className="material-symbols-outlined text-[18px] text-[#BE1F23]" aria-hidden="true">
+                movie_edit
+              </span>
+            </div>
+            <span className="font-body text-[11px] text-[#7F1D1D] block mt-1">
+              {consumption.originalVideosCount}/{limits.maxOriginalVideosPerMonth} originales · Edición y SRT
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSpeech}
+            className="p-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-headline text-[13.5px] font-bold text-[#121214]">
+                SPEECH
+              </span>
+              <span className="material-symbols-outlined text-[18px] text-[#FF4D5A]" aria-hidden="true">
+                record_voice_over
+              </span>
+            </div>
+            <span className="font-body text-[11px] text-[#5E5E66] block mt-1">
+              {consumption.scriptsCount}/{limits.maxScriptsPerMonth} guiones · Chat y Teleprompter
+            </span>
+          </button>
+        </div>
+
+        {permissions.permissions.canViewPersonalResults && (
+          <button
+            type="button"
+            onClick={onOpenPersonalResults}
+            className="w-full p-3 rounded-xl bg-[#FAFAFB] border border-[#E4E4E7] text-left hover:border-[#FF4D5A] flex items-center justify-between gap-2"
+          >
+            <div>
+              <span className="font-headline text-[13px] font-bold text-[#121214] block">
+                RESULTADOS personales
+              </span>
+              <span className="font-body text-[11px] text-[#5E5E66]">
+                Alcance e interacciones de tus videos personales publicados
+              </span>
+            </div>
+            <span className="material-symbols-outlined text-[18px] text-[#121214]" aria-hidden="true">
+              monitoring
+            </span>
+          </button>
+        )}
+      </section>
+
+      {/* Mis asistentes: solo aparece si existen asistentes propios o compartidos autorizados */}
+      {authorizedAssistants.length > 0 && (
+        <section
+          aria-label="Mis asistentes"
+          className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
+        >
+          <div>
+            <h2 className="font-headline text-[15px] font-bold text-[#121214]">
+              Mis asistentes
+            </h2>
+            <p className="font-body text-[12px] text-[#5E5E66]">
+              Conversaciones privadas separadas del conocimiento público de Diezd10
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            {authorizedAssistants.map((ast) => (
+              <div
+                key={ast.id}
+                className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 flex items-start justify-between gap-2.5"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-[#121214] text-white font-headline text-[12px] font-bold flex items-center justify-center shrink-0">
+                    {ast.avatarText}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-headline text-[13.5px] font-bold text-[#121214]">
+                        {ast.name}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-semibold ${
+                          ast.ownershipKind === 'own'
+                            ? 'bg-[#ECFDF5] text-[#065F46]'
+                            : 'bg-[#FFF0F1] text-[#BE1F23]'
+                        }`}
+                      >
+                        {ast.ownershipKind === 'own' ? 'Propio' : 'Compartido contigo'}
+                      </span>
+                    </div>
+                    <p className="font-body text-[11px] text-[#5E5E66] mt-0.5">
+                      {ast.owner.ownerSpaceLabel}
+                    </p>
+                    <p className="font-body text-[11.5px] text-[#27272C] mt-1">
+                      {ast.shortDescription}
+                    </p>
+                    <p className="font-mono text-[10px] text-[#5E5E66] mt-1">
+                      {ast.lastUserActivity}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenPrivateAssistant(ast)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#121214] text-white text-[11.5px] font-semibold shrink-0"
+                >
+                  Abrir
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Perfil de experiencia activo */}
       <div className="bg-white rounded-2xl border border-[#E4E4E7] p-3.5 shadow-sm flex items-center justify-between gap-3">
@@ -868,31 +1082,31 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         </div>
       </div>
 
-      {/* Accesos preparados: Evidencias, Colecciones, Círculos y D10 Speech */}
+      {/* Comunidad: Evidencias, Colecciones y Círculos */}
       <section
-        aria-label="Comunidad y herramientas Diezd10"
+        aria-label="Comunidad Diezd10"
         className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
       >
         <div>
           <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-            Comunidad y herramientas
+            Comunidad y organización
           </h2>
           <p className="font-body text-[12px] text-[#5E5E66]">
-            Evidencias comunitarias, accesos preparados y D10 Speech
+            Aporta evidencias, organiza colecciones y coordina círculos de salida
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => onOpenCommunityHub('evidencias')}
             className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
           >
-            <span className="font-body text-[13px] font-semibold text-[#121214] block">
+            <span className="font-body text-[12.5px] font-semibold text-[#121214] block">
               Evidencias
             </span>
-            <span className="font-body text-[11px] text-[#5E5E66]">
-              Aportar reportes locales
+            <span className="font-body text-[10.5px] text-[#5E5E66]">
+              Reportes
             </span>
           </button>
 
@@ -901,11 +1115,11 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             onClick={() => onOpenCommunityHub('colecciones')}
             className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
           >
-            <span className="font-body text-[13px] font-semibold text-[#121214] block">
+            <span className="font-body text-[12.5px] font-semibold text-[#121214] block">
               Colecciones
             </span>
-            <span className="font-body text-[11px] text-[#5E5E66]">
-              Acceso preparado
+            <span className="font-body text-[10.5px] text-[#065F46]">
+              Listas locales
             </span>
           </button>
 
@@ -914,24 +1128,11 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             onClick={() => onOpenCommunityHub('circulos')}
             className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
           >
-            <span className="font-body text-[13px] font-semibold text-[#121214] block">
+            <span className="font-body text-[12.5px] font-semibold text-[#121214] block">
               Círculos
             </span>
-            <span className="font-body text-[11px] text-[#5E5E66]">
-              Acceso preparado
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSpeech}
-            className="p-2.5 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-left hover:bg-[#FFE6E8]"
-          >
-            <span className="font-body text-[13px] font-semibold text-[#BE1F23] block">
-              D10 Speech
-            </span>
-            <span className="font-body text-[11px] text-[#7F1D1D]">
-              2 videos 1 min/mes
+            <span className="font-body text-[10.5px] text-[#065F46]">
+              Grupos
             </span>
           </button>
         </div>
@@ -1043,6 +1244,16 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         <h2 className="font-headline text-[15px] font-bold text-[#121214]">Ayuda</h2>
         <button
           type="button"
+          onClick={onReplayVisualIntro}
+          className="w-full py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold flex items-center justify-between hover:border-[#FF4D5A]"
+        >
+          <span>Repetir ayuda visual inicial del feed</span>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            play_circle
+          </span>
+        </button>
+        <button
+          type="button"
           onClick={onOpenTutorial}
           className="w-full py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold flex items-center justify-between hover:border-[#FF4D5A]"
         >
@@ -1053,17 +1264,17 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         </button>
       </section>
 
-      {/* Configuración -> Entorno de desarrollo */}
+      {/* Configuración -> Entorno de desarrollo + D10 Business / Admin */}
       <section
         aria-label="Configuración"
         className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
       >
         <div>
           <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-            Configuración · Entorno de desarrollo
+            Otros entornos Diezd10
           </h2>
           <p className="font-body text-[12px] text-[#5E5E66]">
-            Cambia entre la aplicación pública y los paneles de gestión de la demostración.
+            Cambia a tu gestión comercial o al panel de administración.
           </p>
         </div>
         <button
@@ -1071,7 +1282,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           onClick={() => onSwitchWorkspace('business')}
           className="w-full py-2.5 px-3 rounded-xl bg-[#121214] text-white text-[13px] font-semibold flex items-center justify-between hover:bg-[#252529]"
         >
-          <span>Abrir D10 Business Dashboard</span>
+          <span>D10 Business</span>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
             arrow_forward
           </span>
@@ -1081,11 +1292,100 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           onClick={() => onSwitchWorkspace('admin')}
           className="w-full py-2.5 px-3 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] text-[13px] font-semibold flex items-center justify-between hover:bg-[#FFE6E8]"
         >
-          <span>Abrir D10 Admin Panel</span>
+          <span>D10 Admin Panel</span>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
             arrow_forward
           </span>
         </button>
+
+        {/* Modo DEMO de desarrollo separado del flujo normal */}
+        <div className="pt-2 border-t border-[#E4E4E7]">
+          <button
+            type="button"
+            onClick={() => setDevDemoOpen((v) => !v)}
+            className="w-full flex items-center justify-between text-left py-1 text-[12px] font-mono font-semibold text-[#52525B]"
+          >
+            <span>Modo DEMO de desarrollo {demoPreview.enabled ? '(ACTIVO)' : ''}</span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              {devDemoOpen ? 'expand_less' : 'expand_more'}
+            </span>
+          </button>
+
+          {devDemoOpen && (
+            <div className="mt-2 rounded-xl border border-dashed border-[#D4D4D8] bg-[#FAFAFB] p-3 space-y-2.5">
+              <p className="font-body text-[11px] text-[#5E5E66]">
+                Exclusivo para pruebas internas: permite simular suscripciones superiores o asistentes compartidos sin alterar el perfil normal.
+              </p>
+
+              <label className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[#121214]">
+                <span>Activar vista demo</span>
+                <input
+                  type="checkbox"
+                  checked={demoPreview.enabled}
+                  onChange={(e) =>
+                    onUpdateDemoPreview({
+                      ...demoPreview,
+                      enabled: e.target.checked,
+                    })
+                  }
+                  className="accent-[#FF4D5A]"
+                />
+              </label>
+
+              {demoPreview.enabled && (
+                <>
+                  <div className="space-y-1">
+                    <span className="block font-mono text-[10.5px] text-[#5E5E66]">
+                      Simular plan
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'free', label: 'Free' },
+                          { id: 'personal_premium', label: 'P. Premium' },
+                          { id: 'growth', label: 'Growth' },
+                        ] as Array<{ id: PlanTier; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateDemoPreview({
+                              ...demoPreview,
+                              previewPlan: opt.id,
+                            })
+                          }
+                          className={`py-1.5 rounded-lg text-[11px] font-semibold border ${
+                            demoPreview.previewPlan === opt.id
+                              ? 'bg-[#121214] text-white border-[#121214]'
+                              : 'bg-white text-[#121214] border-[#E4E4E7]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[#121214]">
+                    <span>Simular asistentes compartidos</span>
+                    <input
+                      type="checkbox"
+                      checked={demoPreview.simulateSharedAssistants}
+                      onChange={(e) =>
+                        onUpdateDemoPreview({
+                          ...demoPreview,
+                          simulateSharedAssistants: e.target.checked,
+                        })
+                      }
+                      className="accent-[#FF4D5A]"
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );

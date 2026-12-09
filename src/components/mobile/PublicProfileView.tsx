@@ -9,7 +9,7 @@ import {
 } from '../../services/commentsService';
 import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
 import { CompatibilityRing } from '../CompatibilityRing';
-import { YouTubePlayer } from '../media/YouTubePlayer';
+import { D10MediaPlayer } from '../media/D10MediaPlayer';
 import { SmartImage } from '../SmartImage';
 
 interface PublicProfileViewProps {
@@ -33,9 +33,8 @@ interface PublicProfileViewProps {
 
 interface ActiveModalVideo {
   title: string;
-  youtubeId: string;
-  videoUrl?: string;
-  thumbnailUrl?: string;
+  source: NonNullable<DiscoveryPlace['video']>;
+  fallbackImage: string;
 }
 
 export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
@@ -66,31 +65,35 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   const notifiedPlayRef = useRef<string | null>(null);
 
   const hasMainVideo =
-    place.video?.provider === 'youtube' && Boolean(place.video.youtubeId);
+    (place.video?.provider === 'youtube' && Boolean(place.video.youtubeId)) ||
+    (place.video?.provider === 'html5' &&
+      Boolean(place.video.playbackUrl || place.video.videoUrl));
 
   const openMainVideoModal = useCallback(() => {
-    if (!hasMainVideo || !place.video?.youtubeId) return;
+    if (!hasMainVideo || !place.video) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     notifiedPlayRef.current = null;
     setModalPlayerState('idle');
     setActiveVideoModal({
       title: place.title,
-      youtubeId: place.video.youtubeId,
-      videoUrl: place.video.videoUrl,
-      thumbnailUrl: place.video.thumbnailUrl || place.image,
+      source: place.video,
+      fallbackImage: place.image,
     });
   }, [hasMainVideo, place]);
 
   const openRelatedVideoModal = useCallback((vid: RelatedVideo) => {
-    if (vid.video?.provider !== 'youtube' || !vid.video.youtubeId) return;
+    const valid =
+      (vid.video?.provider === 'youtube' && Boolean(vid.video.youtubeId)) ||
+      (vid.video?.provider === 'html5' &&
+        Boolean(vid.video.playbackUrl || vid.video.videoUrl));
+    if (!valid || !vid.video) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     notifiedPlayRef.current = null;
     setModalPlayerState('idle');
     setActiveVideoModal({
       title: vid.title,
-      youtubeId: vid.video.youtubeId,
-      videoUrl: vid.video.videoUrl,
-      thumbnailUrl: vid.video.thumbnailUrl || vid.image,
+      source: vid.video,
+      fallbackImage: vid.image,
     });
   }, []);
 
@@ -135,17 +138,24 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
 
   const handleModalPlaying = () => {
     if (!activeVideoModal) return;
-    if (notifiedPlayRef.current !== activeVideoModal.youtubeId) {
-      notifiedPlayRef.current = activeVideoModal.youtubeId;
+    const key =
+      activeVideoModal.source.youtubeId ||
+      activeVideoModal.source.id ||
+      activeVideoModal.title;
+    if (notifiedPlayRef.current !== key) {
+      notifiedPlayRef.current = key;
       onNotify(`Reproduciendo video: ${activeVideoModal.title}`);
     }
   };
 
   const playableRelatedVideos = place.relatedVideos.filter(
-    (v) => v.video?.provider === 'youtube' && Boolean(v.video.youtubeId)
+    (v) =>
+      (v.video?.provider === 'youtube' && Boolean(v.video.youtubeId)) ||
+      (v.video?.provider === 'html5' &&
+        Boolean(v.video.playbackUrl || v.video.videoUrl))
   );
   const illustrativeRelatedItems = place.relatedVideos.filter(
-    (v) => v.video?.provider !== 'youtube'
+    (v) => v.video?.provider !== 'youtube' && v.video?.provider !== 'html5'
   );
 
   const placeComments = useMemo(() => {
@@ -940,15 +950,19 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             </div>
 
             <div className="relative w-full aspect-[9/16] max-h-[75dvh] mx-auto bg-[#121214]">
-              <YouTubePlayer
-                key={activeVideoModal.youtubeId}
-                videoId={activeVideoModal.youtubeId}
+              <D10MediaPlayer
+                key={
+                  activeVideoModal.source.youtubeId ||
+                  activeVideoModal.source.id ||
+                  activeVideoModal.title
+                }
+                source={activeVideoModal.source}
                 title={activeVideoModal.title}
+                fallbackImage={activeVideoModal.fallbackImage}
                 active={Boolean(activeVideoModal)}
                 autoplay={true}
                 muted={false}
-                thumbnailUrl={activeVideoModal.thumbnailUrl}
-                videoUrl={activeVideoModal.videoUrl}
+                showNativeControls={activeVideoModal.source.provider === 'html5'}
                 onPlaying={handleModalPlaying}
                 onStateChange={setModalPlayerState}
               />

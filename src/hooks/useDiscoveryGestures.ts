@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
+export type GestureAxisMode = 'both' | 'horizontal-only';
 
 export interface UseDiscoveryGesturesOptions {
   disabled?: boolean;
+  axisMode?: GestureAxisMode;
   minDistance?: number;
   axisRatio?: number;
   cooldownMs?: number;
@@ -18,9 +20,10 @@ const INTERACTIVE_SELECTOR =
 
 export function useDiscoveryGestures({
   disabled = false,
-  minDistance = 60,
+  axisMode = 'both',
+  minDistance = 54,
   axisRatio = 1.25,
-  cooldownMs = 260,
+  cooldownMs = 280,
   onSwipeUp,
   onSwipeDown,
   onSwipeLeft,
@@ -30,13 +33,19 @@ export function useDiscoveryGestures({
     id: number;
     x: number;
     y: number;
+    lockedAxis: 'horizontal' | 'vertical' | null;
   } | null>(null);
   const lastTriggerRef = useRef<number>(0);
   const lastWheelRef = useRef<number>(0);
   const transitionTimerRef = useRef<number | null>(null);
 
-  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [activeTransition, setActiveTransition] = useState<SwipeDirection | null>(null);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [activeTransition, setActiveTransition] = useState<SwipeDirection | null>(
+    null
+  );
 
   const callbacksRef = useRef({
     onSwipeUp,
@@ -124,6 +133,7 @@ export function useDiscoveryGestures({
         id: e.pointerId,
         x: e.clientX,
         y: e.clientY,
+        lockedAxis: null,
       };
       setDragOffset({ x: 0, y: 0 });
     },
@@ -132,16 +142,40 @@ export function useDiscoveryGestures({
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
-      if (disabled || !startPointRef.current) return;
-      if (e.pointerId !== startPointRef.current.id) return;
-      const dx = e.clientX - startPointRef.current.x;
-      const dy = e.clientY - startPointRef.current.y;
+      const point = startPointRef.current;
+      if (disabled || !point) return;
+      if (e.pointerId !== point.id) return;
+
+      const dx = e.clientX - point.x;
+      const dy = e.clientY - point.y;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!point.lockedAxis && (absX > 10 || absY > 10)) {
+        if (absX > absY * axisRatio) {
+          point.lockedAxis = 'horizontal';
+        } else if (absY > absX * axisRatio) {
+          point.lockedAxis = 'vertical';
+        }
+      }
+
+      if (axisMode === 'horizontal-only') {
+        // Dejar libre el eje vertical para CSS Scroll Snap; retroalimentar únicamente el eje horizontal
+        if (point.lockedAxis === 'horizontal') {
+          setDragOffset({
+            x: Math.max(-36, Math.min(36, dx * 0.28)),
+            y: 0,
+          });
+        }
+        return;
+      }
+
       setDragOffset({
-        x: Math.max(-28, Math.min(28, dx * 0.2)),
-        y: Math.max(-28, Math.min(28, dy * 0.2)),
+        x: Math.max(-32, Math.min(32, dx * 0.24)),
+        y: Math.max(-32, Math.min(32, dy * 0.24)),
       });
     },
-    [disabled]
+    [disabled, axisMode, axisRatio]
   );
 
   const resetPointer = useCallback(() => {
@@ -151,14 +185,15 @@ export function useDiscoveryGestures({
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
-      if (disabled || !startPointRef.current) {
+      const point = startPointRef.current;
+      if (disabled || !point) {
         resetPointer();
         return;
       }
-      if (e.pointerId !== startPointRef.current.id) return;
+      if (e.pointerId !== point.id) return;
 
-      const dx = e.clientX - startPointRef.current.x;
-      const dy = e.clientY - startPointRef.current.y;
+      const dx = e.clientX - point.x;
+      const dy = e.clientY - point.y;
       resetPointer();
 
       const absX = Math.abs(dx);
@@ -168,13 +203,16 @@ export function useDiscoveryGestures({
         return;
       }
 
-      if (absY >= absX * axisRatio && absY >= minDistance) {
-        triggerDirection(dy < 0 ? 'up' : 'down');
-      } else if (absX >= absY * axisRatio && absX >= minDistance) {
+      if (absX >= absY * axisRatio && absX >= minDistance) {
         triggerDirection(dx < 0 ? 'left' : 'right');
+        return;
+      }
+
+      if (axisMode === 'both' && absY >= absX * axisRatio && absY >= minDistance) {
+        triggerDirection(dy < 0 ? 'up' : 'down');
       }
     },
-    [disabled, minDistance, axisRatio, resetPointer, triggerDirection]
+    [disabled, axisMode, minDistance, axisRatio, resetPointer, triggerDirection]
   );
 
   const onPointerCancel = useCallback(() => {
@@ -185,17 +223,24 @@ export function useDiscoveryGestures({
     (e: React.WheelEvent<HTMLElement>) => {
       if (disabled) return;
       const now = Date.now();
-      if (now - lastWheelRef.current < 560) return;
+      if (now - lastWheelRef.current < 520) return;
 
-      if (Math.abs(e.deltaY) >= 34 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      if (
+        axisMode === 'both' &&
+        Math.abs(e.deltaY) >= 34 &&
+        Math.abs(e.deltaY) > Math.abs(e.deltaX)
+      ) {
         lastWheelRef.current = now;
         triggerDirection(e.deltaY > 0 ? 'up' : 'down');
-      } else if (Math.abs(e.deltaX) >= 44 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.25) {
+      } else if (
+        Math.abs(e.deltaX) >= 44 &&
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.25
+      ) {
         lastWheelRef.current = now;
         triggerDirection(e.deltaX > 0 ? 'left' : 'right');
       }
     },
-    [disabled, triggerDirection]
+    [disabled, axisMode, triggerDirection]
   );
 
   return {

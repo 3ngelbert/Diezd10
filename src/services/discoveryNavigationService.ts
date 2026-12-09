@@ -45,7 +45,16 @@ function normalizeCity(city: string): string {
 }
 
 export function isPlayableVideoPlace(place: DiscoveryPlace): boolean {
-  return place.video?.provider === 'youtube' && Boolean(place.video.youtubeId);
+  if (place.video?.provider === 'youtube' && Boolean(place.video.youtubeId)) {
+    return true;
+  }
+  if (
+    place.video?.provider === 'html5' &&
+    Boolean(place.video.playbackUrl || place.video.videoUrl)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function getGeneralFeed(places: DiscoveryPlace[] = DISCOVERY_PLACES): DiscoveryPlace[] {

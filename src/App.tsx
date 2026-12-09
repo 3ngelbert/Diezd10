@@ -37,12 +37,21 @@ import {
 } from './services/preferencesService';
 import {
   evaluateContentAccess,
-  FREE_VISITOR_CONTENT_LIMIT,
   isVisitorRegistered,
   loadVisitorSession,
   saveVisitorSession,
   VisitorSessionSnapshot,
 } from './services/visitorAuthService';
+import {
+  loadStudioDemoPreviewState,
+  resolvePermissionsAndQuota,
+  saveStudioDemoPreviewState,
+  StudioDemoPreviewState,
+} from './services/permissionsQuotaService';
+import {
+  Assistant,
+  getAuthorizedPrivateAssistantsForUser,
+} from './services/privateAssistantsService';
 import { DiscoveryFeedView } from './components/mobile/DiscoveryFeedView';
 import { SearchResultsView } from './components/mobile/SearchResultsView';
 import { PublicProfileView } from './components/mobile/PublicProfileView';
@@ -62,6 +71,12 @@ import {
 import { ExperienceProfilesSheet } from './components/mobile/ExperienceProfilesModal';
 import { D10SpeechSheet } from './components/mobile/D10SpeechSheet';
 import {
+  VideosStudioSheet,
+  VideosStudioTab,
+} from './components/studio/VideosStudioSheet';
+import { PrivateAssistantSheet } from './components/mobile/PrivateAssistantSheet';
+import { PlanComparisonSheet } from './components/mobile/PlanComparisonSheet';
+import {
   CommunityHubSheet,
   CommunityHubTab,
 } from './components/mobile/CommunityHubSheet';
@@ -78,6 +93,7 @@ type MobileScreen = 'feed' | 'search' | 'profile';
 type ProfileReturnTarget = 'feed' | 'search' | 'guardados';
 
 const NAV_TUTORIAL_DISMISSED_KEY = 'd10_nav_tutorial_dismissed';
+const FEED_VISUAL_INTRO_SEEN_KEY = 'd10_feed_visual_intro_seen_v1';
 
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceMode>('mobile');
@@ -154,19 +170,34 @@ export default function App() {
 
   const [profilesSheetOpen, setProfilesSheetOpen] = useState(false);
   const [speechSheetOpen, setSpeechSheetOpen] = useState(false);
+  const [videosStudio, setVideosStudio] = useState<{
+    open: boolean;
+    initialTab: VideosStudioTab;
+  }>({ open: false, initialTab: 'biblioteca' });
+  const [activePrivateAssistant, setActivePrivateAssistant] = useState<Assistant | null>(
+    null
+  );
+  const [planComparisonOpen, setPlanComparisonOpen] = useState(false);
+  const [demoPreview, setDemoPreview] = useState<StudioDemoPreviewState>(() =>
+    loadStudioDemoPreviewState()
+  );
+  const [quotaVersion, setQuotaVersion] = useState(0);
+  const [html5TestPlaces, setHtml5TestPlaces] = useState<DiscoveryPlace[]>([]);
+
   const [communityHub, setCommunityHub] = useState<{
     open: boolean;
     tab: CommunityHubTab;
     placeId?: string;
   }>({ open: false, tab: 'evidencias' });
 
-  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
+  const [visualIntroActive, setVisualIntroActive] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(NAV_TUTORIAL_DISMISSED_KEY) !== 'true';
+      return localStorage.getItem(FEED_VISUAL_INTRO_SEEN_KEY) !== 'true';
     } catch {
       return true;
     }
   });
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
 
   const [compatSheet, setCompatSheet] = useState<{
     place: DiscoveryPlace;
@@ -274,9 +305,14 @@ export default function App() {
     [effectivePrefs]
   );
 
+  const feedPlacesCatalog = useMemo(
+    () => [...html5TestPlaces, ...DISCOVERY_PLACES],
+    [html5TestPlaces]
+  );
+
   const compatibilityByPlaceId = useMemo(() => {
     const map: Record<string, PlaceCompatibilityEvaluation> = {};
-    for (const item of DISCOVERY_PLACES) {
+    for (const item of feedPlacesCatalog) {
       map[item.id] = evaluatePlaceCompatibility(
         item,
         personalDiscoveryPrefs,
@@ -284,9 +320,38 @@ export default function App() {
       );
     }
     return map;
-  }, [personalDiscoveryPrefs, activeExperienceProfile]);
+  }, [feedPlacesCatalog, personalDiscoveryPrefs, activeExperienceProfile]);
 
   const visitorRegistered = isVisitorRegistered(visitorSession);
+
+  const personalPermissions = useMemo(() => {
+    void quotaVersion;
+    const spaceId = visitorSession.user?.id
+      ? `personal-${visitorSession.user.id}`
+      : 'personal-guest-demo';
+    return resolvePermissionsAndQuota({
+      isRegistered: visitorRegistered,
+      identityLabel: visitorSession.user?.fullName || 'Visitante Diezd10',
+      context: {
+        type: 'personal',
+        spaceId,
+        spaceLabel: 'Espacio personal',
+      },
+      plan: 'free',
+      demoPreview,
+    });
+  }, [visitorRegistered, visitorSession.user, demoPreview, quotaVersion]);
+
+  const authorizedAssistants = useMemo(
+    () =>
+      getAuthorizedPrivateAssistantsForUser({
+        isRegistered: visitorRegistered || demoPreview.enabled,
+        includeDemoAssistants:
+          demoPreview.enabled && demoPreview.simulateSharedAssistants,
+        plan: personalPermissions.plan,
+      }),
+    [visitorRegistered, demoPreview, personalPermissions.plan]
+  );
 
   /**
    * Evalúa si el visitante puede consultar un contenido distinto sin bloquear
@@ -311,26 +376,46 @@ export default function App() {
     [visitorSession]
   );
 
-  const generalFeed = useMemo(() => getGeneralFeed(DISCOVERY_PLACES), []);
+  const generalFeed = useMemo(
+    () => getGeneralFeed(feedPlacesCatalog),
+    [feedPlacesCatalog]
+  );
   const activeFeedPlace = useMemo(
     () => generalFeed.find((p) => p.id === navState.activePlaceId) || generalFeed[0],
     [generalFeed, navState.activePlaceId]
   );
 
+  const prevPreviewPlace = useMemo(() => {
+    if (navState.historyCursor <= 0 || navState.history.length <= 1) return null;
+    const prevId = navState.history[navState.historyCursor - 1];
+    return feedPlacesCatalog.find((p) => p.id === prevId) || null;
+  }, [navState.history, navState.historyCursor, feedPlacesCatalog]);
+
+  const nextPreviewPlace = useMemo(() => {
+    const nextTransition = getNextContent(navState, feedPlacesCatalog);
+    if (!nextTransition.changed) return null;
+    return (
+      feedPlacesCatalog.find((p) => p.id === nextTransition.state.activePlaceId) || null
+    );
+  }, [navState, feedPlacesCatalog]);
+
   const activeFeedCommentCount = useMemo(() => {
     void commentsVersion;
     if (!activeFeedPlace) return 0;
-    return getCommentCount(activeFeedPlace.id, activeFeedPlace.video?.youtubeId);
+    return getCommentCount(
+      activeFeedPlace.id,
+      activeFeedPlace.video?.youtubeId || activeFeedPlace.video?.id
+    );
   }, [activeFeedPlace, commentsVersion]);
 
   const handleSwipeUp = useCallback(() => {
-    const result = getNextContent(navState, DISCOVERY_PLACES);
+    const result = getNextContent(navState, feedPlacesCatalog);
     if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
       return;
     }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, attemptContentAccess, showDirectionalNotice]);
+  }, [navState, feedPlacesCatalog, attemptContentAccess, showDirectionalNotice]);
 
   const handleSwipeDown = useCallback(() => {
     const result = getPreviousContent(navState);
@@ -342,32 +427,32 @@ export default function App() {
   }, [navState, attemptContentAccess, showDirectionalNotice]);
 
   const handleSwipeLeft = useCallback(() => {
-    const result = exploreSameCategory(navState, DISCOVERY_PLACES);
+    const result = exploreSameCategory(navState, feedPlacesCatalog);
     if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
       return;
     }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, attemptContentAccess, showDirectionalNotice]);
+  }, [navState, feedPlacesCatalog, attemptContentAccess, showDirectionalNotice]);
 
   const handleSwipeRight = useCallback(() => {
     const result = exploreContextualZone(
       navState,
       navigationDiscoveryPrefs,
-      DISCOVERY_PLACES
+      feedPlacesCatalog
     );
     if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
       return;
     }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, navigationDiscoveryPrefs, attemptContentAccess, showDirectionalNotice]);
+  }, [navState, navigationDiscoveryPrefs, feedPlacesCatalog, attemptContentAccess, showDirectionalNotice]);
 
   const handleResetGeneralFeed = useCallback(() => {
-    const result = resetToGeneralFeed(navState, DISCOVERY_PLACES);
+    const result = resetToGeneralFeed(navState, feedPlacesCatalog);
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, showDirectionalNotice]);
+  }, [navState, feedPlacesCatalog, showDirectionalNotice]);
 
   const toggleLike = (placeId: string) => {
     setLikedIds((prev) =>
@@ -449,6 +534,26 @@ export default function App() {
     }
   };
 
+  const handleDismissVisualIntro = useCallback(() => {
+    setVisualIntroActive(false);
+    try {
+      localStorage.setItem(FEED_VISUAL_INTRO_SEEN_KEY, 'true');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleReplayVisualIntro = useCallback(() => {
+    try {
+      localStorage.removeItem(FEED_VISUAL_INTRO_SEEN_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setMobileTab('inicio');
+    setMobileScreen('feed');
+    setVisualIntroActive(true);
+  }, []);
+
   const handleCloseTutorial = (dontShowAgain: boolean) => {
     setTutorialOpen(false);
     try {
@@ -466,6 +571,51 @@ export default function App() {
     setMobileTab('inicio');
     setMobileScreen('feed');
     setTutorialOpen(true);
+  };
+
+  const handleOpenVideosStudio = (initialTab: VideosStudioTab) => {
+    if (!visitorRegistered && !demoPreview.enabled) {
+      setRegistrationGate({ open: true, reason: 'manual' });
+      showToast('Activa tu cuenta por WhatsApp para subir y editar videos');
+      return;
+    }
+    setVideosStudio({ open: true, initialTab });
+  };
+
+  const handleOpenSpeechStudio = () => {
+    if (!visitorRegistered && !demoPreview.enabled) {
+      setRegistrationGate({ open: true, reason: 'manual' });
+      showToast('Activa tu cuenta por WhatsApp para crear guiones en SPEECH');
+      return;
+    }
+    setSpeechSheetOpen(true);
+  };
+
+  const handleTestHtml5InFeed = (testPlace: DiscoveryPlace) => {
+    setHtml5TestPlaces((prev) => [
+      testPlace,
+      ...prev.filter((item) => item.id !== testPlace.id),
+    ]);
+    setNavState((prev) => {
+      const nextCollection = [
+        testPlace.id,
+        ...prev.activeCollectionIds.filter((id) => id !== testPlace.id),
+      ];
+      return {
+        ...prev,
+        activePlaceId: testPlace.id,
+        originPlaceId: testPlace.id,
+        mode: 'general',
+        activeCollectionIds: nextCollection,
+        history: [...prev.history, testPlace.id],
+        historyCursor: prev.history.length,
+        collectionLabel: 'Prueba local HTML5',
+      };
+    });
+    setVideosStudio((prev) => ({ ...prev, open: false }));
+    setMobileTab('inicio');
+    setMobileScreen('feed');
+    showToast('Video local cargado en el feed HTML5 (demo local)');
   };
 
   const handleSelectExperienceProfile = (profileId: string) => {
@@ -512,7 +662,7 @@ export default function App() {
   };
 
   const activeProfilePlace =
-    DISCOVERY_PLACES.find((p) => p.id === selectedPlaceId) || DISCOVERY_PLACES[0];
+    feedPlacesCatalog.find((p) => p.id === selectedPlaceId) || DISCOVERY_PLACES[0];
 
   const isFeedActive =
     workspace === 'mobile' && mobileTab === 'inicio' && mobileScreen === 'feed';
@@ -524,6 +674,9 @@ export default function App() {
     registrationGate.open ||
     profilesSheetOpen ||
     speechSheetOpen ||
+    videosStudio.open ||
+    Boolean(activePrivateAssistant) ||
+    planComparisonOpen ||
     communityHub.open;
 
   const assistantContextPlace =
@@ -653,16 +806,13 @@ export default function App() {
             {mobileTab === 'inicio' && mobileScreen === 'feed' && (
               <DiscoveryFeedView
                 place={activeFeedPlace}
+                prevPreviewPlace={prevPreviewPlace}
+                nextPreviewPlace={nextPreviewPlace}
                 compatibility={
                   activeFeedPlace ? compatibilityByPlaceId[activeFeedPlace.id] : undefined
                 }
                 activeProfileName={activeExperienceProfile.name}
                 interfacePrefs={interfacePrefs}
-                visitorQuota={{
-                  isRegistered: visitorRegistered,
-                  used: visitorSession.viewedContentIds.length,
-                  limit: FREE_VISITOR_CONTENT_LIMIT,
-                }}
                 active={isFeedActive}
                 mode={navState.mode}
                 collectionLabel={navState.collectionLabel}
@@ -673,7 +823,8 @@ export default function App() {
                 commentsOpen={Boolean(commentsSheet)}
                 pausedByOverlay={isFeedPausedByOverlay}
                 showNavigationControls={interfacePrefs.accessibleNavigation}
-                tutorialOpen={tutorialOpen}
+                visualIntroActive={visualIntroActive && isFeedActive && !isFeedPausedByOverlay}
+                onDismissVisualIntro={handleDismissVisualIntro}
                 onSwipeUp={handleSwipeUp}
                 onSwipeDown={handleSwipeDown}
                 onSwipeLeft={handleSwipeLeft}
@@ -686,7 +837,7 @@ export default function App() {
                   handleOpenComments(
                     activeFeedPlace.id,
                     activeFeedPlace.title,
-                    activeFeedPlace.video?.youtubeId
+                    activeFeedPlace.video?.youtubeId || activeFeedPlace.video?.id
                   );
                 }}
                 onOpenContextualSearch={() => openSearch('', true)}
@@ -695,9 +846,6 @@ export default function App() {
                   setCompatSheet({ place, variant: 'feed' })
                 }
                 onOpenExperienceProfiles={() => setProfilesSheetOpen(true)}
-                onOpenRegistration={() =>
-                  setRegistrationGate({ open: true, reason: 'manual' })
-                }
                 onShare={handleShare}
               />
             )}
@@ -792,6 +940,9 @@ export default function App() {
               <UserProfileTabView
                 visitorSession={visitorSession}
                 activeProfile={activeExperienceProfile}
+                permissions={personalPermissions}
+                authorizedAssistants={authorizedAssistants}
+                demoPreview={demoPreview}
                 savedCount={savedIds.length}
                 likedCount={likedIds.length}
                 interfacePrefs={interfacePrefs}
@@ -829,7 +980,19 @@ export default function App() {
                 onOpenExperienceProfiles={() => setProfilesSheetOpen(true)}
                 onOpenPreferences={() => setMobileTab('preferencias')}
                 onOpenCommunityHub={(tab) => setCommunityHub({ open: true, tab })}
-                onOpenSpeech={() => setSpeechSheetOpen(true)}
+                onOpenVideosStudio={handleOpenVideosStudio}
+                onOpenSpeech={handleOpenSpeechStudio}
+                onOpenPersonalResults={() =>
+                  showToast('Métricas personales disponibles al publicar videos en Bloque 02')
+                }
+                onOpenPrivateAssistant={(ast) => setActivePrivateAssistant(ast)}
+                onOpenPlanComparison={() => setPlanComparisonOpen(true)}
+                onUpdateDemoPreview={(next) => {
+                  setDemoPreview(next);
+                  saveStudioDemoPreviewState(next);
+                  setQuotaVersion((v) => v + 1);
+                }}
+                onReplayVisualIntro={handleReplayVisualIntro}
                 onOpenTutorial={handleOpenTutorialFromHelp}
                 onSwitchWorkspace={setWorkspace}
               />
@@ -917,8 +1080,39 @@ export default function App() {
 
             <D10SpeechSheet
               open={speechSheetOpen}
+              permissions={personalPermissions}
+              onQuotaUpdated={() => setQuotaVersion((v) => v + 1)}
+              onSendAudioToVideos={(payload) => {
+                setSpeechSheetOpen(false);
+                setVideosStudio({ open: true, initialTab: 'edicion' });
+                showToast(`Referencia de voz "${payload.title}" lista en VIDEOS`);
+              }}
               onClose={() => setSpeechSheetOpen(false)}
               onNotify={showToast}
+            />
+
+            <VideosStudioSheet
+              open={videosStudio.open}
+              initialTab={videosStudio.initialTab}
+              permissions={personalPermissions}
+              onQuotaUpdated={() => setQuotaVersion((v) => v + 1)}
+              onTestHtml5InFeed={handleTestHtml5InFeed}
+              onClose={() => setVideosStudio((prev) => ({ ...prev, open: false }))}
+              onNotify={showToast}
+            />
+
+            <PrivateAssistantSheet
+              open={Boolean(activePrivateAssistant)}
+              assistant={activePrivateAssistant}
+              currentUserId={visitorSession.user?.id || 'demo-guest-user'}
+              onClose={() => setActivePrivateAssistant(null)}
+              onNotify={showToast}
+            />
+
+            <PlanComparisonSheet
+              open={planComparisonOpen}
+              currentPlan={personalPermissions.plan}
+              onClose={() => setPlanComparisonOpen(false)}
             />
 
             <CommunityHubSheet
@@ -926,6 +1120,11 @@ export default function App() {
               initialTab={communityHub.tab}
               initialPlaceId={communityHub.placeId}
               isRegistered={visitorRegistered}
+              currentUsername={visitorSession.user?.username || 'visitante'}
+              onSelectPlace={(placeId) => {
+                setCommunityHub((prev) => ({ ...prev, open: false }));
+                openProfile(placeId, 'guardados');
+              }}
               onRequireRegistration={(reason) => {
                 setCommunityHub((prev) => ({ ...prev, open: false }));
                 setRegistrationGate({ open: true, reason });

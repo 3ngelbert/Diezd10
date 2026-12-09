@@ -3,7 +3,6 @@ import {
   buildWhatsAppActivationPayload,
   checkUsernameAvailability,
   createActivationReference,
-  FREE_VISITOR_CONTENT_LIMIT,
   PendingWhatsAppRegistration,
   sanitizeUsername,
   validateWhatsAppNumber,
@@ -38,13 +37,24 @@ const STATE_LABELS: Record<WhatsAppAuthState, string> = {
   error: 'Error y reintento',
 };
 
+const COUNTRY_PREFIXES = [
+  { code: '+52', label: 'México (+52)' },
+  { code: '+1', label: 'EE. UU. / Canadá (+1)' },
+  { code: '+34', label: 'España (+34)' },
+  { code: '+57', label: 'Colombia (+57)' },
+  { code: '+54', label: 'Argentina (+54)' },
+  { code: '+56', label: 'Chile (+56)' },
+  { code: '+51', label: 'Perú (+51)' },
+];
+
 const REASON_COPY: Record<
   RegistrationGateReason,
   { title: string; subtitle: string }
 > = {
   'content-limit': {
     title: 'Continúa descubriendo Diezd10',
-    subtitle: `Ya exploraste ${FREE_VISITOR_CONTENT_LIMIT} contenidos distintos como visitante. Activa tu cuenta para ver más lugares y experiencias.`,
+    subtitle:
+      'Activa tu cuenta gratuita por WhatsApp para seguir explorando nuevas recomendaciones, guardar favoritos y participar en la comunidad.',
   },
   save: {
     title: 'Regístrate para guardar lugares',
@@ -73,6 +83,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   onNotify,
 }) => {
   const [fullName, setFullName] = useState(session.pending?.fullName || '');
+  const [countryPrefix, setCountryPrefix] = useState('+52');
   const [whatsappNumber, setWhatsappNumber] = useState(
     session.pending?.whatsappNumber || ''
   );
@@ -131,7 +142,10 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       return;
     }
 
-    const phoneValidation = validateWhatsAppNumber(whatsappNumber);
+    const combinedNumber = whatsappNumber.trim().startsWith('+')
+      ? whatsappNumber.trim()
+      : `${countryPrefix}${whatsappNumber.replace(/\D/g, '')}`;
+    const phoneValidation = validateWhatsAppNumber(combinedNumber);
     if (!phoneValidation.valid) {
       setFormError(phoneValidation.message || 'Número de WhatsApp inválido.');
       return;
@@ -361,17 +375,31 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                   htmlFor="reg-whatsapp"
                   className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
                 >
-                  Número de WhatsApp
+                  País y número de WhatsApp
                 </label>
-                <input
-                  id="reg-whatsapp"
-                  type="tel"
-                  required
-                  value={whatsappNumber}
-                  onChange={(e) => setWhatsappNumber(e.target.value)}
-                  placeholder="+52 473 123 4567"
-                  className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
-                />
+                <div className="flex gap-2">
+                  <select
+                    aria-label="Prefijo de país"
+                    value={countryPrefix}
+                    onChange={(e) => setCountryPrefix(e.target.value)}
+                    className="w-[140px] shrink-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-2.5 py-2.5 text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                  >
+                    {COUNTRY_PREFIXES.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    id="reg-whatsapp"
+                    type="tel"
+                    required
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    placeholder="473 123 4567"
+                    className="flex-1 min-w-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                  />
+                </div>
               </div>
 
               <div>

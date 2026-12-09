@@ -8,13 +8,22 @@ export type PlaceCategory =
   | 'Servicios'
   | 'Blogs';
 
+export type VideoProvider = 'youtube' | 'html5' | 'facebook' | 'tiktok' | 'none';
+
 export interface VideoSource {
-  provider: 'youtube' | 'none';
+  id?: string;
+  provider: VideoProvider;
   youtubeId?: string;
+  originalUrl?: string;
+  playbackUrl?: string;
+  externalId?: string;
   videoUrl?: string;
   embedUrl?: string;
   thumbnailUrl?: string;
   durationSeconds?: number;
+  availabilityStatus?: 'available' | 'pending' | 'restricted' | 'error';
+  authorizationType?: 'official_embed' | 'owner_authorized' | 'local_demo' | 'r2_prepared';
+  profileId?: string;
 }
 
 export interface RelatedVideo {

@@ -228,6 +228,22 @@
   animation: d10-slide-right 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes d10-intro-nudge-kf {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-16px);
+  }
+  70% {
+    transform: translateY(0);
+  }
+}
+
+.d10-intro-nudge {
+  animation: d10-intro-nudge-kf 1650ms cubic-bezier(0.16, 1, 0.3, 1) 1 300ms;
+}
+
 .nav-active-pill {
   background: linear-gradient(90deg, rgba(255, 77, 90, 0.28) 0%, rgba(255, 77, 90, 0.08) 100%);
   border-left: 3px solid #FF4D5A;
