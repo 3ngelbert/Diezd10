@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DISCOVERY_PLACES, DiscoveryPlace } from './data/diezd10Data';
 import {
+  evaluatePlaceCompatibility,
+  PlaceCompatibilityEvaluation,
+} from './services/compatibilityEngine';
+import {
   createInitialNavigationState,
   DiscoveryNavigationState,
   exploreContextualZone,
@@ -11,6 +15,34 @@ import {
   resetToGeneralFeed,
 } from './services/discoveryNavigationService';
 import { getCommentCount } from './services/commentsService';
+import {
+  BUILT_IN_EXPERIENCE_PROFILES,
+  ExperienceProfile,
+  loadActiveProfileId,
+  loadExperienceProfiles,
+  mergeEffectivePreferences,
+  saveActiveProfileId,
+  saveExperienceProfiles,
+} from './services/experienceProfilesService';
+import {
+  applyInterfacePreferencesToDom,
+  DiscoveryPreferencesMap,
+  InterfacePreferences,
+  loadDiscoveryPreferences,
+  loadInterfacePreferences,
+  PreferenceLevel,
+  saveDiscoveryPreferences,
+  saveInterfacePreferences,
+  toNavigationDiscoveryPreferences,
+} from './services/preferencesService';
+import {
+  evaluateContentAccess,
+  FREE_VISITOR_CONTENT_LIMIT,
+  isVisitorRegistered,
+  loadVisitorSession,
+  saveVisitorSession,
+  VisitorSessionSnapshot,
+} from './services/visitorAuthService';
 import { DiscoveryFeedView } from './components/mobile/DiscoveryFeedView';
 import { SearchResultsView } from './components/mobile/SearchResultsView';
 import { PublicProfileView } from './components/mobile/PublicProfileView';
@@ -24,9 +56,18 @@ import { AssistantSheet } from './components/mobile/AssistantSheet';
 import { CommentsSheet } from './components/mobile/CommentsSheet';
 import { NavigationTutorialOverlay } from './components/mobile/NavigationTutorialOverlay';
 import {
+  RegistrationGateReason,
+  RegistrationGateSheet,
+} from './components/mobile/RegistrationGateSheet';
+import { ExperienceProfilesSheet } from './components/mobile/ExperienceProfilesModal';
+import { D10SpeechSheet } from './components/mobile/D10SpeechSheet';
+import {
+  CommunityHubSheet,
+  CommunityHubTab,
+} from './components/mobile/CommunityHubSheet';
+import {
   PreferencesView,
   SavedPlacesView,
-  UserPreferences,
   UserProfileTabView,
 } from './components/mobile/MobileSecondaryViews';
 import { BusinessDashboard } from './components/business/BusinessDashboard';
@@ -36,27 +77,7 @@ type WorkspaceMode = 'mobile' | 'business' | 'admin';
 type MobileScreen = 'feed' | 'search' | 'profile';
 type ProfileReturnTarget = 'feed' | 'search' | 'guardados';
 
-interface AccessibilityPrefs {
-  showNavigationControls: boolean;
-  largeText: boolean;
-}
-
-const ACCESSIBILITY_STORAGE_KEY = 'd10_accessibility_prefs';
 const NAV_TUTORIAL_DISMISSED_KEY = 'd10_nav_tutorial_dismissed';
-
-const DEFAULT_PREFS: UserPreferences = {
-  accessibleRoutes: true,
-  quietSpaces: true,
-  audioDescription: true,
-  brailleMenus: false,
-  outdoorMiradores: true,
-  culturalEvents: true,
-};
-
-const DEFAULT_ACCESSIBILITY: AccessibilityPrefs = {
-  showNavigationControls: false,
-  largeText: false,
-};
 
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceMode>('mobile');
@@ -94,23 +115,50 @@ export default function App() {
     }
   });
 
-  const [prefs, setPrefs] = useState<UserPreferences>(() => {
-    try {
-      const raw = localStorage.getItem('d10_prefs');
-      return raw ? JSON.parse(raw) : DEFAULT_PREFS;
-    } catch {
-      return DEFAULT_PREFS;
+  const [interfacePrefs, setInterfacePrefs] = useState<InterfacePreferences>(() =>
+    loadInterfacePreferences()
+  );
+  const [personalDiscoveryPrefs, setPersonalDiscoveryPrefs] =
+    useState<DiscoveryPreferencesMap>(() => loadDiscoveryPreferences());
+
+  const [experienceProfiles, setExperienceProfiles] = useState<ExperienceProfile[]>(() =>
+    loadExperienceProfiles()
+  );
+  const [activeProfileId, setActiveProfileId] = useState<string>(() =>
+    loadActiveProfileId(loadExperienceProfiles())
+  );
+
+  const [visitorSession, setVisitorSession] = useState<VisitorSessionSnapshot>(() => {
+    const loaded = loadVisitorSession();
+    const initialFeedId = getGeneralFeed(DISCOVERY_PLACES)[0]?.id;
+    if (
+      initialFeedId &&
+      loaded.viewedContentIds.length === 0 &&
+      !isVisitorRegistered(loaded)
+    ) {
+      const access = evaluateContentAccess(loaded, initialFeedId);
+      const seeded: VisitorSessionSnapshot = {
+        ...loaded,
+        viewedContentIds: access.nextViewedIds,
+      };
+      saveVisitorSession(seeded);
+      return seeded;
     }
+    return loaded;
   });
 
-  const [accessibility, setAccessibility] = useState<AccessibilityPrefs>(() => {
-    try {
-      const raw = localStorage.getItem(ACCESSIBILITY_STORAGE_KEY);
-      return raw ? { ...DEFAULT_ACCESSIBILITY, ...JSON.parse(raw) } : DEFAULT_ACCESSIBILITY;
-    } catch {
-      return DEFAULT_ACCESSIBILITY;
-    }
-  });
+  const [registrationGate, setRegistrationGate] = useState<{
+    open: boolean;
+    reason: RegistrationGateReason;
+  }>({ open: false, reason: 'manual' });
+
+  const [profilesSheetOpen, setProfilesSheetOpen] = useState(false);
+  const [speechSheetOpen, setSpeechSheetOpen] = useState(false);
+  const [communityHub, setCommunityHub] = useState<{
+    open: boolean;
+    tab: CommunityHubTab;
+    placeId?: string;
+  }>({ open: false, tab: 'evidencias' });
 
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
@@ -158,21 +206,21 @@ export default function App() {
   }, [savedIds]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('d10_prefs', JSON.stringify(prefs));
-    } catch {
-      // ignore storage errors
-    }
-  }, [prefs]);
+    saveInterfacePreferences(interfacePrefs);
+    applyInterfacePreferencesToDom(interfacePrefs);
+  }, [interfacePrefs]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(ACCESSIBILITY_STORAGE_KEY, JSON.stringify(accessibility));
-    } catch {
-      // ignore storage errors
-    }
-    document.documentElement.dataset.d10Text = accessibility.largeText ? 'large' : 'default';
-  }, [accessibility]);
+    saveDiscoveryPreferences(personalDiscoveryPrefs);
+  }, [personalDiscoveryPrefs]);
+
+  useEffect(() => {
+    saveExperienceProfiles(experienceProfiles);
+  }, [experienceProfiles]);
+
+  useEffect(() => {
+    saveVisitorSession(visitorSession);
+  }, [visitorSession]);
 
   useEffect(() => {
     return () => {
@@ -208,6 +256,61 @@ export default function App() {
     }, 1500);
   }, []);
 
+  const activeExperienceProfile = useMemo(
+    () =>
+      experienceProfiles.find((p) => p.id === activeProfileId) ||
+      experienceProfiles[0] ||
+      BUILT_IN_EXPERIENCE_PROFILES[0],
+    [experienceProfiles, activeProfileId]
+  );
+
+  const { effectivePrefs, protectedPersonalIndispensableIds } = useMemo(
+    () => mergeEffectivePreferences(personalDiscoveryPrefs, activeExperienceProfile),
+    [personalDiscoveryPrefs, activeExperienceProfile]
+  );
+
+  const navigationDiscoveryPrefs = useMemo(
+    () => toNavigationDiscoveryPreferences(effectivePrefs),
+    [effectivePrefs]
+  );
+
+  const compatibilityByPlaceId = useMemo(() => {
+    const map: Record<string, PlaceCompatibilityEvaluation> = {};
+    for (const item of DISCOVERY_PLACES) {
+      map[item.id] = evaluatePlaceCompatibility(
+        item,
+        personalDiscoveryPrefs,
+        activeExperienceProfile
+      );
+    }
+    return map;
+  }, [personalDiscoveryPrefs, activeExperienceProfile]);
+
+  const visitorRegistered = isVisitorRegistered(visitorSession);
+
+  /**
+   * Evalúa si el visitante puede consultar un contenido distinto sin bloquear
+   * el video de YouTube que ya está seleccionado ni consumir otra vista al abrir
+   * el perfil del contenido actual o ya consultado.
+   */
+  const attemptContentAccess = useCallback(
+    (targetContentId: string): boolean => {
+      const access = evaluateContentAccess(visitorSession, targetContentId);
+      if (!access.allowed) {
+        setRegistrationGate({ open: true, reason: 'content-limit' });
+        return false;
+      }
+      if (!access.alreadyViewed) {
+        setVisitorSession((prev) => ({
+          ...prev,
+          viewedContentIds: access.nextViewedIds,
+        }));
+      }
+      return true;
+    },
+    [visitorSession]
+  );
+
   const generalFeed = useMemo(() => getGeneralFeed(DISCOVERY_PLACES), []);
   const activeFeedPlace = useMemo(
     () => generalFeed.find((p) => p.id === navState.activePlaceId) || generalFeed[0],
@@ -222,27 +325,43 @@ export default function App() {
 
   const handleSwipeUp = useCallback(() => {
     const result = getNextContent(navState, DISCOVERY_PLACES);
+    if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
+      return;
+    }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, showDirectionalNotice]);
+  }, [navState, attemptContentAccess, showDirectionalNotice]);
 
   const handleSwipeDown = useCallback(() => {
     const result = getPreviousContent(navState);
+    if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
+      return;
+    }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, showDirectionalNotice]);
+  }, [navState, attemptContentAccess, showDirectionalNotice]);
 
   const handleSwipeLeft = useCallback(() => {
     const result = exploreSameCategory(navState, DISCOVERY_PLACES);
+    if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
+      return;
+    }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, showDirectionalNotice]);
+  }, [navState, attemptContentAccess, showDirectionalNotice]);
 
   const handleSwipeRight = useCallback(() => {
-    const result = exploreContextualZone(navState, prefs, DISCOVERY_PLACES);
+    const result = exploreContextualZone(
+      navState,
+      navigationDiscoveryPrefs,
+      DISCOVERY_PLACES
+    );
+    if (result.changed && !attemptContentAccess(result.state.activePlaceId)) {
+      return;
+    }
     setNavState(result.state);
     showDirectionalNotice(result.notice);
-  }, [navState, prefs, showDirectionalNotice]);
+  }, [navState, navigationDiscoveryPrefs, attemptContentAccess, showDirectionalNotice]);
 
   const handleResetGeneralFeed = useCallback(() => {
     const result = resetToGeneralFeed(navState, DISCOVERY_PLACES);
@@ -257,6 +376,10 @@ export default function App() {
   };
 
   const toggleSave = (placeId: string) => {
+    if (!visitorRegistered) {
+      setRegistrationGate({ open: true, reason: 'save' });
+      return;
+    }
     setSavedIds((prev) => {
       const exists = prev.includes(placeId);
       const next = exists ? prev.filter((id) => id !== placeId) : [...prev, placeId];
@@ -272,12 +395,29 @@ export default function App() {
     showToast(`Enlace de "${place.title}" listo para compartir`);
   };
 
-  const openProfile = (placeId: string, returnTo: ProfileReturnTarget = 'feed') => {
-    setSelectedPlaceId(placeId);
-    setProfileReturnTo(returnTo);
-    setMobileTab('inicio');
-    setMobileScreen('profile');
-  };
+  const openProfile = useCallback(
+    (placeId: string, returnTo: ProfileReturnTarget = 'feed') => {
+      if (!attemptContentAccess(placeId)) {
+        return;
+      }
+      setSelectedPlaceId(placeId);
+      setProfileReturnTo(returnTo);
+      setMobileTab('inicio');
+      setMobileScreen('profile');
+    },
+    [attemptContentAccess]
+  );
+
+  const handleOpenComments = useCallback(
+    (profileId: string, placeTitle: string, contentId?: string) => {
+      if (!visitorRegistered) {
+        setRegistrationGate({ open: true, reason: 'comment' });
+        return;
+      }
+      setCommentsSheet({ profileId, contentId, placeTitle });
+    },
+    [visitorRegistered]
+  );
 
   const handleBackFromProfile = () => {
     if (profileReturnTo === 'guardados') {
@@ -328,6 +468,49 @@ export default function App() {
     setTutorialOpen(true);
   };
 
+  const handleSelectExperienceProfile = (profileId: string) => {
+    const chosen = experienceProfiles.find((p) => p.id === profileId);
+    if (!chosen) return;
+    setActiveProfileId(profileId);
+    saveActiveProfileId(profileId, chosen.isTemporary);
+    showToast(`Perfil activo: ${chosen.name} (compatibilidad recalculada)`);
+  };
+
+  const handleSaveExperienceProfile = (profile: ExperienceProfile) => {
+    setExperienceProfiles((prev) => {
+      const exists = prev.some((p) => p.id === profile.id);
+      return exists ? prev.map((p) => (p.id === profile.id ? profile : p)) : [...prev, profile];
+    });
+    setActiveProfileId(profile.id);
+    saveActiveProfileId(profile.id, profile.isTemporary);
+    showToast(
+      profile.isTemporary
+        ? `Perfil temporal "${profile.name}" activado para esta sesión`
+        : `Perfil "${profile.name}" guardado y activado`
+    );
+  };
+
+  const handleDeleteExperienceProfile = (profileId: string) => {
+    setExperienceProfiles((prev) => prev.filter((p) => p.id !== profileId));
+    if (activeProfileId === profileId) {
+      const fallback = BUILT_IN_EXPERIENCE_PROFILES[0];
+      setActiveProfileId(fallback.id);
+      saveActiveProfileId(fallback.id, false);
+    }
+    showToast('Perfil eliminado');
+  };
+
+  const handleChangeInterfacePref = <K extends keyof InterfacePreferences>(
+    key: K,
+    value: InterfacePreferences[K]
+  ) => {
+    setInterfacePrefs((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleChangeDiscoveryPref = (criterionId: string, level: PreferenceLevel) => {
+    setPersonalDiscoveryPrefs((prev) => ({ ...prev, [criterionId]: level }));
+  };
+
   const activeProfilePlace =
     DISCOVERY_PLACES.find((p) => p.id === selectedPlaceId) || DISCOVERY_PLACES[0];
 
@@ -335,10 +518,20 @@ export default function App() {
     workspace === 'mobile' && mobileTab === 'inicio' && mobileScreen === 'feed';
 
   const isFeedPausedByOverlay =
-    assistantSheet.open || Boolean(commentsSheet) || Boolean(compatSheet);
+    assistantSheet.open ||
+    Boolean(commentsSheet) ||
+    Boolean(compatSheet) ||
+    registrationGate.open ||
+    profilesSheetOpen ||
+    speechSheetOpen ||
+    communityHub.open;
 
   const assistantContextPlace =
     mobileScreen === 'profile' ? activeProfilePlace : activeFeedPlace || DISCOVERY_PLACES[0];
+
+  const compatPlaceEvaluation = compatSheet
+    ? compatibilityByPlaceId[compatSheet.place.id]
+    : null;
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#121214]">
@@ -460,6 +653,16 @@ export default function App() {
             {mobileTab === 'inicio' && mobileScreen === 'feed' && (
               <DiscoveryFeedView
                 place={activeFeedPlace}
+                compatibility={
+                  activeFeedPlace ? compatibilityByPlaceId[activeFeedPlace.id] : undefined
+                }
+                activeProfileName={activeExperienceProfile.name}
+                interfacePrefs={interfacePrefs}
+                visitorQuota={{
+                  isRegistered: visitorRegistered,
+                  used: visitorSession.viewedContentIds.length,
+                  limit: FREE_VISITOR_CONTENT_LIMIT,
+                }}
                 active={isFeedActive}
                 mode={navState.mode}
                 collectionLabel={navState.collectionLabel}
@@ -469,7 +672,7 @@ export default function App() {
                 commentCount={activeFeedCommentCount}
                 commentsOpen={Boolean(commentsSheet)}
                 pausedByOverlay={isFeedPausedByOverlay}
-                showNavigationControls={accessibility.showNavigationControls}
+                showNavigationControls={interfacePrefs.accessibleNavigation}
                 tutorialOpen={tutorialOpen}
                 onSwipeUp={handleSwipeUp}
                 onSwipeDown={handleSwipeDown}
@@ -480,16 +683,20 @@ export default function App() {
                 onToggleSave={toggleSave}
                 onOpenComments={() => {
                   if (!activeFeedPlace) return;
-                  setCommentsSheet({
-                    profileId: activeFeedPlace.id,
-                    contentId: activeFeedPlace.video?.youtubeId,
-                    placeTitle: activeFeedPlace.title,
-                  });
+                  handleOpenComments(
+                    activeFeedPlace.id,
+                    activeFeedPlace.title,
+                    activeFeedPlace.video?.youtubeId
+                  );
                 }}
                 onOpenContextualSearch={() => openSearch('', true)}
                 onOpenProfile={(placeId) => openProfile(placeId, 'feed')}
                 onOpenCompatibility={(place) =>
                   setCompatSheet({ place, variant: 'feed' })
+                }
+                onOpenExperienceProfiles={() => setProfilesSheetOpen(true)}
+                onOpenRegistration={() =>
+                  setRegistrationGate({ open: true, reason: 'manual' })
                 }
                 onShare={handleShare}
               />
@@ -498,6 +705,8 @@ export default function App() {
             {mobileTab === 'inicio' && mobileScreen === 'search' && (
               <SearchResultsView
                 places={DISCOVERY_PLACES}
+                compatibilityByPlaceId={compatibilityByPlaceId}
+                activeProfileName={activeExperienceProfile.name}
                 query={searchQuery}
                 savedIds={savedIds}
                 focusTrigger={searchFocusTrigger}
@@ -508,12 +717,16 @@ export default function App() {
                 onOpenCompatibility={(place) =>
                   setCompatSheet({ place, variant: 'feed' })
                 }
+                onOpenProfiles={() => setProfilesSheetOpen(true)}
               />
             )}
 
             {mobileTab === 'inicio' && mobileScreen === 'profile' && (
               <PublicProfileView
                 place={activeProfilePlace}
+                compatibility={compatibilityByPlaceId[activeProfilePlace.id]}
+                activeProfileName={activeExperienceProfile.name}
+                readAloudEnabled={interfacePrefs.readAloud}
                 isLiked={likedIds.includes(activeProfilePlace.id)}
                 isSaved={savedIds.includes(activeProfilePlace.id)}
                 commentsVersion={commentsVersion}
@@ -524,11 +737,15 @@ export default function App() {
                   setCompatSheet({ place, variant: 'profile' })
                 }
                 onOpenComments={(contentId) =>
-                  setCommentsSheet({
-                    profileId: activeProfilePlace.id,
-                    contentId,
-                    placeTitle: activeProfilePlace.title,
-                  })
+                  handleOpenComments(
+                    activeProfilePlace.id,
+                    activeProfilePlace.title,
+                    contentId
+                  )
+                }
+                onOpenProfiles={() => setProfilesSheetOpen(true)}
+                onOpenEvidences={(placeId) =>
+                  setCommunityHub({ open: true, tab: 'evidencias', placeId })
                 }
                 onShare={handleShare}
                 onNotify={showToast}
@@ -537,10 +754,15 @@ export default function App() {
 
             {mobileTab === 'preferencias' && (
               <PreferencesView
-                prefs={prefs}
-                onTogglePref={(key) =>
-                  setPrefs((prev) => ({ ...prev, [key]: !prev[key] }))
-                }
+                interfacePrefs={interfacePrefs}
+                personalDiscoveryPrefs={personalDiscoveryPrefs}
+                experienceProfiles={experienceProfiles}
+                activeProfile={activeExperienceProfile}
+                protectedPersonalIndispensableIds={protectedPersonalIndispensableIds}
+                onChangeInterfacePref={handleChangeInterfacePref}
+                onChangeDiscoveryPref={handleChangeDiscoveryPref}
+                onSelectExperienceProfile={handleSelectExperienceProfile}
+                onOpenExperienceProfiles={() => setProfilesSheetOpen(true)}
                 onApplyAndSearch={() =>
                   openSearch('¿Qué puedo hacer este fin de semana en Guanajuato?', false)
                 }
@@ -550,9 +772,15 @@ export default function App() {
             {mobileTab === 'guardados' && (
               <SavedPlacesView
                 places={DISCOVERY_PLACES}
+                compatibilityByPlaceId={compatibilityByPlaceId}
                 savedIds={savedIds}
+                isRegistered={visitorRegistered}
+                onRequireRegistration={() =>
+                  setRegistrationGate({ open: true, reason: 'save' })
+                }
                 onSelectPlace={(placeId) => openProfile(placeId, 'guardados')}
                 onRemoveSaved={toggleSave}
+                onOpenCommunityHub={(tab) => setCommunityHub({ open: true, tab })}
                 onExplore={() => {
                   setMobileTab('inicio');
                   setMobileScreen('search');
@@ -562,23 +790,46 @@ export default function App() {
 
             {mobileTab === 'perfil' && (
               <UserProfileTabView
+                visitorSession={visitorSession}
+                activeProfile={activeExperienceProfile}
                 savedCount={savedIds.length}
                 likedCount={likedIds.length}
-                showNavigationControls={accessibility.showNavigationControls}
-                largeText={accessibility.largeText}
-                onToggleShowNavigationControls={() =>
-                  setAccessibility((prev) => ({
-                    ...prev,
-                    showNavigationControls: !prev.showNavigationControls,
-                  }))
+                interfacePrefs={interfacePrefs}
+                onToggleAccessibleNavigation={() =>
+                  handleChangeInterfacePref(
+                    'accessibleNavigation',
+                    !interfacePrefs.accessibleNavigation
+                  )
                 }
-                onToggleLargeText={() =>
-                  setAccessibility((prev) => ({
-                    ...prev,
-                    largeText: !prev.largeText,
-                  }))
+                onCycleTextSize={() => {
+                  const next =
+                    interfacePrefs.textSize === 'normal'
+                      ? 'large'
+                      : interfacePrefs.textSize === 'large'
+                      ? 'xlarge'
+                      : 'normal';
+                  handleChangeInterfacePref('textSize', next);
+                }}
+                onToggleHighContrast={() =>
+                  handleChangeInterfacePref('highContrast', !interfacePrefs.highContrast)
                 }
+                onOpenRegistration={() =>
+                  setRegistrationGate({ open: true, reason: 'manual' })
+                }
+                onResetDemoSession={() => {
+                  setVisitorSession((prev) => ({
+                    ...prev,
+                    authState: 'visitor',
+                    user: null,
+                    pending: null,
+                    lastError: null,
+                  }));
+                  showToast('Sesión demo cerrada · Modo visitante activo');
+                }}
+                onOpenExperienceProfiles={() => setProfilesSheetOpen(true)}
                 onOpenPreferences={() => setMobileTab('preferencias')}
+                onOpenCommunityHub={(tab) => setCommunityHub({ open: true, tab })}
+                onOpenSpeech={() => setSpeechSheetOpen(true)}
                 onOpenTutorial={handleOpenTutorialFromHelp}
                 onSwitchWorkspace={setWorkspace}
               />
@@ -600,12 +851,14 @@ export default function App() {
             />
 
             <NavigationTutorialOverlay
-              open={tutorialOpen && isFeedActive && !assistantSheet.open && !commentsSheet && !compatSheet}
+              open={tutorialOpen && isFeedActive && !isFeedPausedByOverlay}
               onClose={handleCloseTutorial}
             />
 
             <CompatibilitySheet
               place={compatSheet?.place || null}
+              evaluation={compatPlaceEvaluation}
+              activeProfileName={activeExperienceProfile.name}
               open={Boolean(compatSheet)}
               variant={compatSheet?.variant || 'feed'}
               onClose={() => setCompatSheet(null)}
@@ -629,6 +882,7 @@ export default function App() {
             <AssistantSheet
               open={assistantSheet.open}
               initialMode={assistantSheet.mode}
+              outputMode={interfacePrefs.assistantOutputMode}
               contextPlace={assistantContextPlace}
               onClose={() => {
                 setAssistantSheet((prev) => ({ ...prev, open: false }));
@@ -639,6 +893,45 @@ export default function App() {
                 openProfile(placeId, mobileScreen === 'search' ? 'search' : 'feed')
               }
               onVoiceStatusChange={setD10ButtonState}
+            />
+
+            <RegistrationGateSheet
+              open={registrationGate.open}
+              reason={registrationGate.reason}
+              session={visitorSession}
+              onUpdateSession={setVisitorSession}
+              onClose={() => setRegistrationGate((prev) => ({ ...prev, open: false }))}
+              onNotify={showToast}
+            />
+
+            <ExperienceProfilesSheet
+              open={profilesSheetOpen}
+              profiles={experienceProfiles}
+              activeProfileId={activeExperienceProfile.id}
+              personalPrefs={personalDiscoveryPrefs}
+              onSelectProfile={handleSelectExperienceProfile}
+              onSaveProfile={handleSaveExperienceProfile}
+              onDeleteProfile={handleDeleteExperienceProfile}
+              onClose={() => setProfilesSheetOpen(false)}
+            />
+
+            <D10SpeechSheet
+              open={speechSheetOpen}
+              onClose={() => setSpeechSheetOpen(false)}
+              onNotify={showToast}
+            />
+
+            <CommunityHubSheet
+              open={communityHub.open}
+              initialTab={communityHub.tab}
+              initialPlaceId={communityHub.placeId}
+              isRegistered={visitorRegistered}
+              onRequireRegistration={(reason) => {
+                setCommunityHub((prev) => ({ ...prev, open: false }));
+                setRegistrationGate({ open: true, reason });
+              }}
+              onClose={() => setCommunityHub((prev) => ({ ...prev, open: false }))}
+              onNotify={showToast}
             />
 
             {toast && (

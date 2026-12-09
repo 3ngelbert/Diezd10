@@ -7,12 +7,16 @@ import {
   formatRelativeCommentDate,
   getComments,
 } from '../../services/commentsService';
+import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { YouTubePlayer } from '../media/YouTubePlayer';
 import { SmartImage } from '../SmartImage';
 
 interface PublicProfileViewProps {
   place: DiscoveryPlace;
+  compatibility?: PlaceCompatibilityEvaluation;
+  activeProfileName?: string;
+  readAloudEnabled?: boolean;
   isLiked: boolean;
   isSaved: boolean;
   commentsVersion?: number;
@@ -21,6 +25,8 @@ interface PublicProfileViewProps {
   onToggleSave: (placeId: string) => void;
   onOpenCompatibility: (place: DiscoveryPlace) => void;
   onOpenComments: (contentId?: string) => void;
+  onOpenProfiles?: () => void;
+  onOpenEvidences?: (placeId: string) => void;
   onShare: (place: DiscoveryPlace) => void;
   onNotify: (message: string) => void;
 }
@@ -34,6 +40,9 @@ interface ActiveModalVideo {
 
 export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   place,
+  compatibility,
+  activeProfileName = 'Solo',
+  readAloudEnabled = false,
   isLiked,
   isSaved,
   commentsVersion = 0,
@@ -42,12 +51,15 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   onToggleSave,
   onOpenCompatibility,
   onOpenComments,
+  onOpenProfiles,
+  onOpenEvidences,
   onShare,
   onNotify,
 }) => {
   const [activeVideoModal, setActiveVideoModal] = useState<ActiveModalVideo | null>(null);
   const [modalPlayerState, setModalPlayerState] = useState<YouTubePlayerLifecycleState>('idle');
   const [showDirections, setShowDirections] = useState(false);
+  const [speakingProfile, setSpeakingProfile] = useState(false);
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -279,14 +291,14 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             'linear-gradient(to bottom, rgba(247, 247, 248, 0) 0px, rgba(247, 247, 248, 0.86) 24px, #F7F7F8 52px)',
         }}
       >
-        {/* Distintivo D10 flotante sobre la transición portada / ficha descriptiva */}
+        {/* Distintivo D10 flotante: información verificada vs pendiente (separado de compatibilidad personal) */}
         <div className="-mt-[48px] self-start z-30">
           <button
             type="button"
             onClick={() => onOpenCompatibility(place)}
             aria-haspopup="dialog"
-            aria-label="Distintivo D10. Toca para ver el detalle de compatibilidad."
-            className="d10-capsule inline-flex items-center gap-2 h-12 min-w-[210px] px-2.5 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+            aria-label="Distintivo D10. Toca para ver el detalle de verificación y compatibilidad."
+            className="d10-capsule inline-flex items-center gap-2 h-12 min-w-[218px] px-2.5 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
           >
             <span className="d10-circle w-8 h-8 rounded-full bg-[#BE1F23] inline-flex items-center justify-center shrink-0">
               <img
@@ -298,10 +310,14 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             </span>
             <span className="flex flex-col text-left gap-1 min-w-0 flex-1">
               <span className="font-body text-[12px] font-bold text-[#202024]">
-                Distintivo D10
+                {place.characteristics.accessConfirmed
+                  ? 'Distintivo D10 · Verificado'
+                  : 'Distintivo D10 · Pendiente'}
               </span>
               <span className="font-body text-[10.5px] font-medium text-[#95545C]">
-                {place.isDemoMetrics ? 'Compatibilidad (demo)' : 'Recomendado para ti'}
+                {place.characteristics.accessConfirmed
+                  ? 'Datos de acceso confirmados'
+                  : 'Información del lugar por confirmar'}
               </span>
             </span>
             <svg
@@ -321,7 +337,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
           </button>
         </div>
 
-        {/* Información principal + Indicador D10 de compatibilidad */}
+        {/* Información principal + Indicador D10 de compatibilidad personal */}
         <section aria-label="Resumen del lugar y compatibilidad" className="flex flex-col gap-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1 min-w-0 flex flex-col gap-1">
@@ -352,11 +368,12 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             </div>
 
             <CompatibilityRing
-              score={place.score}
+              score={compatibility?.score ?? place.score}
+              status={compatibility?.status}
               size="lg"
               theme="light"
               onClick={() => onOpenCompatibility(place)}
-              ariaLabel={`${place.score}% de compatibilidad D10 de demostración. Toca para ver razones y datos pendientes.`}
+              ariaLabel={`${compatibility?.score ?? place.score}% de compatibilidad personal D10 (${compatibility?.statusLabel || 'Compatibilidad declarada'}). Toca para ver detalles.`}
             />
           </div>
 
@@ -364,34 +381,74 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             {place.fullDesc}
           </p>
 
+          {readAloudEnabled &&
+            typeof window !== 'undefined' &&
+            'speechSynthesis' in window && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (speakingProfile) {
+                    window.speechSynthesis.cancel();
+                    setSpeakingProfile(false);
+                    return;
+                  }
+                  window.speechSynthesis.cancel();
+                  const utterance = new SpeechSynthesisUtterance(
+                    `${place.title}. ${place.fullDesc}. ${place.characteristics.accessInfo}`
+                  );
+                  utterance.lang = 'es-MX';
+                  utterance.onend = () => setSpeakingProfile(false);
+                  utterance.onerror = () => setSpeakingProfile(false);
+                  setSpeakingProfile(true);
+                  window.speechSynthesis.speak(utterance);
+                }}
+                className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E4E4E7] text-[12px] font-semibold text-[#121214] hover:border-[#FF4D5A]"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {speakingProfile ? 'stop_circle' : 'volume_up'}
+                </span>
+                <span>{speakingProfile ? 'Detener lectura' : 'Escuchar descripción'}</span>
+              </button>
+            )}
+
           {place.tags && place.tags.length > 0 && (
             <p className="font-body text-[12px] text-[#52525B]">
               {place.tags.join(' · ')}
             </p>
           )}
 
-          <button
-            type="button"
-            onClick={() => onOpenCompatibility(place)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FFF0F1] border border-[#FF4D5A]/35 text-[#121214] hover:bg-[#FF4D5A]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[14px] text-[#FF4D5A]" aria-hidden="true">
-                verified
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenCompatibility(place)}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FFF0F1] border border-[#FF4D5A]/35 text-[#121214] hover:bg-[#FF4D5A]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="material-symbols-outlined text-[14px] text-[#FF4D5A]" aria-hidden="true">
+                  verified
+                </span>
+                <span className="font-body text-[12px] font-semibold text-[#121214] truncate">
+                  {compatibility?.statusLabel || 'Compatibilidad declarada'} ({compatibility?.score ?? place.score}%)
+                </span>
               </span>
-              <span className="font-body text-[12px] font-semibold text-[#121214]">
-                {place.isDemoMetrics
-                  ? 'Compatibilidad ilustrativa (demo)'
-                  : 'Coincide con tus intereses'}
+              <span className="inline-flex items-center gap-0.5 font-body text-[11px] font-semibold text-[#52525B] shrink-0">
+                <span>Ver detalles</span>
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  chevron_right
+                </span>
               </span>
-            </span>
-            <span className="inline-flex items-center gap-0.5 font-body text-[11px] font-semibold text-[#52525B]">
-              <span>Ver detalles</span>
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                chevron_right
-              </span>
-            </span>
-          </button>
+            </button>
+
+            {onOpenProfiles && (
+              <button
+                type="button"
+                onClick={onOpenProfiles}
+                className="self-start font-body text-[11.5px] font-semibold text-[#BE1F23] hover:underline"
+              >
+                Evaluado con perfil de experiencia: {activeProfileName} (Cambiar)
+              </button>
+            )}
+          </div>
         </section>
 
         {/* Quick Actions Bar */}
@@ -826,6 +883,15 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             >
               Compartir información
             </button>
+            {onOpenEvidences && (
+              <button
+                type="button"
+                onClick={() => onOpenEvidences(place.id)}
+                className="w-full py-2 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] font-body text-[12.5px] font-semibold hover:border-[#FF4D5A]"
+              >
+                Aportar evidencia de accesibilidad
+              </button>
+            )}
           </div>
         </section>
       </main>

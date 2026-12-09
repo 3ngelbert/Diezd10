@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { D10_IMAGES, DISCOVERY_PLACES, DiscoveryPlace } from '../../data/diezd10Data';
 import { AssistantVoiceStatus, useVoiceAssistant } from '../../hooks/useVoiceAssistant';
+import { AssistantOutputMode } from '../../services/preferencesService';
 import { D10ButtonState } from './MobileBottomNav';
 
 interface AssistantMessage {
@@ -15,6 +16,7 @@ interface AssistantMessage {
 interface AssistantSheetProps {
   open: boolean;
   initialMode: 'text' | 'voice';
+  outputMode?: AssistantOutputMode;
   contextPlace?: DiscoveryPlace | null;
   onClose: () => void;
   onOpenSearch: (query: string) => void;
@@ -106,6 +108,7 @@ function buildAssistantReply(
 export const AssistantSheet: React.FC<AssistantSheetProps> = ({
   open,
   initialMode,
+  outputMode = 'text',
   contextPlace,
   onClose,
   onOpenSearch,
@@ -331,7 +334,10 @@ export const AssistantSheet: React.FC<AssistantSheetProps> = ({
     setAttachment(null);
     setFinalTranscript('');
 
-    if (speakResponse && speechSynthesisSupported) {
+    const shouldSpeak =
+      speakResponse || outputMode === 'audio' || outputMode === 'both';
+
+    if (shouldSpeak && speechSynthesisSupported) {
       speak(reply);
     } else if (speakResponse) {
       setVoiceStatus('idle');

@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { D10_IMAGES } from '../../data/diezd10Data';
+import { CompatibilityStatus } from '../../services/compatibilityEngine';
 
 interface TemporalDistintivoD10Props {
   triggerKey: string;
   score: number;
+  compatibilityStatusLabel?: string;
+  compatibilityStatus?: CompatibilityStatus;
+  verifiedInfoStatus?: 'verified' | 'pending';
   subtitle?: string;
   onOpenDetails: () => void;
 }
@@ -11,7 +15,9 @@ interface TemporalDistintivoD10Props {
 export const TemporalDistintivoD10: React.FC<TemporalDistintivoD10Props> = ({
   triggerKey,
   score,
-  subtitle = 'Recomendado para ti',
+  compatibilityStatusLabel = 'Compatibilidad declarada',
+  verifiedInfoStatus = 'pending',
+  subtitle,
   onOpenDetails,
 }) => {
   const [rendered, setRendered] = useState(true);
@@ -37,13 +43,18 @@ export const TemporalDistintivoD10: React.FC<TemporalDistintivoD10Props> = ({
 
   if (!rendered) return null;
 
+  const verifiedText =
+    verifiedInfoStatus === 'verified'
+      ? 'Información verificada'
+      : 'Info pendiente de verificar';
+
   return (
     <button
       type="button"
       onClick={onOpenDetails}
       aria-haspopup="dialog"
-      aria-label={`Distintivo D10: ${subtitle} (${score}%). Toca para abrir detalles.`}
-      className={`d10-capsule inline-flex items-center gap-2 h-10 px-2.5 pr-3 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] ${
+      aria-label={`Compatibilidad ${score}% (${compatibilityStatusLabel}). ${verifiedText}. Toca para abrir detalles.`}
+      className={`d10-capsule inline-flex items-center gap-2 h-11 px-2.5 pr-3 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] ${
         fadingOut
           ? 'opacity-0 scale-95 pointer-events-none'
           : 'opacity-100 scale-100'
@@ -58,11 +69,11 @@ export const TemporalDistintivoD10: React.FC<TemporalDistintivoD10Props> = ({
         />
       </span>
       <span className="flex flex-col text-left leading-none gap-0.5 min-w-0">
-        <span className="font-body text-[11.5px] font-bold text-[#202024] whitespace-nowrap">
-          Distintivo D10 · {score}%
+        <span className="font-body text-[11px] font-bold text-[#202024] whitespace-nowrap">
+          {compatibilityStatusLabel} · {score}%
         </span>
-        <span className="font-body text-[10px] font-medium text-[#95545C] truncate max-w-[165px]">
-          {subtitle}
+        <span className="font-body text-[10px] font-medium text-[#95545C] truncate max-w-[190px]">
+          {subtitle ? `${verifiedText} · ${subtitle}` : verifiedText}
         </span>
       </span>
     </button>

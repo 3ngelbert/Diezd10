@@ -1,14 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { D10_IMAGES, DiscoveryPlace } from '../../data/diezd10Data';
+import { DiscoveryPlace } from '../../data/diezd10Data';
 import { useDiscoveryGestures } from '../../hooks/useDiscoveryGestures';
 import { YouTubePlayerLifecycleState } from '../../hooks/useYouTubePlayer';
+import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
 import { DiscoveryMode } from '../../services/discoveryNavigationService';
+import { InterfacePreferences } from '../../services/preferencesService';
 import { YouTubePlayer, YouTubePlayerHandle } from '../media/YouTubePlayer';
 import { SmartImage } from '../SmartImage';
 import { TemporalDistintivoD10 } from './TemporalDistintivoD10';
 
 interface DiscoveryFeedViewProps {
   place: DiscoveryPlace | undefined;
+  compatibility?: PlaceCompatibilityEvaluation;
+  activeProfileName?: string;
+  interfacePrefs?: InterfacePreferences;
+  visitorQuota?: { isRegistered: boolean; used: number; limit: number };
   active: boolean;
   mode: DiscoveryMode;
   collectionLabel?: string;
@@ -31,6 +37,8 @@ interface DiscoveryFeedViewProps {
   onOpenContextualSearch: () => void;
   onOpenProfile: (placeId: string) => void;
   onOpenCompatibility: (place: DiscoveryPlace) => void;
+  onOpenExperienceProfiles?: () => void;
+  onOpenRegistration?: () => void;
   onShare: (place: DiscoveryPlace) => void;
   onPlaybackStateChange?: (isPlaying: boolean) => void;
 }
@@ -45,6 +53,10 @@ function formatMediaTime(seconds: number): string {
 
 export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
   place,
+  compatibility,
+  activeProfileName = 'Solo',
+  interfacePrefs,
+  visitorQuota,
   active,
   mode,
   collectionLabel,
@@ -67,15 +79,18 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
   onOpenContextualSearch,
   onOpenProfile,
   onOpenCompatibility,
+  onOpenExperienceProfiles,
+  onOpenRegistration,
   onShare,
   onPlaybackStateChange,
 }) => {
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(!(interfacePrefs?.soundEnabled ?? false));
   const [playerState, setPlayerState] = useState<YouTubePlayerLifecycleState>('idle');
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [beatActive, setBeatActive] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
+  const [readingAloud, setReadingAloud] = useState(false);
 
   const playerRef = useRef<YouTubePlayerHandle | null>(null);
   const wasPlayingBeforeOverlayRef = useRef(false);
@@ -94,12 +109,30 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
     });
 
   useEffect(() => {
+    if (interfacePrefs) {
+      setIsMuted(!interfacePrefs.soundEnabled);
+    }
+  }, [interfacePrefs?.soundEnabled]);
+
+  useEffect(() => {
     setPlayerState('idle');
     setCurrentTime(0);
     setDuration(0);
     setDescExpanded(false);
     wasPlayingBeforeOverlayRef.current = false;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setReadingAloud(false);
+    }
   }, [place?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const wasPaused = prevPausedByOverlayRef.current;
@@ -222,6 +255,17 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
             <span>General</span>
           </button>
         )}
+
+        {visitorQuota && !visitorQuota.isRegistered && onOpenRegistration && (
+          <button
+            type="button"
+            onClick={onOpenRegistration}
+            aria-label={`Exploración gratuita: ${visitorQuota.used} de ${visitorQuota.limit} contenidos. Toca para registrarte.`}
+            className="h-10 px-2.5 rounded-full bg-[#BE1F23]/90 border border-[#FFADB5]/50 text-white font-mono text-[11px] font-semibold shrink-0 whitespace-nowrap hover:bg-[#FF4D5A]"
+          >
+            {visitorQuota.used}/{visitorQuota.limit} gratis
+          </button>
+        )}
       </header>
 
       {/* Nivel 1: Escenario audiovisual protagonista 9:16 edge-to-edge */}
@@ -258,7 +302,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
               videoId={place.video.youtubeId}
               title={place.title}
               active={active}
-              autoplay={true}
+              autoplay={interfacePrefs?.autoplay ?? true}
               muted={isMuted}
               thumbnailUrl={place.video.thumbnailUrl || place.image}
               videoUrl={place.video.videoUrl}
@@ -283,8 +327,11 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
         <div className="absolute top-2 left-3 z-20 pointer-events-none">
           <div className="pointer-events-auto">
             <TemporalDistintivoD10
-              triggerKey={place.id}
-              score={place.score}
+              triggerKey={`${place.id}-${activeProfileName}-${compatibility?.score ?? place.score}`}
+              score={compatibility?.score ?? place.score}
+              compatibilityStatus={compatibility?.status}
+              compatibilityStatusLabel={compatibility?.statusLabel}
+              verifiedInfoStatus={compatibility?.verifiedInfoStatus}
               subtitle={place.distintivoSubtitle}
               onOpenDetails={() => onOpenCompatibility(place)}
             />
@@ -312,13 +359,13 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
             type="button"
             onClick={() => onOpenCompatibility(place)}
             aria-haspopup="dialog"
-            aria-label={`Compatibilidad D10 ${place.score}%. Toca para ver detalle.`}
+            aria-label={`Compatibilidad D10 ${compatibility?.score ?? place.score}% (${compatibility?.statusLabel || 'Calculada'}). Toca para ver detalle.`}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-full"
           >
             <span className="d10-ring-halo relative w-9 h-9 rounded-full bg-[#121214]/85 border border-[#FF4D5A]/75 flex flex-col items-center justify-center leading-none">
               <span className="font-headline text-[8.5px] font-extrabold text-white">D10</span>
               <span className="font-mono text-[8.5px] font-semibold text-[#FFADB5] tabular-nums">
-                {place.score}%
+                {compatibility?.score ?? place.score}%
               </span>
             </span>
           </button>
@@ -433,7 +480,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
         </aside>
 
         {/* Controles accesibles en 4 direcciones cuando está habilitado en Accesibilidad */}
-        {showNavigationControls && (
+        {(showNavigationControls || Boolean(interfacePrefs?.accessibleNavigation)) && (
           <nav
             aria-label="Controles alternativos de navegación en 4 direcciones"
             className="absolute left-2.5 bottom-16 z-20 grid grid-cols-3 gap-1 bg-[#121214]/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/15 shadow-lg"
@@ -503,10 +550,16 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
           </div>
         )}
 
+        {interfacePrefs?.subtitles && place.creatorCaption && (
+          <p className="font-body text-[11.5px] text-white/90 bg-white/10 rounded-lg px-2.5 py-1 border border-white/10">
+            Subtítulo descriptivo: {place.creatorCaption}
+          </p>
+        )}
+
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h1 className="font-headline text-[22px] font-bold text-white leading-tight truncate">
+              <h1 className="font-headline text-[21px] font-bold text-white leading-tight truncate">
                 {place.title}
               </h1>
               {mode !== 'general' && collectionLabel && (
@@ -515,21 +568,64 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                 </span>
               )}
             </div>
-            <p className="font-body text-[12.5px] font-medium text-white/80 truncate mt-0.5">
-              {place.categoryLabel}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+              <p className="font-body text-[12px] font-medium text-white/80 truncate">
+                {place.categoryLabel}
+              </p>
+              {onOpenExperienceProfiles && (
+                <button
+                  type="button"
+                  onClick={onOpenExperienceProfiles}
+                  className="font-body text-[11px] font-semibold text-[#FFADB5] hover:underline"
+                >
+                  · Perfil: {activeProfileName}
+                </button>
+              )}
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenProfile(place.id)}
-            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 font-body text-[12px] font-semibold text-[#FF4D5A] hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] whitespace-nowrap"
-          >
-            <span>Ver perfil</span>
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              chevron_right
-            </span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {interfacePrefs?.readAloud &&
+              typeof window !== 'undefined' &&
+              'speechSynthesis' in window && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (readingAloud) {
+                      window.speechSynthesis.cancel();
+                      setReadingAloud(false);
+                      return;
+                    }
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(
+                      `${place.title}. ${place.categoryLabel}. ${place.shortDesc}. ${compatibility?.statusLabel || ''}, ${compatibility?.score ?? place.score} por ciento.`
+                    );
+                    utterance.lang = 'es-MX';
+                    utterance.onend = () => setReadingAloud(false);
+                    utterance.onerror = () => setReadingAloud(false);
+                    setReadingAloud(true);
+                    window.speechSynthesis.speak(utterance);
+                  }}
+                  aria-label={readingAloud ? 'Detener lectura en voz alta' : 'Escuchar ficha'}
+                  className="w-9 h-9 rounded-lg bg-white/10 text-white hover:bg-white/20 inline-flex items-center justify-center"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {readingAloud ? 'stop_circle' : 'volume_up'}
+                  </span>
+                </button>
+              )}
+
+            <button
+              type="button"
+              onClick={() => onOpenProfile(place.id)}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 font-body text-[12px] font-semibold text-[#FF4D5A] hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] whitespace-nowrap"
+            >
+              <span>Ver perfil</span>
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                chevron_right
+              </span>
+            </button>
+          </div>
         </div>
 
         <button

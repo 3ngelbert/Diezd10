@@ -60,10 +60,37 @@
     font-size: 18px;
   }
 
+  html[data-d10-text="xlarge"] {
+    font-size: 20px;
+  }
+
   body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: contain;
+  }
+
+  html[data-d10-contrast="high"] body {
+    filter: contrast(1.12);
+  }
+
+  html[data-d10-contrast="high"] button,
+  html[data-d10-contrast="high"] input,
+  html[data-d10-contrast="high"] textarea,
+  html[data-d10-contrast="high"] select {
+    outline-offset: 2px;
+  }
+
+  html[data-d10-controls="large"] button,
+  html[data-d10-controls="large"] [role="switch"] {
+    min-height: 44px;
+  }
+
+  html[data-d10-motion="reduce"] *,
+  html[data-d10-motion="reduce"] *::before,
+  html[data-d10-motion="reduce"] *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }
 

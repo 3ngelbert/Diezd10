@@ -4,11 +4,14 @@ import {
   PlaceCategory,
   SEARCH_FILTER_CATEGORIES,
 } from '../../data/diezd10Data';
+import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { SmartImage } from '../SmartImage';
 
 interface SearchResultsViewProps {
   places: DiscoveryPlace[];
+  compatibilityByPlaceId?: Record<string, PlaceCompatibilityEvaluation>;
+  activeProfileName?: string;
   query: string;
   savedIds: string[];
   focusTrigger?: number;
@@ -17,6 +20,7 @@ interface SearchResultsViewProps {
   onSelectPlace: (placeId: string) => void;
   onToggleSave: (placeId: string) => void;
   onOpenCompatibility: (place: DiscoveryPlace) => void;
+  onOpenProfiles?: () => void;
 }
 
 const SUGGESTED_QUERIES = [
@@ -28,6 +32,8 @@ const SUGGESTED_QUERIES = [
 
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   places,
+  compatibilityByPlaceId,
+  activeProfileName = 'Solo',
   query,
   savedIds,
   focusTrigger = 0,
@@ -36,6 +42,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   onSelectPlace,
   onToggleSave,
   onOpenCompatibility,
+  onOpenProfiles,
 }) => {
   const [activeCategory, setActiveCategory] = useState<'Todos' | PlaceCategory>('Todos');
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -198,12 +205,22 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           })}
         </nav>
 
-        {/* Encabezado de conteo */}
-        <div className="flex items-center justify-between">
+        {/* Encabezado de conteo y perfil activo */}
+        <div className="flex items-center justify-between gap-2">
           <h1 className="font-headline text-[18px] font-bold text-[#121214]">Resultados</h1>
-          <span className="font-mono text-[11px] font-semibold text-[#52525B]">
-            Compatibilidad D10
-          </span>
+          {onOpenProfiles ? (
+            <button
+              type="button"
+              onClick={onOpenProfiles}
+              className="font-mono text-[11px] font-semibold text-[#BE1F23] hover:underline"
+            >
+              Perfil: {activeProfileName}
+            </button>
+          ) : (
+            <span className="font-mono text-[11px] font-semibold text-[#52525B]">
+              Compatibilidad D10
+            </span>
+          )}
         </div>
 
         {/* Listado de tarjetas horizontales compactas */}
@@ -230,6 +247,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           <section aria-label="Listado de resultados" className="flex flex-col gap-2.5">
             {filteredPlaces.map((place) => {
               const isSaved = savedIds.includes(place.id);
+              const evalData = compatibilityByPlaceId?.[place.id];
+              const cardScore = evalData?.score ?? place.score;
               return (
                 <article
                   key={place.id}
@@ -288,15 +307,21 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                       </span>
                       <span>{place.accessBadge.label}</span>
                     </span>
+                    {evalData && (
+                      <span className="font-body text-[11px] font-medium text-[#5E5E66]">
+                        {evalData.statusLabel}
+                      </span>
+                    )}
                   </button>
 
                   <div className="shrink-0 flex flex-col items-center gap-1.5">
                     <CompatibilityRing
-                      score={place.score}
+                      score={cardScore}
+                      status={evalData?.status}
                       size="sm"
                       theme="light"
                       onClick={() => onOpenCompatibility(place)}
-                      ariaLabel={`${place.score}% de compatibilidad personal D10`}
+                      ariaLabel={`${cardScore}% de compatibilidad personal D10 (${evalData?.statusLabel || 'Declarada'})`}
                     />
                     <button
                       type="button"
