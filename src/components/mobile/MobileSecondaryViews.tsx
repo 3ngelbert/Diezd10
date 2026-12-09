@@ -57,7 +57,13 @@ export const PreferencesView: React.FC<PreferencesViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 bg-[#F7F7F8] px-4 pt-4 pb-24 flex flex-col gap-4 min-h-[calc(100vh-44px)]">
+    <div
+      className="flex-1 bg-[#F7F7F8] px-4 flex flex-col gap-4 min-h-[100dvh] md:min-h-[calc(100dvh-44px)]"
+      style={{
+        paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))',
+        paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
+      }}
+    >
       <div>
         <h1 className="font-headline text-[22px] font-extrabold text-[#121214]">
           Tus preferencias D10
@@ -125,7 +131,13 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   const savedPlaces = places.filter((p) => savedIds.includes(p.id));
 
   return (
-    <div className="flex-1 bg-[#F7F7F8] px-4 pt-4 pb-24 flex flex-col gap-3 min-h-[calc(100vh-44px)]">
+    <div
+      className="flex-1 bg-[#F7F7F8] px-4 flex flex-col gap-3 min-h-[100dvh] md:min-h-[calc(100dvh-44px)]"
+      style={{
+        paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))',
+        paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
+      }}
+    >
       <div>
         <h1 className="font-headline text-[22px] font-extrabold text-[#121214]">Guardados</h1>
         <p className="font-body text-[13px] text-[#5E5E66]">
@@ -211,16 +223,34 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
 interface UserProfileTabViewProps {
   savedCount: number;
   likedCount: number;
+  showNavigationControls: boolean;
+  largeText: boolean;
+  onToggleShowNavigationControls: () => void;
+  onToggleLargeText: () => void;
+  onOpenPreferences: () => void;
+  onOpenTutorial: () => void;
   onSwitchWorkspace: (ws: 'mobile' | 'business' | 'admin') => void;
 }
 
 export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   savedCount,
   likedCount,
+  showNavigationControls,
+  largeText,
+  onToggleShowNavigationControls,
+  onToggleLargeText,
+  onOpenPreferences,
+  onOpenTutorial,
   onSwitchWorkspace,
 }) => {
   return (
-    <div className="flex-1 bg-[#F7F7F8] px-4 pt-5 pb-24 flex flex-col gap-4 min-h-[calc(100vh-44px)]">
+    <div
+      className="flex-1 bg-[#F7F7F8] px-4 flex flex-col gap-4 min-h-[100dvh] md:min-h-[calc(100dvh-44px)]"
+      style={{
+        paddingTop: 'calc(20px + env(safe-area-inset-top, 0px))',
+        paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
+      }}
+    >
       <div className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex items-center gap-3.5">
         <SmartImage
           src={D10_IMAGES.avatar}
@@ -252,20 +282,124 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5">
-        <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-          Cambiar de entorno Diezd10
-        </h2>
-        <p className="font-body text-[12.5px] text-[#5E5E66]">
-          Accede directamente a los paneles de gestión comercial o administración de la plataforma.
-        </p>
+      {/* Accesibilidad */}
+      <section
+        aria-label="Accesibilidad"
+        className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3"
+      >
+        <div>
+          <h2 className="font-headline text-[15px] font-bold text-[#121214]">
+            Accesibilidad
+          </h2>
+          <p className="font-body text-[12px] text-[#5E5E66]">
+            Opciones alternativas de navegación y lectura cómoda
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 py-1 border-t border-[#E4E4E7] pt-3">
+          <div className="min-w-0">
+            <p className="font-body text-[13.5px] font-semibold text-[#121214]">
+              Mostrar controles de navegación
+            </p>
+            <p className="font-body text-[11.5px] text-[#5E5E66]">
+              Muestra botones en 4 direcciones sobre el feed además de los gestos.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showNavigationControls}
+            onClick={onToggleShowNavigationControls}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${
+              showNavigationControls ? 'bg-[#FF4D5A]' : 'bg-[#D4D4D8]'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                showNavigationControls ? 'translate-x-5.5' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 py-1 border-t border-[#E4E4E7] pt-3">
+          <div className="min-w-0">
+            <p className="font-body text-[13.5px] font-semibold text-[#121214]">
+              Ampliación de texto
+            </p>
+            <p className="font-body text-[11.5px] text-[#5E5E66]">
+              Aumenta la escala tipográfica para facilitar la lectura.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={largeText}
+            onClick={onToggleLargeText}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${
+              largeText ? 'bg-[#FF4D5A]' : 'bg-[#D4D4D8]'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                largeText ? 'translate-x-5.5' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenPreferences}
+          className="w-full py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold flex items-center justify-between hover:border-[#FF4D5A]"
+        >
+          <span>Editar preferencias D10</span>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            tune
+          </span>
+        </button>
+      </section>
+
+      {/* Ayuda */}
+      <section
+        aria-label="Ayuda"
+        className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
+      >
+        <h2 className="font-headline text-[15px] font-bold text-[#121214]">Ayuda</h2>
+        <button
+          type="button"
+          onClick={onOpenTutorial}
+          className="w-full py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold flex items-center justify-between hover:border-[#FF4D5A]"
+        >
+          <span>Ver guía de gestos en 4 direcciones</span>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            swipe
+          </span>
+        </button>
+      </section>
+
+      {/* Configuración -> Entorno de desarrollo */}
+      <section
+        aria-label="Configuración"
+        className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
+      >
+        <div>
+          <h2 className="font-headline text-[15px] font-bold text-[#121214]">
+            Configuración · Entorno de desarrollo
+          </h2>
+          <p className="font-body text-[12px] text-[#5E5E66]">
+            Cambia entre la aplicación pública y los paneles de gestión de la demostración.
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => onSwitchWorkspace('business')}
           className="w-full py-2.5 px-3 rounded-xl bg-[#121214] text-white text-[13px] font-semibold flex items-center justify-between hover:bg-[#252529]"
         >
           <span>Abrir D10 Business Dashboard</span>
-          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            arrow_forward
+          </span>
         </button>
         <button
           type="button"
@@ -273,9 +407,11 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           className="w-full py-2.5 px-3 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] text-[13px] font-semibold flex items-center justify-between hover:bg-[#FFE6E8]"
         >
           <span>Abrir D10 Admin Panel</span>
-          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            arrow_forward
+          </span>
         </button>
-      </div>
+      </section>
     </div>
   );
 };

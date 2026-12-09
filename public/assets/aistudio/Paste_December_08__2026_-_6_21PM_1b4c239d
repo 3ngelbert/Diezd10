@@ -1,0 +1,1581 @@
+# DIEZD10 V0.2.1 — REDISEÑO DE EXPERIENCIA MÓVIL Y NAVEGACIÓN INTELIGENTE
+
+Actúa como un equipo senior de desarrollo especializado en React, TypeScript, UX/UI móvil, plataformas sociales, interacción gestual, accesibilidad digital y experiencias conversacionales multimodales.
+
+Diezd10 ya se encuentra desarrollado y desplegado en:
+
+https://diezd10.vercel.app/
+
+Repositorio:
+
+https://github.com/3ngelbert/Diezd10
+
+La reproducción audiovisual mediante YouTube IFrame Player API ya fue implementada.
+
+Sin embargo, la experiencia móvil todavía presenta problemas importantes de diseño, aprovechamiento de pantalla y navegación.
+
+El objetivo de esta intervención es transformar App Descubrimiento en una experiencia verdaderamente mobile-first, inmersiva, intuitiva y accesible.
+
+No debe sentirse como una página web tradicional.
+
+Debe sentirse como una aplicación móvil de descubrimiento audiovisual asistida por inteligencia artificial.
+
+---
+
+# 1. Restricciones fundamentales
+
+Trabajar exclusivamente sobre la experiencia pública de Diezd10.
+
+- No reconstruir toda la plataforma.
+- No rediseñar D10 Business.
+- No rediseñar D10 Admin.
+- No modificar sus dashboards, gráficas, menús o estilos.
+- No modificar las dependencias que ya funcionan salvo necesidad justificada.
+- No eliminar el reproductor real de YouTube.
+- No sustituir videos por fotografías.
+- No modificar los cuatro videos proporcionados.
+- No eliminar los datos existentes.
+- No romper LocalStorage.
+- No conectar Supabase.
+- No conectar APIs de inteligencia artificial.
+- No solicitar API keys.
+- No crear servidores externos.
+- No introducir gastos operativos.
+
+Si se requiere conectar los comentarios con el sistema administrativo existente, realizar únicamente los cambios mínimos en la lógica compartida, sin modificar el diseño administrativo.
+
+Conservar el lenguaje visual de Google Stitch como referencia.
+
+Las nuevas instrucciones de experiencia móvil contenidas en este documento tienen prioridad sobre las instrucciones anteriores cuando exista un conflicto.
+
+---
+
+# 2. Problemas detectados actualmente
+
+La aplicación presenta los siguientes problemas:
+
+1. La versión móvil conserva un header de escritorio innecesario.
+2. El video ocupa una superficie demasiado pequeña.
+3. Existen elementos visuales que desperdician espacio.
+4. La navegación entre publicaciones depende excesivamente de botones.
+5. La interfaz no transmite una experiencia verdaderamente inmersiva.
+6. El Distintivo D10 ocupa demasiado espacio permanentemente.
+7. El botón central del asistente parpadea innecesariamente.
+8. No existe una experiencia de comentarios suficientemente integrada.
+9. La navegación no aprovecha las cuatro direcciones de exploración.
+10. El asistente no distingue entre interacción por toque e interacción mediante pulsación prolongada.
+
+Corregir estos puntos de manera integral.
+
+---
+
+# 3. Eliminar el header de escritorio en la aplicación pública móvil
+
+Auditar principalmente:
+
+- App.tsx.
+- Layout principal.
+- Componentes de navegación.
+- DiscoveryFeedView.tsx.
+- Estilos globales.
+- Contenedores de App Descubrimiento.
+
+Actualmente existe una barra superior que funciona como selector entre los entornos App Descubrimiento, D10 Business y D10 Admin.
+
+Esta barra no debe aparecer en dispositivos móviles dentro de App Descubrimiento.
+
+Un turista o usuario que entra a Diezd10 no necesita visualizar las herramientas administrativas ni empresariales.
+
+## Comportamiento requerido
+
+En dispositivos móviles:
+
+- Eliminar visualmente el header global.
+- Eliminar el espacio reservado para ese header.
+- Eliminar márgenes superiores innecesarios.
+- Eliminar contenedores exteriores que simulen un teléfono.
+- Eliminar bordes alrededor de la aplicación.
+- Eliminar tarjetas externas que envuelvan toda la experiencia móvil.
+- Eliminar títulos como App Descubrimiento cuando ocupen espacio innecesario.
+- No mostrar botones administrativos en la pantalla de inicio pública.
+
+No basta con aplicar display:none al header si el layout continúa reservando su altura.
+
+La vista pública debe comenzar directamente desde el borde superior del viewport disponible.
+
+Conservar la barra superior de Business y Admin.
+
+Para cambiar de entorno en móvil, mantener un selector de demostración dentro de Perfil → Configuración → Entorno de desarrollo.
+
+Este selector no debe aparecer dentro del feed principal.
+
+---
+
+# 4. Pantalla de descubrimiento completamente inmersiva
+
+La pantalla Inicio debe utilizar la totalidad del espacio visible disponible en el dispositivo.
+
+El contenido audiovisual debe convertirse en el elemento visual dominante.
+
+## Reglas de dimensiones
+
+En móvil:
+
+- Anchura disponible: 100%.
+- Altura dinámica: 100dvh.
+- Sin márgenes exteriores.
+- Sin padding exterior general.
+- Sin max-width heredado del escritorio.
+- Sin altura fija que reduzca el contenido.
+- Sin marco decorativo alrededor del video.
+- Sin espacios blancos innecesarios.
+
+Utilizar una arquitectura de layout equivalente a:
+
+    PublicMobileLayout
+      DiscoveryViewport
+        NavigationGestureSurface
+        ActiveVideo
+        ContextualSearch
+        SocialActions
+        ContextualPlaceInformation
+      BottomNavigation
+
+La zona de descubrimiento debe ocupar todo el espacio restante después de considerar la navegación inferior y las áreas seguras del dispositivo.
+
+Utilizar:
+
+- 100dvh.
+- min-height: 0.
+- flex: 1.
+- width: 100%.
+- position: relative.
+- env(safe-area-inset-top).
+- env(safe-area-inset-bottom).
+
+Evitar depender exclusivamente de 100vh, debido al comportamiento variable de las barras del navegador móvil.
+
+No permitir desplazamientos accidentales del documento completo mientras el usuario está navegando dentro del feed.
+
+Los perfiles públicos, comentarios y demás pantallas que contienen información extensa sí deben poder desplazarse normalmente.
+
+## Experiencia edge-to-edge
+
+El contenido audiovisual debe extenderse horizontalmente hasta los bordes disponibles del dispositivo.
+
+La pantalla debe transmitir continuidad visual.
+
+Evitar:
+
+- Videos dentro de pequeñas tarjetas.
+- Grandes márgenes negros o blancos provocados por contenedores incorrectos.
+- Bordes redondeados excesivos alrededor del reproductor.
+- Contenedores 4:5 dentro del feed vertical.
+- Diseños que parezcan una aplicación de escritorio comprimida.
+
+Los videos verticales deben utilizar su proporción original 9:16 dentro del espacio máximo disponible.
+
+No deformarlos ni recortar controles del reproductor.
+
+Si la proporción del dispositivo no coincide con la del video, utilizar el fondo negro y distribuir inteligentemente los elementos propios de Diezd10 en el espacio restante.
+
+El objetivo es maximizar el video sin incumplir las restricciones del reproductor oficial.
+
+No simular un modo de pantalla completa mediante un video pequeño ampliado artificialmente.
+
+---
+
+# 5. Nueva arquitectura visual del feed
+
+La interfaz deberá organizarse en cuatro niveles.
+
+## Nivel 1: Contenido audiovisual
+
+Es la capa principal.
+
+Contiene exclusivamente el reproductor real de YouTube y sus elementos necesarios.
+
+Mantener:
+
+- Reproducción real.
+- Pausa.
+- Sonido.
+- Subtítulos nativos cuando estén disponibles.
+- Manejo de errores.
+- Progreso real.
+- Una sola instancia activa.
+
+No reiniciar la reproducción por cambios de estado que no afectan al video.
+
+Por ejemplo, activar Me encanta no debe volver a cargar el reproductor.
+
+## Nivel 2: Información contextual
+
+Mostrar de forma compacta:
+
+- Nombre del lugar.
+- Categoría.
+- Ciudad.
+- Descripción breve.
+- Acceso al perfil público.
+
+El nombre deberá tener una jerarquía tipográfica clara.
+
+Utilizar aproximadamente:
+
+- Título: 22–26 px, seminegrita o negrita.
+- Categoría y ciudad: 12–13 px.
+- Descripción: 13–14 px.
+- Texto secundario con contraste suficiente.
+
+Limitar inicialmente la descripción a dos líneas.
+
+Permitir expandirla o abrir el perfil para consultar más información.
+
+La información debe utilizar degradados y superficies oscuras coherentes con Stitch cuando se sitúe fuera del área interactiva del reproductor.
+
+No cubrir elementos obligatorios de YouTube.
+
+## Nivel 3: Acciones sociales
+
+Mantener una columna compacta de acciones.
+
+Incluir:
+
+- Me encanta.
+- Comentarios.
+- Guardar.
+- Compartir.
+- Acceso al detalle de compatibilidad D10 mediante un indicador compacto.
+
+Cada acción tendrá:
+
+- Icono reconocible.
+- Estado activo e inactivo.
+- Contador cuando corresponda.
+- Etiqueta accesible.
+- Área táctil mínima recomendada de 44 × 44 px.
+
+Evitar botones excesivamente grandes.
+
+No saturar la pantalla con tarjetas, leyendas o explicaciones permanentes.
+
+No colocar acciones encima de los controles obligatorios de YouTube.
+
+## Nivel 4: Navegación inferior
+
+Conservar las cinco posiciones originales:
+
+1. Inicio.
+2. Preferencias.
+3. Asistente Diezd10.
+4. Guardados.
+5. Perfil.
+
+La barra inferior deberá ser blanca o conservar el tratamiento visual original aprobado.
+
+Altura de referencia: 60–64 px, más el safe-area inferior cuando corresponda.
+
+Debe permanecer accesible durante toda la experiencia principal.
+
+No duplicar la navegación inferior con una barra superior.
+
+El botón central del asistente sobresaldrá ligeramente sobre la barra, sin invadir los controles del reproductor.
+
+---
+
+# 6. Buscador superior contextual
+
+Conservar el buscador de Diezd10, pero reducir considerablemente su presencia visual.
+
+No convertirlo en un header de navegación tradicional.
+
+Debe sentirse como un elemento ligero de búsqueda contextual.
+
+Mostrar:
+
+“¿Qué quieres descubrir hoy?”
+
+Características visuales:
+
+- Fondo oscuro translúcido o superficie oscura compacta.
+- Bordes redondeados.
+- Icono de búsqueda.
+- Texto blanco o gris claro.
+- Altura aproximada de 40–44 px.
+- Espaciado mínimo.
+- Contraste suficiente.
+
+No mostrar un segundo botón de asistente que compita con el botón central.
+
+Al presionar el buscador:
+
+- Abrir la búsqueda.
+- Activar el teclado cuando sea posible.
+- Permitir introducir texto.
+- Mostrar consultas sugeridas.
+- Navegar hacia resultados.
+
+En el feed, situar el buscador en una zona que no interfiera con la interfaz propia de YouTube.
+
+---
+
+# 7. Navegación multidireccional: cuatro direcciones
+
+Esta funcionalidad representa un elemento diferenciador de Diezd10.
+
+La aplicación no debe depender principalmente de flechas o botones para pasar al siguiente video.
+
+Los gestos serán el mecanismo principal de exploración.
+
+Sin embargo, conservar alternativas accesibles para personas que no puedan realizar gestos de desplazamiento.
+
+## 7.1. Deslizar el dedo hacia arriba
+
+Función:
+
+Descubrir el siguiente contenido del feed actual.
+
+Si el usuario está explorando el feed general, avanzar hacia otra recomendación general.
+
+Si está explorando una colección contextual, avanzar dentro de esa colección.
+
+Comportamiento visual:
+
+- Transición vertical natural.
+- El contenido actual se desplaza hacia arriba.
+- El siguiente aparece desde abajo.
+- Actualizar el lugar activo.
+- Detener el video anterior.
+- Reproducir el nuevo video cuando esté permitido.
+
+## 7.2. Deslizar el dedo hacia abajo
+
+Función:
+
+Regresar al contenido anterior de la colección activa.
+
+No seleccionar otro contenido aleatorio.
+
+Conservar el historial de navegación.
+
+Cuando no exista un contenido anterior, mantener la publicación actual.
+
+## 7.3. Deslizar el dedo hacia la izquierda
+
+Función:
+
+Explorar más actividades de la misma categoría o temática que el contenido actual.
+
+Ejemplo:
+
+Si el usuario está viendo Casa Mercedes:
+
+- Otros restaurantes.
+- Experiencias gastronómicas.
+- Desayunos.
+- Brunch.
+- Negocios relacionados con gastronomía.
+
+Si está viendo el Museo Iconográfico del Quijote:
+
+- Otros museos.
+- Lugares culturales.
+- Exposiciones.
+- Contenido histórico.
+
+La recomendación se debe generar mediante:
+
+- Categoría.
+- Categoría superior.
+- Etiquetas.
+- Afinidad temática.
+- Tipos de perfil relacionados.
+
+No limitar la lógica a comparar exactamente dos cadenas de texto.
+
+Por ejemplo, Restaurante y Restaurante de brunch pueden pertenecer a la misma familia gastronómica.
+
+## 7.4. Deslizar el dedo hacia la derecha
+
+Función:
+
+Explorar actividades relacionadas con la zona y las preferencias personales del usuario.
+
+No limitar esta navegación a la categoría actual.
+
+Ejemplo:
+
+Si el usuario está viendo Casa Mercedes y tiene preferencias relacionadas con gastronomía, cultura e historia, podría recibir recomendaciones de:
+
+- Museos.
+- Monumentos.
+- Actividades culturales.
+- Negocios.
+- Tours.
+- Lugares de interés.
+
+La recomendación deberá considerar:
+
+- Ciudad o zona disponible.
+- Preferencias del usuario.
+- Etiquetas.
+- Compatibilidad D10.
+- Historial de exploración.
+- Contenidos todavía no consultados.
+
+No utilizar geolocalización real sin consentimiento.
+
+No inventar distancias.
+
+En esta versión, utilizar principalmente la ciudad y los atributos disponibles para generar recomendaciones relacionadas con la zona.
+
+Cuando no exista información de ubicación más precisa, identificar la recomendación como relacionada con la ciudad, no como una actividad necesariamente cercana.
+
+---
+
+# 8. Motor local de navegación inteligente
+
+Crear un servicio independiente que pueda sustituirse posteriormente por el motor real de recomendaciones.
+
+Nombre orientativo:
+
+    discoveryNavigationService.ts
+
+Crear funciones equivalentes a:
+
+    getGeneralFeed()
+    getNextContent()
+    getPreviousContent()
+    getSameCategoryRecommendations()
+    getContextualRecommendations()
+    getNavigationHistory()
+    calculateContextualAffinity()
+
+Utilizar estructuras tipadas para representar los modos de exploración.
+
+    type DiscoveryMode =
+      | 'general'
+      | 'same-category'
+      | 'contextual';
+
+Mantener:
+
+- Perfil de origen.
+- Perfil activo.
+- Modo actual.
+- Historial.
+- Colección activa.
+- Contenidos visitados.
+- Preferencias.
+- Ciudad disponible.
+
+Evitar:
+
+- Mostrar repetidamente el mismo video.
+- Crear recomendaciones duplicadas.
+- Perder el contexto del perfil de origen.
+- Reiniciar todo el feed después de cada interacción.
+- Generar ciclos infinitos entre dos lugares.
+
+Al explorar mediante un gesto horizontal, mostrar un mensaje contextual breve.
+
+Ejemplos:
+
+“Más gastronomía”
+
+“Más museos”
+
+“Descubre según tus intereses”
+
+“Más por Guanajuato”
+
+El mensaje debe desaparecer después de aproximadamente 1.5 segundos.
+
+No convertirlo en otro encabezado permanente.
+
+Permitir regresar al feed general mediante Inicio o mediante un control contextual accesible.
+
+Si no existen coincidencias:
+
+- Mantener el contenido actual.
+- Informar brevemente que no existen más recomendaciones.
+- Permitir continuar explorando.
+
+No utilizar fotografías de perfiles sin video como si fueran nuevas publicaciones audiovisuales.
+
+---
+
+# 9. Implementación de gestos
+
+Crear una implementación reutilizable.
+
+Nombre orientativo:
+
+    useDiscoveryGestures.ts
+
+Utilizar Pointer Events, eventos táctiles o desplazamiento nativo, según corresponda.
+
+Considerar:
+
+- pointerdown.
+- pointermove.
+- pointerup.
+- pointercancel.
+- Desplazamiento horizontal.
+- Desplazamiento vertical.
+- Umbral mínimo.
+- Dirección dominante.
+- Prevención de activaciones accidentales.
+
+Valores iniciales configurables:
+
+- Distancia mínima de desplazamiento: 55–70 px.
+- Relación entre eje dominante y secundario: 1.25.
+- Transición: 220–300 ms.
+- Bloqueo breve de navegación durante una transición.
+
+No interpretar un toque pequeño como un gesto.
+
+No interpretar una pulsación sobre Me encanta como desplazamiento.
+
+No activar dos direcciones simultáneamente.
+
+No interpretar gestos mientras el usuario está:
+
+- Escribiendo.
+- Consultando comentarios.
+- Utilizando un modal.
+- Editando preferencias.
+- Interactuando con los controles nativos de YouTube.
+- Manipulando un selector.
+- Utilizando el asistente.
+
+## Restricción técnica del iframe
+
+El reproductor de YouTube pertenece a un dominio externo.
+
+Los eventos táctiles que se originan dentro del iframe pueden no estar disponibles para el documento padre.
+
+No intentar resolver este problema mediante:
+
+- Capas transparentes sobre todo el iframe.
+- pointer-events: none permanente sobre el reproductor.
+- Eliminación de controles nativos.
+- Bloqueo de enlaces propios de YouTube.
+- Ocultación de la marca.
+- Acceso indebido al DOM interno del iframe.
+
+Implementar gestos sobre las superficies propias de Diezd10, incluyendo zonas laterales, áreas contextuales y superficies de navegación no pertenecientes al reproductor.
+
+Evaluar desplazamiento nativo del feed cuando sea compatible.
+
+La superficie de gestos debe ser suficientemente cómoda, no una franja diminuta imposible de utilizar.
+
+Si no es técnicamente posible recibir gestos desde el centro del video integrado, documentar expresamente esta limitación.
+
+No afirmar que funciona un swipe global si únicamente funcionan los botones.
+
+Mantener la navegación mediante teclado y controles alternativos accesibles.
+
+---
+
+# 10. Tutorial de navegación inicial
+
+Para que las personas comprendan la navegación en cuatro direcciones, incorporar una introducción breve durante el primer uso.
+
+No crear un tutorial obligatorio de varias pantallas.
+
+Utilizar una guía discreta con cuatro indicaciones:
+
+- Arriba: descubrir.
+- Abajo: regresar.
+- Izquierda: misma categoría.
+- Derecha: según tu zona e intereses.
+
+Mostrar una representación sencilla de los gestos.
+
+Incluir:
+
+- Entendido.
+- Cerrar.
+- No volver a mostrar.
+
+Guardar su estado en LocalStorage.
+
+Permitir volver a consultar esta guía desde Perfil → Ayuda.
+
+El tutorial debe poder cerrarse inmediatamente.
+
+No exigir completarlo para reproducir un video de YouTube.
+
+---
+
+# 11. Distintivo D10 temporal
+
+El Distintivo D10 actualmente ocupa demasiado espacio visual.
+
+Su diseño original es correcto, pero debe convertirse en una presentación contextual y temporal.
+
+No debe permanecer como una cápsula grande durante toda la reproducción.
+
+## Aparición
+
+Cada vez que se activa un contenido nuevo, mostrar el Distintivo D10 durante dos segundos.
+
+El distintivo debe conservar el diseño original:
+
+- Cápsula horizontal.
+- Degradado blanco a rosa.
+- Borde coral suave.
+- Icono circular rojo.
+- Logo D10 blanco.
+- Sombra exterior.
+- Texto “Distintivo D10”.
+- Texto secundario “Recomendado para ti”.
+- Porcentaje de compatibilidad cuando corresponda.
+
+Debe mostrarse en una zona contextual propia de Diezd10, sin ocultar la interfaz obligatoria del reproductor.
+
+## Desaparición
+
+Después de permanecer visible durante 2,000 ms:
+
+- Reducir progresivamente la opacidad.
+- Aplicar una transición suave de aproximadamente 200–300 ms.
+- Reducir ligeramente su escala cuando no esté activado prefers-reduced-motion.
+- Ocultarlo completamente.
+- Liberar el espacio visual ocupado.
+
+No dejar una caja vacía o un placeholder visible.
+
+La aparición y desaparición no deben provocar que el video cambie de tamaño ni que los demás elementos salten bruscamente.
+
+## Comportamiento posterior
+
+Conservar un acceso pequeño y discreto al detalle de compatibilidad.
+
+Puede ser un círculo D10 compacto de aproximadamente 32–36 px de tamaño visual, con un área táctil mayor.
+
+Al presionarlo:
+
+- Abrir CompatibilitySheet.
+- Mostrar porcentaje.
+- Explicar motivos.
+- Mostrar información confirmada y pendiente.
+- Permitir consultar las preferencias relacionadas.
+
+No repetir automáticamente la animación cada cinco segundos.
+
+No volver a mostrar el distintivo grande cuando el usuario:
+
+- Presiona Me encanta.
+- Abre comentarios.
+- Activa el sonido.
+- Pausa.
+- Reanuda.
+- Actualiza un estado ajeno al contenido.
+
+La presentación debe depender del cambio real del contenido activo.
+
+Si el usuario tiene activadas preferencias de reducción de movimiento, mostrar y ocultar sin animaciones innecesarias.
+
+Aplicar este comportamiento principalmente al feed audiovisual.
+
+Conservar el distintivo del perfil público como acceso contextual compacto, de manera que la explicación de compatibilidad siga siendo fácilmente localizable.
+
+---
+
+# 12. Botón central del asistente D10
+
+El botón central debe conservar su identidad visual actual.
+
+Sin embargo, eliminar completamente el parpadeo periódico y las animaciones de respiración luminosa en estado de reposo.
+
+## Diseño en reposo
+
+Debe parecer encendido permanentemente.
+
+Utilizar:
+
+- Forma circular.
+- Degradado radial.
+- Centro luminoso.
+- Rojo bermellón.
+- Bordes en rojo profundo.
+- Brillo interior.
+- Halo exterior estático.
+- Logo original de Diezd10.
+
+Colores de referencia:
+
+- Centro: #FF8A90.
+- Rojo intermedio: #E0353F.
+- Bermellón: #BE1F23.
+- Borde exterior: #941519.
+
+Eliminar:
+
+- animate-pulse.
+- Animaciones infinitas.
+- Parpadeos.
+- Cambios periódicos de opacidad.
+- Pulsaciones del halo.
+- Cambios de tamaño automáticos.
+
+El brillo debe conservarse constante mientras el asistente está disponible.
+
+El botón no debe llamar permanentemente la atención mediante movimiento.
+
+---
+
+# 13. Doble modalidad de interacción con el asistente
+
+El botón D10 debe responder a dos tipos de interacción.
+
+## 13.1. Toque corto
+
+Un toque normal debe abrir directamente el asistente en modalidad escrita.
+
+No mostrar primero un menú de selección.
+
+No preguntar si el usuario quiere escribir o hablar.
+
+No requerir dos o tres toques adicionales.
+
+El comportamiento esperado:
+
+1. Usuario presiona D10.
+2. Se abre AssistantSheet.
+3. El campo de texto recibe el foco.
+4. Se intenta abrir automáticamente el teclado del dispositivo.
+5. El usuario puede escribir su pregunta.
+6. Puede adjuntar una imagen.
+7. Puede enviar el mensaje.
+
+El enfoque del campo debe producirse lo más directamente posible dentro de la interacción del usuario.
+
+Considerar las restricciones de apertura automática del teclado en Safari y otros navegadores móviles.
+
+Si el navegador impide abrirlo automáticamente, mostrar el campo preparado para recibir texto con una alternativa inmediata, sin navegar a otra pantalla.
+
+## 13.2. Pulsación prolongada
+
+Mantener pulsado el botón central durante aproximadamente 500 ms debe activar la modalidad de voz.
+
+No abrir primero el teclado.
+
+No ejecutar simultáneamente la acción de toque corto.
+
+Una vez detectada la pulsación prolongada:
+
+- Abrir el asistente en modalidad de voz.
+- Solicitar permiso de micrófono cuando sea necesario.
+- Mostrar claramente el estado del micrófono.
+- Pausar temporalmente el video activo.
+- Evitar que el audio del video interfiera con la voz del usuario.
+- Iniciar la escucha cuando el navegador lo permita.
+
+Al soltar el botón, la modalidad de voz permanecerá abierta.
+
+No exigir mantener presionado el botón durante toda la conversación.
+
+El usuario podrá hablar, detener la escucha, escuchar una respuesta y continuar la interacción.
+
+Añadir botones visibles para:
+
+- Activar micrófono.
+- Detener escucha.
+- Cancelar.
+- Cambiar a texto.
+- Silenciar respuesta.
+- Cerrar asistente.
+
+La pulsación prolongada será un acceso rápido, no el único método de activar la voz.
+
+---
+
+# 14. Máquina de estados del botón D10
+
+Implementar una máquina de estados clara.
+
+Estados:
+
+    idle
+    pressed
+    opening-text
+    requesting-permission
+    listening
+    processing
+    speaking
+    denied
+    error
+
+## Idle
+
+Botón rojo iluminado permanentemente.
+
+Sin animaciones.
+
+## Pressed
+
+Ligera reducción de escala como respuesta táctil.
+
+Duración aproximada de 100 ms.
+
+## Listening
+
+Mostrar:
+
+- Icono de micrófono o indicador de escucha.
+- Estado “Escuchando”.
+- Indicador visual de actividad cuando existan datos reales del micrófono.
+
+## Processing
+
+Mostrar un indicador discreto de procesamiento.
+
+No utilizar parpadeos intensos.
+
+## Speaking
+
+Mostrar:
+
+- Indicador de respuesta hablada.
+- Control para detener el audio.
+- Texto correspondiente a la respuesta.
+
+## Denied o Error
+
+Mostrar un mensaje comprensible.
+
+Permitir continuar mediante texto.
+
+No bloquear la aplicación.
+
+## Prevención de acciones duplicadas
+
+Utilizar una lógica robusta que distinga toque corto y pulsación prolongada.
+
+Contemplar:
+
+- pointerdown.
+- Temporizador de pulsación prolongada.
+- pointerup.
+- pointercancel.
+- Cancelación por desplazamiento.
+- Prevención del click posterior a una pulsación prolongada.
+- Limpieza de temporizadores.
+
+La pulsación prolongada no debe activar el teclado al liberar el botón.
+
+El toque corto no debe solicitar permiso de micrófono.
+
+---
+
+# 15. Asistente escrito y multimodal
+
+Modificar AssistantSheet.tsx conservando su funcionalidad conversacional.
+
+La apertura mediante toque corto debe mostrar una interfaz compacta.
+
+## Encabezado
+
+Mostrar:
+
+- Logo D10.
+- Texto “Pregúntale a Diezd10”.
+- Botón cerrar.
+- Contexto del lugar actual cuando corresponda.
+
+Ejemplo:
+
+“Estás descubriendo Casa Mercedes”.
+
+## Campo de composición
+
+Incluir:
+
+- Campo de texto flexible.
+- Botón adjuntar imagen.
+- Botón micrófono.
+- Botón enviar.
+
+Placeholder:
+
+“¿Qué quieres descubrir?”
+
+Permitir escribir preguntas como:
+
+- ¿Qué puedo hacer cerca de aquí?
+- ¿Qué otros restaurantes me recomiendas?
+- ¿Hay museos que puedan interesarme?
+- ¿Qué información de accesibilidad tiene este lugar?
+- ¿Qué actividades coinciden con mis preferencias?
+
+## Adjuntar imágenes
+
+Permitir seleccionar una imagen desde:
+
+- Galería del dispositivo.
+- Archivos.
+- Cámara cuando el navegador ofrezca esta opción.
+
+Utilizar input type="file" con accept="image/*" o mecanismo equivalente.
+
+Después de seleccionar:
+
+- Mostrar miniatura.
+- Mostrar nombre cuando esté disponible.
+- Permitir eliminar la imagen.
+- Permitir añadir texto antes de enviar.
+- Permitir cancelar.
+
+Validar:
+
+- Tipo de archivo.
+- Tamaño máximo configurable.
+- Formatos compatibles.
+- Errores de selección.
+
+Como todavía no existe conexión a una IA multimodal, la imagen solamente deberá adjuntarse y visualizarse localmente.
+
+No afirmar que la IA reconoce objetos, lugares o características de la imagen.
+
+Cuando el usuario envíe una imagen, informar que el análisis visual estará disponible al conectar el servicio de inteligencia artificial.
+
+No enviar archivos a servidores externos.
+
+No almacenar imágenes pesadas en LocalStorage.
+
+Liberar los recursos temporales cuando ya no se utilicen.
+
+---
+
+# 16. Modalidad de conversación por voz
+
+Implementar las capacidades disponibles mediante el navegador.
+
+Utilizar detección de compatibilidad para:
+
+- SpeechRecognition.
+- webkitSpeechRecognition.
+- SpeechSynthesis.
+- Permisos de micrófono.
+
+Configurar idioma inicial:
+
+    es-MX
+
+## Escucha
+
+Cuando exista soporte:
+
+- Iniciar reconocimiento de voz después de una interacción autorizada.
+- Mostrar transcripción provisional.
+- Mostrar transcripción final.
+- Permitir detener.
+- Permitir editar la transcripción.
+- Enviar la consulta al asistente local.
+
+No grabar continuamente en segundo plano.
+
+No activar el micrófono automáticamente al cargar la aplicación.
+
+No mantener el micrófono activo al cerrar el asistente.
+
+Informar que, según el navegador, el reconocimiento de voz puede utilizar servicios externos del propio navegador.
+
+No afirmar que el procesamiento de voz es completamente local o privado si no puede garantizarse.
+
+## Respuesta hablada
+
+Utilizar SpeechSynthesis cuando esté disponible.
+
+La respuesta debe proceder del servicio conversacional local de demostración.
+
+Permitir:
+
+- Escuchar la respuesta.
+- Detenerla.
+- Leer la transcripción.
+- Silenciar las respuestas.
+- Continuar con otra pregunta.
+
+No presentar esta implementación como una conversación de IA generativa real.
+
+No crear una experiencia de voz falsa mediante animaciones que aparenten escuchar.
+
+Si el navegador no admite reconocimiento de voz:
+
+- Informar de la limitación.
+- Ofrecer entrada escrita.
+- Permitir utilizar el dictado nativo del teclado cuando esté disponible.
+
+Al cerrar el asistente:
+
+- Detener reconocimiento.
+- Detener síntesis de voz.
+- Liberar recursos del micrófono.
+- Regresar al video anterior.
+- Reanudar el video solamente si estaba reproduciéndose previamente y el navegador lo permite.
+
+---
+
+# 17. Sistema de comentarios
+
+Incorporar comentarios como una funcionalidad social real dentro de la versión local de demostración.
+
+Los comentarios representan una futura fuente de conocimiento para Diezd10.
+
+No deben considerarse únicamente una herramienta de entretenimiento.
+
+Permitir que las personas aporten información útil sobre experiencias, servicios y características de los lugares.
+
+## 17.1. Acceso desde el feed
+
+Añadir un icono de comentarios dentro de las acciones sociales.
+
+Características:
+
+- Icono blanco o de alto contraste.
+- Contador debajo.
+- Estado visual al abrir.
+- Área táctil accesible.
+
+Al presionar el icono, abrir un bottom sheet.
+
+No abandonar el feed.
+
+No navegar hacia una página de escritorio.
+
+## 17.2. Bottom sheet de comentarios
+
+En móvil debe ocupar aproximadamente entre el 60% y el 70% de la altura disponible inicialmente.
+
+Permitir ampliarlo hasta una vista de mayor altura.
+
+Características:
+
+- Fondo blanco.
+- Esquinas superiores redondeadas de aproximadamente 24 px.
+- Indicador superior de arrastre.
+- Encabezado fijo.
+- Área de comentarios desplazable.
+- Campo de composición fijo en la parte inferior.
+- Adaptación al teclado.
+- Respeto a safe areas.
+
+Encabezado:
+
+- Comentarios.
+- Número de comentarios.
+- Botón cerrar.
+- Ordenamiento opcional.
+
+Cuando no existan comentarios:
+
+“Sé la primera persona en compartir información sobre este lugar.”
+
+Pausar el video mientras se escriben comentarios y restaurar su estado anterior al cerrar cuando sea apropiado.
+
+El video no debe reproducirse con sonido oculto detrás del panel.
+
+## 17.3. Estructura de cada comentario
+
+Mostrar:
+
+- Avatar.
+- Nombre de usuario.
+- Fecha relativa.
+- Texto.
+- Me gusta o Útil.
+- Responder.
+- Menú de opciones.
+
+El menú debe permitir:
+
+- Reportar.
+- Copiar.
+- Editar si pertenece al usuario actual.
+- Eliminar si pertenece al usuario actual.
+
+Permitir respuestas organizadas en un nivel de conversación inicial.
+
+Evitar anidamiento visual excesivo.
+
+## 17.4. Ordenamiento
+
+Incluir:
+
+- Más recientes.
+- Más útiles.
+- Todas las aportaciones.
+
+Las opciones deben ordenar realmente los datos.
+
+## 17.5. Tipos de aportación
+
+Al escribir un comentario, permitir opcionalmente identificar su finalidad.
+
+Tipos:
+
+- Comentario general.
+- Experiencia personal.
+- Información útil.
+- Accesibilidad.
+- Corrección de información.
+- Pregunta.
+
+No obligar a seleccionar un tipo para publicar un comentario ordinario.
+
+Si una persona comparte información sobre accesibilidad, horarios, acceso físico o servicios, no convertirla automáticamente en información verificada.
+
+La aportación deberá conservar su origen comunitario.
+
+Mostrar, cuando corresponda:
+
+“Aportación de la comunidad · Pendiente de verificación”.
+
+---
+
+# 18. Comentarios dentro del perfil público
+
+Además del acceso desde el feed, incorporar una sección de comunidad dentro de PublicProfileView.tsx.
+
+Situarla después de la información del lugar, sus características y el contenido relacionado.
+
+Mostrar:
+
+- Título “Comunidad”.
+- Número de comentarios.
+- Comentarios destacados.
+- Aportaciones útiles.
+- Botón “Ver todos los comentarios”.
+- Botón “Compartir información”.
+
+Cuando un perfil tenga varios videos, distinguir:
+
+- Comentarios del lugar.
+- Comentarios de una publicación específica.
+
+No atribuir automáticamente un comentario sobre un video a todas las publicaciones del establecimiento.
+
+Los comentarios de un mismo contenido deben permanecer sincronizados entre el feed y la vista pública correspondiente.
+
+No crear dos bases de datos locales independientes para comentarios.
+
+---
+
+# 19. Modelo de datos de comentarios
+
+Crear interfaces TypeScript equivalentes a:
+
+    type CommentKind =
+      | 'general'
+      | 'experience'
+      | 'useful-information'
+      | 'accessibility'
+      | 'correction'
+      | 'question';
+
+    interface Comment {
+      id: string;
+      profileId: string;
+      contentId?: string;
+      authorId: string;
+      authorName: string;
+      avatarUrl?: string;
+      text: string;
+      kind: CommentKind;
+      parentId?: string;
+      createdAt: string;
+      updatedAt?: string;
+      status:
+        | 'published'
+        | 'pending'
+        | 'hidden'
+        | 'deleted';
+      helpfulByUserIds: string[];
+      isDemo?: boolean;
+    }
+
+Crear servicios independientes para:
+
+    getComments()
+    createComment()
+    updateComment()
+    deleteComment()
+    replyToComment()
+    toggleHelpful()
+    reportComment()
+
+Utilizar identificadores estables.
+
+Persistir los comentarios mediante el sistema local existente.
+
+No eliminar los demás datos persistentes.
+
+Si se añaden comentarios iniciales ficticios:
+
+- Identificarlos como datos DEMO.
+- No utilizar nombres de personas reales sin autorización.
+- No inventar afirmaciones verificadas sobre los establecimientos.
+
+Preferir estados vacíos funcionales antes que testimonios falsos.
+
+Si existe una bandeja administrativa de moderación compatible, conectar los reportes de comentarios mediante los repositorios compartidos.
+
+Si dicha integración todavía no está implementada, documentarlo y no afirmar que los reportes llegan realmente al administrador.
+
+---
+
+# 20. Accesibilidad y navegación alternativa
+
+Diezd10 también está destinado a personas con distintas necesidades de interacción.
+
+Por tanto, la navegación por gestos no debe convertirse en una barrera.
+
+Implementar alternativas a las cuatro direcciones mediante:
+
+- Teclado.
+- Controles accesibles.
+- Lectores de pantalla.
+- Menú contextual compacto.
+- Asistente escrito.
+- Asistente de voz cuando exista soporte.
+
+Asignación de teclado:
+
+- ArrowUp: siguiente contenido.
+- ArrowDown: contenido anterior.
+- ArrowLeft: misma categoría.
+- ArrowRight: zona y preferencias.
+
+No interceptar estas teclas mientras el foco esté dentro de un campo de texto o control interactivo que las utilice.
+
+Añadir una opción dentro de Accesibilidad:
+
+“Mostrar controles de navegación”.
+
+Al activarla, mostrar controles para las cuatro direcciones.
+
+Los botones pueden ser discretos, pero deben tener áreas táctiles suficientes.
+
+Proporcionar un acceso visible alternativo a la modalidad de voz para quienes no puedan mantener presionado un botón.
+
+No exigir gestos complejos para utilizar las funciones principales.
+
+Implementar:
+
+- Indicadores de foco.
+- Contraste suficiente.
+- Etiquetas ARIA.
+- Botones semánticos.
+- Compatibilidad con lectores de pantalla.
+- Reducción de movimiento.
+- Ampliación de texto.
+- Cierre de modales con Escape.
+- Restauración de foco.
+- Lectura accesible de estados del micrófono.
+
+Evitar animaciones intermitentes.
+
+No utilizar únicamente el color para comunicar un estado.
+
+---
+
+# 21. Adaptación al teclado móvil
+
+Cuando se abra el asistente escrito o el campo de comentarios, la aplicación debe adaptarse correctamente al teclado virtual.
+
+Evitar:
+
+- Que el teclado cubra el campo de texto.
+- Que el botón enviar desaparezca.
+- Que se genere una doble barra de desplazamiento.
+- Que el contenido salte.
+- Que el documento completo se desplace descontroladamente.
+- Que el feed cambie de publicación accidentalmente.
+
+Utilizar viewport dinámico y VisualViewport cuando sea necesario y esté disponible.
+
+Gestionar correctamente la apertura y cierre del teclado.
+
+El usuario debe poder enviar una pregunta o comentario utilizando una sola mano.
+
+---
+
+# 22. Rendimiento y estabilidad audiovisual
+
+Mantener la implementación oficial de YouTube existente.
+
+Revisar:
+
+- DiscoveryFeedView.tsx.
+- YouTubePlayer.tsx.
+- useYouTubePlayer.ts.
+- AssistantSheet.tsx.
+- CompatibilitySheet.tsx.
+- PublicProfileView.tsx.
+- App.tsx.
+- Estilos globales.
+
+Garantizar que:
+
+- Solo exista un reproductor activo.
+- Los gestos no creen instancias duplicadas.
+- Los comentarios no reinicien el video.
+- El distintivo temporal no reinicie el reproductor.
+- Las reacciones no vuelvan a cargar el iframe.
+- El asistente detenga temporalmente el audio.
+- Los cambios de entorno liberen recursos.
+- Los timers se limpien.
+- Los listeners se eliminen correctamente.
+- El feed conserve su posición al cerrar paneles.
+
+No añadir una biblioteca pesada de gestos si puede resolverse mediante una implementación nativa y estable.
+
+No aumentar innecesariamente el bundle principal.
+
+---
+
+# 23. Pruebas específicas de dispositivos móviles
+
+No validar únicamente en una ventana de escritorio.
+
+Comprobar las siguientes resoluciones CSS:
+
+- 360 × 800.
+- 375 × 667.
+- 390 × 844.
+- 412 × 915.
+- 430 × 932.
+
+Comprobar también:
+
+- Android Chrome.
+- iOS Safari.
+- Chrome de escritorio.
+- Navegación con teclado.
+- Orientación vertical.
+- Orientación horizontal cuando corresponda.
+
+Si el entorno no dispone de navegador real, indicar qué pruebas no pudieron realizarse.
+
+No afirmar que la experiencia móvil está validada solamente porque TypeScript y Vite compilan.
+
+## Criterios visuales
+
+- No existe header de escritorio en la aplicación pública móvil.
+- No existe espacio vacío reservado para el header.
+- El reproductor utiliza el ancho máximo disponible.
+- El video domina la pantalla.
+- La navegación inferior permanece visible.
+- No existe marco externo simulando un teléfono.
+- No hay desplazamiento horizontal accidental.
+- La interfaz no parece una página de escritorio comprimida.
+- Los controles de YouTube permanecen utilizables.
+- El Distintivo D10 desaparece después de dos segundos.
+- El botón central no parpadea.
+
+## Criterios funcionales
+
+- Swipe hacia arriba cambia de contenido.
+- Swipe hacia abajo recupera el anterior.
+- Swipe hacia la izquierda explora la misma categoría.
+- Swipe hacia la derecha explora zona y preferencias.
+- Los controles alternativos son accesibles.
+- El toque corto abre el asistente escrito.
+- El campo recibe foco.
+- Se intenta abrir el teclado.
+- Se pueden adjuntar imágenes.
+- La pulsación prolongada abre la modalidad de voz.
+- La pulsación prolongada no activa también el modo escrito.
+- El micrófono puede detenerse.
+- El asistente funciona mediante texto aunque no exista reconocimiento de voz.
+- Los comentarios pueden publicarse.
+- Los comentarios persisten.
+- Los comentarios pueden consultarse desde el perfil.
+- Las aportaciones comunitarias no se marcan automáticamente como verificadas.
+- El video se pausa cuando corresponde.
+- No se reproducen varios videos simultáneamente.
+
+---
+
+# 24. Escenarios obligatorios de prueba
+
+## Escenario A: Inicio
+
+Abrir Diezd10 en un dispositivo móvil.
+
+Resultado esperado:
+
+- No aparece header de escritorio.
+- Casa Mercedes ocupa el área audiovisual principal.
+- El video es real.
+- El distintivo aparece temporalmente.
+- Después de dos segundos desaparece.
+- El botón D10 permanece iluminado sin parpadear.
+
+## Escenario B: Exploración vertical
+
+Deslizar hacia arriba en una superficie compatible con gestos.
+
+Resultado:
+
+- Avanza al siguiente video.
+- Se detiene el anterior.
+- Cambia la información contextual.
+
+Deslizar hacia abajo.
+
+Resultado:
+
+- Regresa al video anterior.
+
+## Escenario C: Exploración temática
+
+Desde Casa Mercedes, deslizar hacia la izquierda.
+
+Resultado esperado:
+
+- Encontrar contenido gastronómico relacionado.
+- Vamos con Lalo debe ser una coincidencia posible.
+- Mostrar una indicación breve de la categoría.
+- No mostrar resultados duplicados.
+
+## Escenario D: Exploración personalizada
+
+Configurar intereses culturales.
+
+Regresar a Casa Mercedes.
+
+Deslizar hacia la derecha.
+
+Resultado:
+
+- Mostrar una recomendación relacionada con la ciudad y los intereses.
+- El Museo Iconográfico del Quijote puede ser una coincidencia.
+- No afirmar que se encuentra a una distancia concreta sin datos.
+
+## Escenario E: Asistente escrito
+
+Presionar brevemente D10.
+
+Resultado:
+
+- Se abre el asistente.
+- El campo recibe foco.
+- Se puede escribir.
+- Se puede adjuntar una imagen.
+- No se solicita permiso de micrófono.
+
+## Escenario F: Asistente por voz
+
+Mantener pulsado D10 durante aproximadamente 500 ms.
+
+Resultado:
+
+- Se abre la modalidad de voz.
+- No se abre automáticamente el teclado.
+- Se informa del estado del micrófono.
+- Se solicita permiso cuando corresponda.
+- El video se pausa.
+- Se puede detener la escucha.
+- Se puede escuchar una respuesta simulada mediante síntesis de voz.
+
+Si el navegador no admite estas funciones, mostrar una alternativa escrita.
+
+## Escenario G: Comentarios
+
+Abrir los comentarios de Casa Mercedes.
+
+Escribir un comentario de prueba.
+
+Cerrar el panel.
+
+Abrir el perfil público.
+
+Resultado:
+
+- El comentario aparece en el contexto correspondiente.
+- El contador se actualiza.
+- El comentario persiste después de recargar.
+- Puede editarse o eliminarse desde la cuenta que lo creó.
+
+---
+
+# 25. Orden de implementación
+
+Realizar los cambios en el siguiente orden:
+
+1. Eliminar el header móvil y las restricciones externas de tamaño.
+2. Corregir el viewport y maximizar la superficie audiovisual.
+3. Reorganizar acciones sociales y navegación inferior.
+4. Implementar navegación multidireccional.
+5. Implementar el motor de recomendaciones locales por contexto.
+6. Implementar el Distintivo D10 temporal.
+7. Eliminar las animaciones periódicas del botón central.
+8. Implementar toque corto y pulsación prolongada.
+9. Adaptar el asistente escrito.
+10. Incorporar selección de imágenes.
+11. Implementar modalidad de voz compatible con navegador.
+12. Implementar comentarios.
+13. Integrar comentarios con perfiles públicos.
+14. Revisar accesibilidad.
+15. Ejecutar pruebas.
+16. Verificar compilación y compatibilidad con Vercel.
+
+No detenerse después de redactar un plan.
+
+Implementar los cambios directamente en los archivos del proyecto.
+
+---
+
+# 26. Informe final obligatorio
+
+Al terminar, entregar un informe que incluya:
+
+- Archivos modificados.
+- Componentes creados.
+- Cambios en el layout móvil.
+- Altura y ancho utilizados por el reproductor.
+- Implementación de los cuatro gestos.
+- Zonas en las que los gestos funcionan.
+- Limitaciones concretas del iframe.
+- Funcionamiento del Distintivo D10 temporal.
+- Eliminación del parpadeo.
+- Implementación de toque corto y pulsación prolongada.
+- Estado de la entrada de imágenes.
+- Compatibilidad de reconocimiento de voz.
+- Estado de los comentarios.
+- Persistencia de los datos.
+- Resultado de npm run lint.
+- Resultado de npm run build.
+- Pruebas reales en dispositivos o navegadores.
+- Pruebas pendientes.
+- Limitaciones conocidas.
+- Confirmación de que D10 Business y D10 Admin conservan sus diseños y funcionalidades.
+
+No presentar operaciones simuladas como funcionalidades conectadas a servicios reales.
+
+No afirmar que se ha conseguido una navegación gestual completa si las restricciones del iframe todavía la impiden.
+
+El objetivo final es que Diezd10 se sienta como una aplicación móvil de descubrimiento inteligente: inmersiva, fluida, accesible, conversacional y centrada en la experiencia del usuario.
+
+El contenido audiovisual ocupa el espacio protagonista.
+
+Los gestos permiten explorar.
+
+Los comentarios permiten compartir conocimiento.
+
+El Distintivo D10 aparece temporalmente.
+
+La inteligencia artificial permanece disponible mediante un botón central iluminado de forma constante.
+
+Un toque permite escribir y adjuntar imágenes.
+
+Mantener pulsado permite acceder a la conversación por voz.
+
+Implementa ahora esta nueva experiencia móvil de Diezd10.

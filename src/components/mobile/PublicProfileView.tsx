@@ -1,6 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { D10_IMAGES, DiscoveryPlace, RelatedVideo } from '../../data/diezd10Data';
 import { YouTubePlayerLifecycleState } from '../../hooks/useYouTubePlayer';
+import {
+  COMMENT_KIND_LABELS,
+  COMMUNITY_PENDING_KINDS,
+  formatRelativeCommentDate,
+  getComments,
+} from '../../services/commentsService';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { YouTubePlayer } from '../media/YouTubePlayer';
 import { SmartImage } from '../SmartImage';
@@ -9,10 +15,12 @@ interface PublicProfileViewProps {
   place: DiscoveryPlace;
   isLiked: boolean;
   isSaved: boolean;
+  commentsVersion?: number;
   onBack: () => void;
   onToggleLike: (placeId: string) => void;
   onToggleSave: (placeId: string) => void;
   onOpenCompatibility: (place: DiscoveryPlace) => void;
+  onOpenComments: (contentId?: string) => void;
   onShare: (place: DiscoveryPlace) => void;
   onNotify: (message: string) => void;
 }
@@ -28,10 +36,12 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   place,
   isLiked,
   isSaved,
+  commentsVersion = 0,
   onBack,
   onToggleLike,
   onToggleSave,
   onOpenCompatibility,
+  onOpenComments,
   onShare,
   onNotify,
 }) => {
@@ -126,8 +136,24 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     (v) => v.video?.provider !== 'youtube'
   );
 
+  const placeComments = useMemo(() => {
+    void commentsVersion;
+    return getComments(place.id);
+  }, [place.id, commentsVersion]);
+
+  const previewComments = useMemo(() => {
+    return placeComments
+      .filter((c) => !c.parentId)
+      .sort((a, b) => {
+        const diff = b.helpfulByUserIds.length - a.helpfulByUserIds.length;
+        if (diff !== 0) return diff;
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      })
+      .slice(0, 3);
+  }, [placeComments]);
+
   return (
-    <div className="flex-1 bg-[#F7F7F8] flex flex-col min-h-[calc(100vh-44px)]">
+    <div className="flex-1 bg-[#F7F7F8] flex flex-col min-h-[100dvh] md:min-h-[calc(100dvh-44px)]">
       {/* Encabezado audiovisual en formato 4:5 */}
       <header className="relative w-full aspect-[4/5] bg-[#121214] overflow-hidden shrink-0">
         <SmartImage
@@ -146,7 +172,10 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         />
 
         {/* Controles superiores: regresar, me encanta y compartir */}
-        <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2">
+        <div
+          className="absolute left-3 right-3 z-10 flex items-center justify-between gap-2"
+          style={{ top: 'calc(12px + env(safe-area-inset-top, 0px))' }}
+        >
           <button
             type="button"
             onClick={handleBackClick}
@@ -243,8 +272,9 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
 
       {/* Área de información clara #F7F7F8 */}
       <main
-        className="relative z-20 -mt-8 flex-1 px-4 pt-6 pb-24 flex flex-col gap-4"
+        className="relative z-20 -mt-8 flex-1 px-4 pt-6 flex flex-col gap-4"
         style={{
+          paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
           background:
             'linear-gradient(to bottom, rgba(247, 247, 248, 0) 0px, rgba(247, 247, 248, 0.86) 24px, #F7F7F8 52px)',
         }}
@@ -707,6 +737,97 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             </div>
           </section>
         )}
+
+        {/* Sección Comunidad sincronizada con commentsService */}
+        <section
+          aria-label="Comunidad"
+          className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-headline text-[18px] font-bold text-[#121214]">
+                Comunidad
+              </h2>
+              <p className="font-body text-[12px] text-[#5E5E66]">
+                Aportaciones locales y experiencias sobre {place.title}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#F4F4F6] text-[#121214] font-mono text-[12px] font-semibold tabular-nums shrink-0">
+              {placeComments.length}
+            </span>
+          </div>
+
+          {previewComments.length === 0 ? (
+            <div className="rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] p-4 text-center">
+              <p className="font-body text-[13.5px] font-semibold text-[#121214]">
+                Sé la primera persona en compartir información sobre este lugar.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {previewComments.map((comment) => {
+                const isPending = COMMUNITY_PENDING_KINDS.includes(comment.kind);
+                return (
+                  <article
+                    key={comment.id}
+                    className="rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-headline text-[12.5px] font-bold text-[#121214]">
+                        {comment.authorName}
+                      </span>
+                      <span className="font-body text-[11px] text-[#5E5E66]">
+                        {formatRelativeCommentDate(comment.createdAt)}
+                      </span>
+                    </div>
+
+                    {(comment.kind !== 'general' || isPending) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {comment.kind !== 'general' && (
+                          <span className="px-2 py-0.5 rounded bg-white border border-[#E4E4E7] text-[10.5px] font-semibold text-[#27272C]">
+                            {COMMENT_KIND_LABELS[comment.kind]}
+                          </span>
+                        )}
+                        {isPending && (
+                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] text-[10.5px] font-semibold">
+                            Aportación de la comunidad · Pendiente de verificación
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="font-body text-[13px] text-[#121214] leading-snug line-clamp-3">
+                      {comment.text}
+                    </p>
+
+                    {comment.helpfulByUserIds.length > 0 && (
+                      <p className="font-mono text-[11px] text-[#52525B]">
+                        {comment.helpfulByUserIds.length} útil
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => onOpenComments()}
+              className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-[#121214] text-white font-body text-[13px] font-semibold hover:bg-[#27272C] transition-colors"
+            >
+              Ver todos los comentarios
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenComments(place.video?.youtubeId)}
+              className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] font-body text-[13px] font-semibold hover:bg-[#FFE6E8] transition-colors"
+            >
+              Compartir información
+            </button>
+          </div>
+        </section>
       </main>
 
       {/* Modal audiovisual real en proporción 9:16 con YouTubePlayer */}

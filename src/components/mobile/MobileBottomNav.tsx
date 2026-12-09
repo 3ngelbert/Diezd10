@@ -1,94 +1,244 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { D10_IMAGES } from '../../data/diezd10Data';
 
 export type MobileTab = 'inicio' | 'preferencias' | 'guardados' | 'perfil';
+
+export type D10ButtonState =
+  | 'idle'
+  | 'pressed'
+  | 'opening-text'
+  | 'requesting-permission'
+  | 'listening'
+  | 'processing'
+  | 'speaking'
+  | 'denied'
+  | 'error';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
   savedCount: number;
+  buttonState: D10ButtonState;
   onSelectTab: (tab: MobileTab) => void;
-  onOpenAssistant: () => void;
+  onShortTapAssistant: () => void;
+  onLongPressAssistant: () => void;
+  onButtonStateChange?: (state: D10ButtonState) => void;
   assistantLabel?: string;
 }
+
+const LONG_PRESS_MS = 500;
+const MOVE_CANCEL_PX = 12;
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   savedCount,
+  buttonState,
   onSelectTab,
-  onOpenAssistant,
-  assistantLabel = 'Abrir asistente conversacional',
+  onShortTapAssistant,
+  onLongPressAssistant,
+  onButtonStateChange,
+  assistantLabel = 'Asistente Diezd10. Toque corto para escribir, mantener pulsado para hablar.',
 }) => {
+  const [isPressedVisual, setIsPressedVisual] = useState(false);
+
+  const longPressTimerRef = useRef<number | null>(null);
+  const startCoordRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const suppressNextClickRef = useRef(false);
+  const pointerActiveRef = useRef(false);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearLongPressTimer();
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    clearLongPressTimer();
+    pointerActiveRef.current = true;
+    longPressTriggeredRef.current = false;
+    suppressNextClickRef.current = false;
+    startCoordRef.current = { x: e.clientX, y: e.clientY };
+    setIsPressedVisual(true);
+    onButtonStateChange?.('pressed');
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressTriggeredRef.current = true;
+      suppressNextClickRef.current = true;
+      pointerActiveRef.current = false;
+      setIsPressedVisual(false);
+      onButtonStateChange?.('requesting-permission');
+      onLongPressAssistant();
+    }, LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!pointerActiveRef.current || !startCoordRef.current) return;
+    const dx = Math.abs(e.clientX - startCoordRef.current.x);
+    const dy = Math.abs(e.clientY - startCoordRef.current.y);
+    if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
+      clearLongPressTimer();
+      pointerActiveRef.current = false;
+      suppressNextClickRef.current = true;
+      setIsPressedVisual(false);
+      onButtonStateChange?.('idle');
+    }
+  };
+
+  const handlePointerUp = () => {
+    clearLongPressTimer();
+    pointerActiveRef.current = false;
+    setIsPressedVisual(false);
+    if (!longPressTriggeredRef.current) {
+      onButtonStateChange?.('idle');
+    }
+  };
+
+  const handlePointerCancel = () => {
+    clearLongPressTimer();
+    pointerActiveRef.current = false;
+    longPressTriggeredRef.current = false;
+    suppressNextClickRef.current = true;
+    setIsPressedVisual(false);
+    onButtonStateChange?.('idle');
+  };
+
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (suppressNextClickRef.current || longPressTriggeredRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressNextClickRef.current = false;
+      longPressTriggeredRef.current = false;
+      return;
+    }
+    onButtonStateChange?.('opening-text');
+    onShortTapAssistant();
+  };
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Evitar menú contextual del navegador durante pulsación prolongada táctil
+    e.preventDefault();
+  };
+
+  const stateGlyph =
+    buttonState === 'listening'
+      ? 'mic'
+      : buttonState === 'requesting-permission'
+      ? 'settings_voice'
+      : buttonState === 'processing'
+      ? 'more_horiz'
+      : buttonState === 'speaking'
+      ? 'volume_up'
+      : buttonState === 'denied' || buttonState === 'error'
+      ? 'mic_off'
+      : null;
+
   return (
     <nav
       aria-label="Navegación principal"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-white border-t border-[#E4E4E7] px-2 py-2 z-40 flex items-center justify-between gap-1"
+      data-no-gesture="true"
+      className="fixed bottom-0 left-0 right-0 md:left-1/2 md:-translate-x-1/2 md:max-w-[460px] w-full bg-white border-t border-[#E4E4E7] px-2 pt-1.5 z-40 flex items-center justify-between gap-1"
+      style={{
+        height: 'calc(62px + env(safe-area-inset-bottom, 0px))',
+        paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
+      }}
     >
       <button
         type="button"
         onClick={() => onSelectTab('inicio')}
         aria-current={activeTab === 'inicio' ? 'page' : undefined}
-        className={`flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
+        className={`flex-1 flex flex-col items-center justify-center min-w-[44px] min-h-[46px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
           activeTab === 'inicio' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
         }`}
       >
         <span
-          className="material-symbols-outlined text-[26px]"
+          className="material-symbols-outlined text-[24px]"
           style={activeTab === 'inicio' ? { fontVariationSettings: "'FILL' 1" } : undefined}
           aria-hidden="true"
         >
           home
         </span>
-        <span className="font-body text-[11px] font-semibold">Inicio</span>
+        <span className="font-body text-[10.5px] font-semibold">Inicio</span>
       </button>
 
       <button
         type="button"
         onClick={() => onSelectTab('preferencias')}
         aria-current={activeTab === 'preferencias' ? 'page' : undefined}
-        className={`flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
-          activeTab === 'preferencias' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
+        className={`flex-1 flex flex-col items-center justify-center min-w-[44px] min-h-[46px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
+          activeTab === 'preferencias'
+            ? 'text-[#BE1F23]'
+            : 'text-[#121214] hover:text-[#FF4D5A]'
         }`}
       >
         <span
-          className="material-symbols-outlined text-[26px]"
-          style={activeTab === 'preferencias' ? { fontVariationSettings: "'FILL' 1" } : undefined}
+          className="material-symbols-outlined text-[24px]"
+          style={
+            activeTab === 'preferencias' ? { fontVariationSettings: "'FILL' 1" } : undefined
+          }
           aria-hidden="true"
         >
           tune
         </span>
-        <span className="font-body text-[11px] font-semibold">Preferencias</span>
+        <span className="font-body text-[10.5px] font-semibold">Preferencias</span>
       </button>
 
-      <button
-        type="button"
-        onClick={onOpenAssistant}
-        aria-label={assistantLabel}
-        className="d10-btn-luz inline-flex items-center justify-center w-16 h-16 -mt-6 rounded-full bg-[#BE1F23] text-white border-2 border-[#C1B89D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BE1F23] focus-visible:ring-offset-2 focus-visible:ring-offset-white shrink-0"
-      >
-        <span
-          className="material-symbols-outlined text-[28px]"
-          style={{ filter: 'drop-shadow(0 0 4px rgba(255, 255, 255, 0.45))' }}
-          aria-hidden="true"
+      <div className="relative flex items-center justify-center px-1 shrink-0">
+        <button
+          type="button"
+          data-pressed={isPressedVisual ? 'true' : 'false'}
+          data-d10-state={buttonState}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onClick={handleClick}
+          onContextMenu={handleContextMenu}
+          aria-label={assistantLabel}
+          className="d10-btn-luz select-none touch-none inline-flex items-center justify-center w-[58px] h-[58px] -mt-5 rounded-full text-white border-2 border-[#C1B89D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BE1F23] focus-visible:ring-offset-2 focus-visible:ring-offset-white shrink-0"
         >
-          add_comment
-        </span>
-      </button>
+          {stateGlyph ? (
+            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+              {stateGlyph}
+            </span>
+          ) : (
+            <img
+              src={D10_IMAGES.logoD10}
+              alt="D10"
+              referrerPolicy="no-referrer"
+              className="w-7 h-auto object-contain brightness-0 invert pointer-events-none select-none"
+            />
+          )}
+        </button>
+      </div>
 
       <button
         type="button"
         onClick={() => onSelectTab('guardados')}
         aria-current={activeTab === 'guardados' ? 'page' : undefined}
-        className={`relative flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
-          activeTab === 'guardados' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
+        className={`flex-1 relative flex flex-col items-center justify-center min-w-[44px] min-h-[46px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
+          activeTab === 'guardados'
+            ? 'text-[#BE1F23]'
+            : 'text-[#121214] hover:text-[#FF4D5A]'
         }`}
       >
         <span
-          className="material-symbols-outlined text-[26px]"
+          className="material-symbols-outlined text-[24px]"
           style={activeTab === 'guardados' ? { fontVariationSettings: "'FILL' 1" } : undefined}
           aria-hidden="true"
         >
           {activeTab === 'guardados' ? 'bookmark' : 'bookmark_border'}
         </span>
-        <span className="font-body text-[11px] font-semibold">
+        <span className="font-body text-[10.5px] font-semibold whitespace-nowrap">
           Guardados{savedCount > 0 ? ` (${savedCount})` : ''}
         </span>
       </button>
@@ -97,18 +247,18 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         type="button"
         onClick={() => onSelectTab('perfil')}
         aria-current={activeTab === 'perfil' ? 'page' : undefined}
-        className={`flex flex-col items-center justify-center min-w-[48px] min-h-[48px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
+        className={`flex-1 flex flex-col items-center justify-center min-w-[44px] min-h-[46px] gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-md transition-colors ${
           activeTab === 'perfil' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
         }`}
       >
         <span
-          className="material-symbols-outlined text-[26px]"
+          className="material-symbols-outlined text-[24px]"
           style={activeTab === 'perfil' ? { fontVariationSettings: "'FILL' 1" } : undefined}
           aria-hidden="true"
         >
           {activeTab === 'perfil' ? 'person' : 'person_outline'}
         </span>
-        <span className="font-body text-[11px] font-semibold">Perfil</span>
+        <span className="font-body text-[10.5px] font-semibold">Perfil</span>
       </button>
     </nav>
   );

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DiscoveryPlace,
   PlaceCategory,
@@ -11,6 +11,7 @@ interface SearchResultsViewProps {
   places: DiscoveryPlace[];
   query: string;
   savedIds: string[];
+  focusTrigger?: number;
   onQueryChange: (q: string) => void;
   onBack: () => void;
   onSelectPlace: (placeId: string) => void;
@@ -18,10 +19,18 @@ interface SearchResultsViewProps {
   onOpenCompatibility: (place: DiscoveryPlace) => void;
 }
 
+const SUGGESTED_QUERIES = [
+  '¿Qué puedo hacer cerca de aquí?',
+  'Restaurantes y brunch en Guanajuato',
+  'Museos y cultura',
+  'Accesibilidad confirmada',
+];
+
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   places,
   query,
   savedIds,
+  focusTrigger = 0,
   onQueryChange,
   onBack,
   onSelectPlace,
@@ -29,13 +38,24 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   onOpenCompatibility,
 }) => {
   const [activeCategory, setActiveCategory] = useState<'Todos' | PlaceCategory>('Todos');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (focusTrigger <= 0) return;
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [focusTrigger]);
 
   const filteredPlaces = useMemo(() => {
     const q = query.trim().toLowerCase();
     const isDefaultPrompt =
       q === '' ||
       q.includes('qué puedo hacer este fin de semana') ||
-      q.includes('que puedo hacer este fin de semana');
+      q.includes('que puedo hacer este fin de semana') ||
+      q.includes('qué puedo hacer cerca') ||
+      q.includes('que puedo hacer cerca');
 
     return places.filter((place) => {
       const catMatch =
@@ -65,9 +85,12 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   }, [places, query, activeCategory]);
 
   return (
-    <div className="flex-1 bg-[#121214] flex flex-col min-h-[calc(100vh-44px)]">
-      {/* Encabezado oscuro #121214 con flecha de regreso, buscador editable y micrófono */}
-      <header className="bg-[#121214] px-3 pt-3 pb-3.5 flex items-center gap-2 sticky top-0 z-30">
+    <div className="flex-1 bg-[#121214] flex flex-col min-h-[100dvh] md:min-h-[calc(100dvh-44px)]">
+      {/* Encabezado oscuro #121214 con flecha de regreso y buscador editable */}
+      <header
+        className="bg-[#121214] px-3 pb-3.5 flex items-center gap-2 sticky top-0 z-30"
+        style={{ paddingTop: 'calc(12px + env(safe-area-inset-top, 0px))' }}
+      >
         <button
           type="button"
           onClick={onBack}
@@ -87,6 +110,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             search
           </span>
           <input
+            ref={inputRef}
             type="search"
             aria-label="Buscar lugares, rutas, eventos o servicios"
             value={query}
@@ -94,23 +118,29 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             placeholder="¿Qué quieres descubrir hoy?"
             className="w-full bg-transparent border-0 p-0 text-[14px] text-[#121214] placeholder:text-[#52525B] focus:ring-0 focus:outline-none"
           />
-          <button
-            type="button"
-            onClick={() =>
-              onQueryChange('¿Qué puedo hacer este fin de semana en Guanajuato?')
-            }
-            aria-label="Buscar por voz"
-            className="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full text-[#121214] hover:bg-[#F7F7F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              mic
-            </span>
-          </button>
+          {query.trim() !== '' && (
+            <button
+              type="button"
+              onClick={() => {
+                onQueryChange('');
+                inputRef.current?.focus();
+              }}
+              aria-label="Limpiar búsqueda"
+              className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full text-[#52525B] hover:bg-[#F7F7F8]"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          )}
         </div>
       </header>
 
       {/* Área de resultados clara #F7F7F8 */}
-      <main className="flex-1 bg-[#F7F7F8] rounded-t-2xl px-3.5 pt-3.5 pb-24 flex flex-col gap-3">
+      <main
+        className="flex-1 bg-[#F7F7F8] rounded-t-2xl px-3.5 pt-3.5 flex flex-col gap-3"
+        style={{ paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))' }}
+      >
         {/* Respuesta discreta de inteligencia artificial */}
         <section
           aria-label="Respuesta del asistente inteligente"
@@ -128,6 +158,20 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               : 'No encontré coincidencias exactas para esa búsqueda, prueba con otra categoría o término.'}
           </p>
         </section>
+
+        {/* Sugerencias rápidas de búsqueda */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {SUGGESTED_QUERIES.map((suggested) => (
+            <button
+              key={suggested}
+              type="button"
+              onClick={() => onQueryChange(suggested)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-white border border-[#E4E4E7] font-body text-[11.5px] font-medium text-[#121214] hover:border-[#FF4D5A]"
+            >
+              {suggested}
+            </button>
+          ))}
+        </div>
 
         {/* Filtros horizontales desplazables exclusivos de resultados */}
         <nav
