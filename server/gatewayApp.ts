@@ -344,35 +344,58 @@ export function createGatewayApp(): express.Express {
     }
 
     const body = (req.body || {}) as {
+      intent?: string;
       name?: string;
       username?: string;
       phone?: string;
     };
 
-    const nameCheck = sanitizeDisplayName(body.name || '');
-    if (!nameCheck.valid) {
+    const rawIntent = typeof body.intent === 'string' ? body.intent.trim().toLowerCase() : 'signup';
+    if (rawIntent !== 'login' && rawIntent !== 'signup') {
       await recordAuthStageEvent({
         correlationId,
         stage: 'whatsapp_auth_error',
         outcome: 'rejected',
-        errorCode: 'INVALID_NAME',
+        errorCode: 'INVALID_AUTH_INTENT',
         detail: { route: 'start' },
       });
-      sendError(res, 400, 'INVALID_NAME', nameCheck.reason || 'Nombre inválido.');
+      sendError(res, 400, 'INVALID_AUTH_INTENT', 'Modo de autenticación inválido.');
       return;
     }
+    const intent: 'login' | 'signup' = rawIntent;
 
-    const userCheck = normalizeAndValidateUsername(body.username || '');
-    if (!userCheck.valid) {
-      await recordAuthStageEvent({
-        correlationId,
-        stage: 'whatsapp_auth_error',
-        outcome: 'rejected',
-        errorCode: 'INVALID_USERNAME',
-        detail: { route: 'start' },
-      });
-      sendError(res, 400, 'INVALID_USERNAME', userCheck.reason || 'Usuario inválido.');
-      return;
+    let validatedName: string | null = null;
+    let validatedUsername: string | null = null;
+
+    if (intent === 'signup') {
+      const nameCheck = sanitizeDisplayName(body.name || '');
+      if (!nameCheck.valid) {
+        await recordAuthStageEvent({
+          correlationId,
+          stage: 'whatsapp_auth_error',
+          outcome: 'rejected',
+          errorCode: 'INVALID_NAME',
+          detail: { route: 'start', intent },
+        });
+        sendError(res, 400, 'INVALID_NAME', nameCheck.reason || 'Nombre inválido.');
+        return;
+      }
+
+      const userCheck = normalizeAndValidateUsername(body.username || '');
+      if (!userCheck.valid) {
+        await recordAuthStageEvent({
+          correlationId,
+          stage: 'whatsapp_auth_error',
+          outcome: 'rejected',
+          errorCode: 'INVALID_USERNAME',
+          detail: { route: 'start', intent },
+        });
+        sendError(res, 400, 'INVALID_USERNAME', userCheck.reason || 'Usuario inválido.');
+        return;
+      }
+
+      validatedName = nameCheck.name;
+      validatedUsername = userCheck.username;
     }
 
     const phoneE164 = normalizePhoneE164(body.phone || '');
@@ -382,7 +405,7 @@ export function createGatewayApp(): express.Express {
         stage: 'whatsapp_auth_error',
         outcome: 'rejected',
         errorCode: 'INVALID_PHONE',
-        detail: { route: 'start' },
+        detail: { route: 'start', intent },
       });
       sendError(
         res,
@@ -398,36 +421,102 @@ export function createGatewayApp(): express.Express {
     const browserNonce = generateRandomHex(32);
     const browserHash = sha256Hex(browserNonce);
 
-    const { data: challengeId, error } = await admin.rpc('begin_whatsapp_challenge', {
+    let challengeId: unknown = null;
+    let rpcUsed = 'begin_whatsapp_challenge_v2';
+    const { data: challengeV2Id, error: v2Err } = await admin.rpc('begin_whatsapp_challenge_v2', {
       p_phone: phoneE164,
-      p_name: nameCheck.name,
-      p_username: userCheck.username,
+      p_intent: intent,
+      p_name: validatedName,
+      p_username: validatedUsername,
       p_token_hash: tokenHash,
       p_browser_hash: browserHash,
     });
 
-    if (error || !challengeId) {
-      const mapped = mapSupabaseError(error, 'No se pudo iniciar la verificación por WhatsApp.');
+    if (v2Err) {
+      const mappedV2 = mapSupabaseError(v2Err, 'No se pudo iniciar la verificación por WhatsApp.');
+      if (mappedV2.code === 'MIGRATION_PENDING') {
+        if (intent === 'login') {
+          await recordAuthStageEvent({
+            correlationId,
+            stage: 'whatsapp_auth_error',
+            outcome: 'error',
+            errorCode: 'MIGRATION_PENDING',
+            detail: { route: 'start', intent, rpc: 'begin_whatsapp_challenge_v2' },
+          });
+          sendError(
+            res,
+            503,
+            'MIGRATION_PENDING',
+            'Falta aplicar la migración SQL 09 en Supabase para iniciar sesión con WhatsApp sin volver a registrarte.'
+          );
+          return;
+        }
+        // Signup compatibility fallback if migration 09 is not yet applied
+        rpcUsed = 'begin_whatsapp_challenge';
+        const { data: legacyId, error: legacyErr } = await admin.rpc('begin_whatsapp_challenge', {
+          p_phone: phoneE164,
+          p_name: validatedName,
+          p_username: validatedUsername,
+          p_token_hash: tokenHash,
+          p_browser_hash: browserHash,
+        });
+        if (legacyErr || !legacyId) {
+          const mappedLegacy = mapSupabaseError(
+            legacyErr,
+            'No se pudo iniciar la verificación por WhatsApp.'
+          );
+          await recordAuthStageEvent({
+            correlationId,
+            stage: 'whatsapp_auth_error',
+            outcome: 'error',
+            errorCode: mappedLegacy.code,
+            detail: { route: 'start', intent, rpc: rpcUsed },
+          });
+          sendError(res, mappedLegacy.status, mappedLegacy.code, mappedLegacy.message);
+          return;
+        }
+        challengeId = legacyId;
+      } else {
+        await recordAuthStageEvent({
+          correlationId,
+          stage: 'whatsapp_auth_error',
+          outcome: 'error',
+          errorCode: mappedV2.code,
+          detail: { route: 'start', intent, rpc: rpcUsed },
+        });
+        sendError(res, mappedV2.status, mappedV2.code, mappedV2.message);
+        return;
+      }
+    } else if (!challengeV2Id) {
       await recordAuthStageEvent({
         correlationId,
         stage: 'whatsapp_auth_error',
         outcome: 'error',
-        errorCode: mapped.code,
-        detail: { route: 'start', rpc: 'begin_whatsapp_challenge' },
+        errorCode: 'INTERNAL_ERROR',
+        detail: { route: 'start', intent, rpc: rpcUsed },
       });
-      sendError(res, mapped.status, mapped.code, mapped.message);
+      sendError(res, 500, 'INTERNAL_ERROR', 'No se pudo iniciar la verificación por WhatsApp.');
       return;
+    } else {
+      challengeId = challengeV2Id;
     }
 
     const cfg = getServerConfig();
-    const message = [
-      'Hola Diezd10, quiero registrarme en la plataforma.',
-      '',
-      `Nombre: ${nameCheck.name}`,
-      `Usuario: @${userCheck.username}`,
-      '',
-      `Código de verificación: ${token}`,
-    ].join('\n');
+    const message =
+      intent === 'login'
+        ? [
+            'Hola Diezd10, quiero iniciar sesión en mi cuenta.',
+            '',
+            `Código de verificación: ${token}`,
+          ].join('\n')
+        : [
+            'Hola Diezd10, quiero registrarme en la plataforma.',
+            '',
+            `Nombre: ${validatedName}`,
+            `Usuario: @${validatedUsername}`,
+            '',
+            `Código de verificación: ${token}`,
+          ].join('\n');
 
     const whatsappUrl = `https://wa.me/${cfg.whatsappReceiver}?text=${encodeURIComponent(message)}`;
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
@@ -444,15 +533,16 @@ export function createGatewayApp(): express.Express {
       challengeId: String(challengeId),
       stage: 'whatsapp_start_success',
       outcome: 'ok',
-      detail: { crossSiteIframe },
+      detail: { crossSiteIframe, intent, rpc: rpcUsed },
     });
 
     sendOk(res, {
       challengeId: String(challengeId),
+      intent,
       expiresAt,
       whatsappUrl,
       normalizedPhoneMasked: `***${phoneE164.slice(-4)}`,
-      username: userCheck.username,
+      username: validatedUsername,
     });
   });
 
@@ -910,12 +1000,45 @@ export function createGatewayApp(): express.Express {
         };
       }
 
-      // 2. Issue short-lived OTP authorization ticket in DB (migration 05/07) & get confirmed phone
+      // 2. Resolve challenge intent (migration 09; safe fallback to 'signup' if 09 is not yet installed)
+      let authIntent: 'login' | 'signup' = 'signup';
+      const { data: metaRows, error: metaErr } = await admin.rpc('get_whatsapp_challenge_meta', {
+        p_challenge: challengeId,
+        p_browser_hash: browserHash,
+      });
+      if (!metaErr) {
+        const metaRow = Array.isArray(metaRows) ? metaRows[0] : metaRows;
+        if (metaRow?.auth_intent === 'login') {
+          authIntent = 'login';
+        }
+      } else if (mapSupabaseError(metaErr).code !== 'MIGRATION_PENDING') {
+        const mappedMeta = mapSupabaseError(
+          metaErr,
+          'No se pudo validar el tipo de verificación en Supabase.'
+        );
+        await recordAuthStageEvent({
+          correlationId,
+          challengeId,
+          stage: 'whatsapp_auth_error',
+          outcome: 'error',
+          errorCode: mappedMeta.code,
+          detail: { step: 'get_whatsapp_challenge_meta' },
+        });
+        return {
+          ok: false,
+          status: mappedMeta.status,
+          code: mappedMeta.code,
+          message: mappedMeta.message,
+        };
+      }
+
+      // 3. Issue short-lived OTP authorization ticket in DB (migration 05/07/08) & get confirmed phone
       await recordAuthStageEvent({
         correlationId,
         challengeId,
         stage: 'whatsapp_otp_ticket_requested',
         outcome: 'ok',
+        detail: { intent: authIntent },
       });
 
       const { data: ticketRows, error: ticketErr } = await admin.rpc('issue_whatsapp_otp_ticket', {
@@ -934,7 +1057,7 @@ export function createGatewayApp(): express.Express {
           stage: 'whatsapp_auth_error',
           outcome: 'error',
           errorCode: mapped.code,
-          detail: { step: 'issue_whatsapp_otp_ticket' },
+          detail: { step: 'issue_whatsapp_otp_ticket', intent: authIntent },
         });
         return { ok: false, status: mapped.status, code: mapped.code, message: mapped.message };
       }
@@ -948,7 +1071,7 @@ export function createGatewayApp(): express.Express {
           stage: 'whatsapp_auth_error',
           outcome: 'error',
           errorCode: 'INVALID_CHALLENGE',
-          detail: { step: 'ticket_missing_phone' },
+          detail: { step: 'ticket_missing_phone', intent: authIntent },
         });
         return {
           ok: false,
@@ -963,22 +1086,62 @@ export function createGatewayApp(): express.Express {
         challengeId,
         stage: 'whatsapp_otp_ticket_created',
         outcome: 'ok',
+        detail: { intent: authIntent },
       });
 
-      // 3. Trigger native Supabase Auth Phone OTP (Send SMS Hook intercepts cleanly with 0 outbound WhatsApp)
+      // 4. Trigger native Supabase Auth Phone OTP (shouldCreateUser strictly false for login)
       await recordAuthStageEvent({
         correlationId,
         challengeId,
         stage: 'whatsapp_signin_otp_requested',
         outcome: 'ok',
+        detail: { intent: authIntent, shouldCreateUser: authIntent === 'signup' },
       });
 
       const { error: otpReqErr } = await anonClient.auth.signInWithOtp({
         phone: phoneE164,
-        options: { shouldCreateUser: true },
+        options: { shouldCreateUser: authIntent === 'signup' },
       });
 
       if (otpReqErr) {
+        const otpErrMsg = String(otpReqErr.message || '').toLowerCase();
+        const otpErrCode = String((otpReqErr as { code?: unknown }).code || '').toLowerCase();
+        const otpErrStatus = Number((otpReqErr as { status?: unknown }).status || 0);
+        const isAccountNotFound =
+          authIntent === 'login' &&
+          (otpErrCode === 'otp_disabled' ||
+            otpErrCode === 'user_not_found' ||
+            otpErrMsg.includes('signups not allowed') ||
+            otpErrMsg.includes('user not found') ||
+            otpErrMsg.includes('signup is disabled') ||
+            otpErrStatus === 422);
+
+        if (isAccountNotFound) {
+          try {
+            await admin.rpc('close_whatsapp_challenge', {
+              p_challenge: challengeId,
+              p_browser_hash: browserHash,
+            });
+          } catch {
+            // best-effort challenge close
+          }
+          await recordAuthStageEvent({
+            correlationId,
+            challengeId,
+            stage: 'whatsapp_auth_error',
+            outcome: 'rejected',
+            errorCode: 'ACCOUNT_NOT_FOUND',
+            detail: { step: 'signInWithOtp', intent: authIntent },
+          });
+          return {
+            ok: false,
+            status: 404,
+            code: 'ACCOUNT_NOT_FOUND',
+            message:
+              'No encontramos una cuenta registrada con este número de WhatsApp. Puedes crear tu cuenta en la pestaña Registrarse.',
+          };
+        }
+
         const mapped = mapSupabaseError(
           otpReqErr,
           'Supabase Auth no pudo generar la verificación telefónica. Revisa que Phone Auth y el Send SMS Hook estén activos.'
@@ -989,7 +1152,7 @@ export function createGatewayApp(): express.Express {
           stage: 'whatsapp_auth_error',
           outcome: 'error',
           errorCode: 'OTP_HOOK_NOT_CONFIGURED',
-          detail: { step: 'signInWithOtp', upstreamCode: mapped.code },
+          detail: { step: 'signInWithOtp', intent: authIntent, upstreamCode: mapped.code },
         });
         return {
           ok: false,
@@ -1137,13 +1300,23 @@ export function createGatewayApp(): express.Express {
           // ignore cleanup error
         }
         const mapped = mapSupabaseError(linkErr, 'No se pudo vincular tu perfil en Diezd10.');
+        if (mapped.code === 'ACCOUNT_NOT_FOUND') {
+          try {
+            await admin.rpc('close_whatsapp_challenge', {
+              p_challenge: challengeId,
+              p_browser_hash: browserHash,
+            });
+          } catch {
+            // best-effort challenge close
+          }
+        }
         await recordAuthStageEvent({
           correlationId,
           challengeId,
           stage: 'whatsapp_auth_error',
-          outcome: 'error',
+          outcome: mapped.code === 'ACCOUNT_NOT_FOUND' ? 'rejected' : 'error',
           errorCode: mapped.code,
-          detail: { step: 'complete_whatsapp_identity' },
+          detail: { step: 'complete_whatsapp_identity', intent: authIntent },
         });
         return { ok: false, status: mapped.status, code: mapped.code, message: mapped.message };
       }
@@ -1153,6 +1326,7 @@ export function createGatewayApp(): express.Express {
         challengeId,
         stage: 'whatsapp_identity_completed',
         outcome: 'ok',
+        detail: { intent: authIntent },
       });
 
       // 7. Verify persisted profile & WhatsApp verification state before confirming session
@@ -1224,12 +1398,14 @@ export function createGatewayApp(): express.Express {
         challengeId,
         stage: 'whatsapp_session_established',
         outcome: 'ok',
+        detail: { intent: authIntent },
       });
 
       return {
         ok: true,
         status: 200,
         data: {
+          authIntent,
           session: {
             access_token: verifyData.session.access_token,
             refresh_token: verifyData.session.refresh_token,

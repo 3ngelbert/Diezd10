@@ -29,12 +29,14 @@ export type RegistrationGateReason =
   | 'collaborate'
   | 'manual';
 
+export type AuthModeTab = 'login' | 'register';
 type AuthChannelTab = 'whatsapp' | 'email';
 type EmailSubMode = 'login' | 'signup' | 'forgot' | 'verify-pending';
 
 interface RegistrationGateSheetProps {
   open: boolean;
   reason: RegistrationGateReason;
+  initialMode?: AuthModeTab;
   session: VisitorSessionSnapshot;
   onUpdateSession: (next: VisitorSessionSnapshot) => void;
   onClose: () => void;
@@ -93,12 +95,16 @@ const REASON_COPY: Record<
 export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   open,
   reason,
+  initialMode,
   session,
   onUpdateSession,
   onClose,
   onNotify,
 }) => {
   const demoMode = isDemoPreviewMode();
+  const [authMode, setAuthMode] = useState<AuthModeTab>(
+    initialMode || (session.pending?.authIntent === 'login' ? 'login' : 'register')
+  );
   const [authTab, setAuthTab] = useState<AuthChannelTab>('whatsapp');
 
   // WhatsApp form state
@@ -115,7 +121,9 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   } | null>(null);
 
   // Email form state
-  const [emailSubMode, setEmailSubMode] = useState<EmailSubMode>('login');
+  const [emailSubMode, setEmailSubMode] = useState<EmailSubMode>(
+    (initialMode || 'register') === 'login' ? 'login' : 'signup'
+  );
   const [emailFullName, setEmailFullName] = useState('');
   const [emailUsername, setEmailUsername] = useState('');
   const [emailAddress, setEmailAddress] = useState('');
@@ -123,6 +131,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   const [pollNotice, setPollNotice] = useState<string | null>(null);
 
@@ -160,6 +169,16 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     if (pendingSnap) {
       if (pendingSnap.fullName) setFullName((prev) => prev || pendingSnap.fullName);
       if (pendingSnap.username) setUsername((prev) => prev || pendingSnap.username);
+      if (pendingSnap.authIntent === 'login') {
+        setAuthMode('login');
+        setEmailSubMode('login');
+      } else if (pendingSnap.authIntent === 'signup') {
+        setAuthMode('register');
+        setEmailSubMode('signup');
+      }
+    } else if (initialMode) {
+      setAuthMode(initialMode);
+      setEmailSubMode(initialMode === 'login' ? 'login' : 'signup');
     }
     const t = window.setTimeout(() => closeBtnRef.current?.focus(), 20);
     const onKeyDown = (e: KeyboardEvent) => {
@@ -173,7 +192,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       window.clearTimeout(t);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, clearTimers]);
+  }, [open, initialMode, clearTimers]);
 
   useEffect(() => {
     return () => clearTimers();
@@ -181,9 +200,9 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
 
   const usernameCheck = useMemo(() => checkUsernameAvailability(username), [username]);
 
-  // Debounced server check for username availability when form is shown
+  // Debounced server check for username availability when signup form is shown
   useEffect(() => {
-    if (!open || demoMode || authTab !== 'whatsapp') return;
+    if (!open || demoMode || authTab !== 'whatsapp' || authMode !== 'register') return;
     if (!usernameCheck.valid || !usernameCheck.available) {
       setRemoteUserStatus(null);
       return;
@@ -252,18 +271,21 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
 
       if (!res.ok || !res.data) {
         completingChallengeRef.current = null;
+        const errCode = res.error?.code || null;
+        setLastErrorCode(errCode);
         const msg =
           res.error?.message ||
           'No se pudo establecer la sesión en Supabase después de confirmar WhatsApp.';
         onUpdateSessionRef.current({
           ...sessionRef.current,
-          authState: res.error?.code === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
-          pending: pendingSnapshot,
+          authState: errCode === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
+          pending: errCode === 'ACCOUNT_NOT_FOUND' ? null : pendingSnapshot,
           lastError: msg,
         });
         return;
       }
 
+      setLastErrorCode(null);
       onUpdateSessionRef.current({
         ...sessionRef.current,
         authState: 'creating-profile',
@@ -291,7 +313,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                 }
               : null,
           },
-          pendingSnapshot.fullName
+          pendingSnapshot.fullName || undefined
         );
 
       completingChallengeRef.current = null;
@@ -303,7 +325,9 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
         lastError: null,
       });
       onNotifyRef.current?.(
-        `Bienvenido @${user?.username || pendingSnapshot.username}. Sesión verificada por WhatsApp.`
+        user?.username
+          ? `Bienvenido @${user.username}. Sesión verificada por WhatsApp.`
+          : 'Sesión verificada por WhatsApp.'
       );
     },
     [clearTimers]
@@ -416,11 +440,44 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const currentState = session.authState;
   const pending = session.pending;
 
+  const handleSwitchAuthMode = (nextMode: AuthModeTab) => {
+    const busyTransition =
+      currentState === 'initiated' ||
+      currentState === 'identity-confirmed' ||
+      currentState === 'establishing-session' ||
+      currentState === 'creating-profile';
+    if (busyTransition) return;
+
+    setAuthMode(nextMode);
+    setEmailSubMode(nextMode === 'login' ? 'login' : 'signup');
+    setFormError(null);
+    setEmailNotice(null);
+    setLastErrorCode(null);
+
+    if (
+      currentState === 'awaiting-whatsapp' ||
+      currentState === 'error' ||
+      currentState === 'expired'
+    ) {
+      clearTimers();
+      completingChallengeRef.current = null;
+      onUpdateSession({
+        ...session,
+        authState: 'visitor',
+        pending: null,
+        lastError: null,
+      });
+    }
+  };
+
   const handleStartActivation = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setLastErrorCode(null);
 
-    if (fullName.trim().length < 2) {
+    const isLoginIntent = authMode === 'login';
+
+    if (!isLoginIntent && fullName.trim().length < 2) {
       setFormError('Ingresa tu nombre completo.');
       return;
     }
@@ -434,27 +491,32 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       return;
     }
 
-    if (!usernameCheck.valid || !usernameCheck.available) {
-      setFormError(usernameCheck.message);
-      return;
-    }
-    if (remoteUserStatus && !remoteUserStatus.available) {
-      setFormError(remoteUserStatus.message);
-      return;
+    if (!isLoginIntent) {
+      if (!usernameCheck.valid || !usernameCheck.available) {
+        setFormError(usernameCheck.message);
+        return;
+      }
+      if (remoteUserStatus && !remoteUserStatus.available) {
+        setFormError(remoteUserStatus.message);
+        return;
+      }
     }
 
     if (demoMode) {
+      const demoUser = isLoginIntent ? 'explorador.demo' : usernameCheck.normalized;
+      const demoName = isLoginIntent ? 'Explorador Demo' : fullName.trim();
       const referenceCode = createActivationReference();
       const { prefilledMessage, whatsappUrl } = buildWhatsAppActivationPayload({
-        fullName,
-        username: usernameCheck.normalized,
+        fullName: demoName,
+        username: demoUser,
         referenceCode,
       });
 
       const nextPending: PendingWhatsAppRegistration = {
-        fullName: fullName.trim(),
+        authIntent: isLoginIntent ? 'login' : 'signup',
+        fullName: demoName,
         whatsappNumber: phoneValidation.cleaned,
-        username: usernameCheck.normalized,
+        username: demoUser,
         referenceCode,
         startedAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
@@ -479,14 +541,23 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       lastError: null,
     });
 
-    const startRes = await startWhatsAppAuth({
-      fullName: fullName.trim(),
-      phone: phoneValidation.cleaned,
-      username: usernameCheck.normalized,
-    });
+    const startRes = await startWhatsAppAuth(
+      isLoginIntent
+        ? {
+            intent: 'login',
+            phone: phoneValidation.cleaned,
+          }
+        : {
+            intent: 'signup',
+            fullName: fullName.trim(),
+            phone: phoneValidation.cleaned,
+            username: usernameCheck.normalized,
+          }
+    );
     setBusy(false);
 
     if (!startRes.ok || !startRes.data) {
+      setLastErrorCode(startRes.error?.code || null);
       onUpdateSession({
         ...session,
         authState: 'error',
@@ -499,10 +570,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
 
     const nextPending: PendingWhatsAppRegistration = {
       challengeId: startRes.data.challengeId,
-      fullName: fullName.trim(),
+      authIntent: startRes.data.intent || (isLoginIntent ? 'login' : 'signup'),
+      fullName: isLoginIntent ? '' : fullName.trim(),
       whatsappNumber: phoneValidation.cleaned,
       normalizedPhoneMasked: startRes.data.normalizedPhoneMasked,
-      username: startRes.data.username,
+      username: startRes.data.username || '',
       startedAt: new Date().toISOString(),
       expiresAt: startRes.data.expiresAt,
       whatsappUrl: startRes.data.whatsappUrl,
@@ -540,6 +612,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const handleRetryFromForm = () => {
     clearTimers();
     completingChallengeRef.current = null;
+    setLastErrorCode(null);
     onUpdateSession({
       ...session,
       authState: 'visitor',
@@ -755,43 +828,78 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
           )}
 
           {currentState !== 'completed' && (
-            <div
-              role="tablist"
-              aria-label="Método de acceso"
-              className="grid grid-cols-2 gap-1.5 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={authTab === 'whatsapp'}
-                onClick={() => {
-                  setAuthTab('whatsapp');
-                  setFormError(null);
-                }}
-                className={`py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
-                  authTab === 'whatsapp'
-                    ? 'bg-[#128C7E] text-white'
-                    : 'text-[#52525B] hover:bg-white'
-                }`}
+            <div className="space-y-2.5">
+              <div
+                role="tablist"
+                aria-label="Modo de acceso"
+                className="grid grid-cols-2 gap-1.5 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]"
               >
-                Continuar con WhatsApp
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={authTab === 'email'}
-                onClick={() => {
-                  setAuthTab('email');
-                  setFormError(null);
-                }}
-                className={`py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
-                  authTab === 'email'
-                    ? 'bg-[#121214] text-white'
-                    : 'text-[#52525B] hover:bg-white'
-                }`}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'login'}
+                  onClick={() => handleSwitchAuthMode('login')}
+                  className={`py-2 px-2 rounded-lg text-[13px] font-bold transition-colors ${
+                    authMode === 'login'
+                      ? 'bg-[#FF4D5A] text-white shadow-xs'
+                      : 'text-[#52525B] hover:bg-white'
+                  }`}
+                >
+                  Iniciar sesión
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'register'}
+                  onClick={() => handleSwitchAuthMode('register')}
+                  className={`py-2 px-2 rounded-lg text-[13px] font-bold transition-colors ${
+                    authMode === 'register'
+                      ? 'bg-[#FF4D5A] text-white shadow-xs'
+                      : 'text-[#52525B] hover:bg-white'
+                  }`}
+                >
+                  Registrarse
+                </button>
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="Método de acceso"
+                className="grid grid-cols-2 gap-1.5 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]"
               >
-                Correo electrónico
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authTab === 'whatsapp'}
+                  onClick={() => {
+                    setAuthTab('whatsapp');
+                    setFormError(null);
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
+                    authTab === 'whatsapp'
+                      ? 'bg-[#128C7E] text-white'
+                      : 'text-[#52525B] hover:bg-white'
+                  }`}
+                >
+                  Continuar con WhatsApp
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authTab === 'email'}
+                  onClick={() => {
+                    setAuthTab('email');
+                    setFormError(null);
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
+                    authTab === 'email'
+                      ? 'bg-[#121214] text-white'
+                      : 'text-[#52525B] hover:bg-white'
+                  }`}
+                >
+                  Correo electrónico
+                </button>
+              </div>
             </div>
           )}
 
@@ -818,13 +926,24 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                   className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/30 p-3 space-y-2"
                 >
                   <p className="font-headline text-[13.5px] font-bold text-[#991B1B]">
-                    No se pudo completar la verificación
+                    {lastErrorCode === 'ACCOUNT_NOT_FOUND'
+                      ? 'No encontramos una cuenta con ese número'
+                      : 'No se pudo completar la verificación'}
                   </p>
                   <p className="font-body text-[12.5px] text-[#991B1B]">
                     {session.lastError ||
                       'Revisa tus datos o configuración e inténtalo de nuevo.'}
                   </p>
-                  {pending?.challengeId &&
+                  {lastErrorCode === 'ACCOUNT_NOT_FOUND' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchAuthMode('register')}
+                      className="px-3 py-1.5 rounded-lg bg-[#FF4D5A] text-white text-[12px] font-semibold hover:bg-[#BE1F23]"
+                    >
+                      Crear cuenta en Registrarse
+                    </button>
+                  ) : (
+                    pending?.challengeId &&
                     !session.lastError?.includes('utilizado') &&
                     !session.lastError?.includes('cookie') &&
                     !session.lastError?.includes('mismo navegador') && (
@@ -835,29 +954,36 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                       >
                         Reintentar iniciar sesión
                       </button>
-                    )}
+                    )
+                  )}
                 </div>
               )}
 
               {showWhatsAppForm && (
                 <form onSubmit={handleStartActivation} className="space-y-3">
-                  <div>
-                    <label
-                      htmlFor="reg-fullname"
-                      className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
-                    >
-                      Nombre
-                    </label>
-                    <input
-                      id="reg-fullname"
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Tu nombre"
-                      className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
-                    />
-                  </div>
+                  {authMode === 'login' ? (
+                    <p className="font-body text-[12.5px] text-[#5E5E66]">
+                      Ingresa tu número de WhatsApp para confirmar tu acceso sin volver a capturar tu nombre ni tu @usuario.
+                    </p>
+                  ) : (
+                    <div>
+                      <label
+                        htmlFor="reg-fullname"
+                        className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                      >
+                        Nombre
+                      </label>
+                      <input
+                        id="reg-fullname"
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Tu nombre"
+                        className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label
@@ -891,40 +1017,42 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                     </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="reg-username"
-                      className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
-                    >
-                      Nombre de usuario único
-                    </label>
-                    <div className="flex items-center rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 focus-within:border-[#FF4D5A]">
-                      <span className="font-mono text-[14px] text-[#52525B] mr-1">@</span>
-                      <input
-                        id="reg-username"
-                        type="text"
-                        required
-                        value={username}
-                        onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
-                        placeholder="explorador.gto"
-                        className="w-full bg-transparent py-2.5 text-[14px] text-[#121214] focus:outline-none"
-                      />
-                    </div>
-                    {username.length > 0 && (
-                      <p
-                        className={`mt-1 font-body text-[12px] font-semibold ${
-                          !usernameCheck.valid ||
-                          (remoteUserStatus && !remoteUserStatus.available)
-                            ? 'text-[#BE1F23]'
-                            : 'text-[#065F46]'
-                        }`}
+                  {authMode === 'register' && (
+                    <div>
+                      <label
+                        htmlFor="reg-username"
+                        className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
                       >
-                        {!usernameCheck.valid
-                          ? usernameCheck.message
-                          : remoteUserStatus?.message || usernameCheck.message}
-                      </p>
-                    )}
-                  </div>
+                        Nombre de usuario único
+                      </label>
+                      <div className="flex items-center rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 focus-within:border-[#FF4D5A]">
+                        <span className="font-mono text-[14px] text-[#52525B] mr-1">@</span>
+                        <input
+                          id="reg-username"
+                          type="text"
+                          required
+                          value={username}
+                          onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
+                          placeholder="explorador.gto"
+                          className="w-full bg-transparent py-2.5 text-[14px] text-[#121214] focus:outline-none"
+                        />
+                      </div>
+                      {username.length > 0 && (
+                        <p
+                          className={`mt-1 font-body text-[12px] font-semibold ${
+                            !usernameCheck.valid ||
+                            (remoteUserStatus && !remoteUserStatus.available)
+                              ? 'text-[#BE1F23]'
+                              : 'text-[#065F46]'
+                          }`}
+                        >
+                          {!usernameCheck.valid
+                            ? usernameCheck.message
+                            : remoteUserStatus?.message || usernameCheck.message}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {formError && (
                     <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
@@ -937,7 +1065,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                     disabled={busy}
                     className="w-full py-3 rounded-xl bg-[#128C7E] text-white font-body text-[14px] font-semibold hover:bg-[#0F766E] disabled:opacity-55 transition-colors"
                   >
-                    {busy ? 'Generando enlace…' : 'Continuar con WhatsApp'}
+                    {busy
+                      ? 'Generando enlace…'
+                      : authMode === 'login'
+                        ? 'Iniciar sesión con WhatsApp'
+                        : 'Continuar con WhatsApp'}
                   </button>
                 </form>
               )}
@@ -963,7 +1095,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                           : 'Verificación pendiente en curso'}
                       </span>
                       <span className="font-mono text-[11px] font-semibold text-[#065F46] bg-[#ECFDF5] px-2 py-0.5 rounded">
-                        @{pending.username}
+                        {pending.username
+                          ? `@${pending.username}`
+                          : pending.authIntent === 'login'
+                            ? 'Inicio de sesión'
+                            : 'Verificación'}
                       </span>
                     </div>
                     {effectiveWhatsappUrl ? (
@@ -988,7 +1124,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                     ) : (
                       <p className="font-body text-[12.5px] text-[#5E5E66]">
                         Recuperamos tu verificación pendiente para{' '}
-                        <strong>{pending.normalizedPhoneMasked || `@${pending.username}`}</strong>. Si ya enviaste el mensaje en WhatsApp, espera unos segundos o toca «Comprobar verificación». Si aún no lo envías, genera un enlace nuevo.
+                        <strong>
+                          {pending.normalizedPhoneMasked ||
+                            (pending.username ? `@${pending.username}` : 'tu cuenta')}
+                        </strong>
+                        . Si ya enviaste el mensaje en WhatsApp, espera unos segundos o toca «Comprobar verificación». Si aún no lo envías, genera un enlace nuevo.
                       </p>
                     )}
 
@@ -1012,7 +1152,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                         onClick={handleRetryFromForm}
                         className="py-2.5 px-3 rounded-xl text-[12px] font-semibold text-[#52525B] hover:bg-white"
                       >
-                        {effectiveWhatsappUrl ? 'Editar datos' : 'Nuevo enlace'}
+                        {effectiveWhatsappUrl ? 'Editar número' : 'Nuevo enlace'}
                       </button>
                     </div>
                   </div>
@@ -1039,14 +1179,18 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                 currentState === 'creating-profile') && (
                 <div className="rounded-2xl border border-[#ECFDF5] bg-[#ECFDF5] p-4 text-center space-y-1.5">
                   <p className="font-headline text-[15px] font-bold text-[#065F46]">
-                    {STATE_LABELS[currentState]}
+                    {currentState === 'creating-profile' && authMode === 'login'
+                      ? 'Recuperando perfil'
+                      : STATE_LABELS[currentState]}
                   </p>
                   <p className="font-body text-[12.5px] text-[#065F46]">
                     {currentState === 'identity-confirmed'
                       ? 'Confirmación recibida. Preparando tu sesión en Supabase…'
                       : currentState === 'establishing-session'
                         ? 'Completando autenticación segura con Supabase Auth…'
-                        : 'Creando y verificando tu perfil Diezd10…'}
+                        : authMode === 'login'
+                          ? 'Verificando y recuperando tu perfil Diezd10…'
+                          : 'Creando y verificando tu perfil Diezd10…'}
                   </p>
                 </div>
               )}

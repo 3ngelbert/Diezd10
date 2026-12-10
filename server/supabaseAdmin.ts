@@ -135,6 +135,14 @@ export function mapSupabaseError(err: unknown, fallbackMessage = 'Ocurrió un er
       message: 'Este número ya está vinculado a otra cuenta o requiere revisión de soporte.',
     };
   }
+  if (lower.includes('cuenta no encontrada')) {
+    return {
+      status: 404,
+      code: 'ACCOUNT_NOT_FOUND',
+      message:
+        'No encontramos una cuenta registrada con este número de WhatsApp. Puedes crear tu cuenta en la pestaña Registrarse.',
+    };
+  }
   if (lower.includes('autenticación requerida') || lower.includes('jwt') || lower.includes('invalid claim')) {
     return {
       status: 401,

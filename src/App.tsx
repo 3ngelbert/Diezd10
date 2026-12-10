@@ -354,7 +354,8 @@ export default function App() {
   const [registrationGate, setRegistrationGate] = useState<{
     open: boolean;
     reason: RegistrationGateReason;
-  }>({ open: false, reason: 'manual' });
+    mode?: 'login' | 'register';
+  }>({ open: false, reason: 'manual', mode: 'login' });
   const [pendingAuthAction, setPendingAuthAction] = useState<PendingAuthAction>(null);
 
   const [profilesSheetOpen, setProfilesSheetOpen] = useState(false);
@@ -621,9 +622,9 @@ export default function App() {
       if (!res.ok || !res.data) {
         if (res.error?.code === 'REGISTRATION_REQUIRED') {
           setPendingAuthAction({ type: 'feed-cursor', cursor });
-          setRegistrationGate({ open: true, reason: 'content-limit' });
+          setRegistrationGate({ open: true, reason: 'content-limit', mode: 'register' });
           if (options?.blockedNotice) {
-            showToast('Regístrate para continuar descubriendo lugares');
+            showToast('Inicia sesión o regístrate para continuar descubriendo lugares');
           }
           return { ok: false, items: [], gateBlocked: true };
         }
@@ -746,18 +747,25 @@ export default function App() {
                 setRegistrationGate((prev) => ({ ...prev, open: false }));
                 await hydrateCloudAccountState();
                 showToast(
-                  `Bienvenido @${recoveredUser?.username || savedVisitor.pending?.username || 'diezd10'}. Sesión verificada por WhatsApp.`
+                  recoveredUser?.username || savedVisitor.pending?.username
+                    ? `Bienvenido @${recoveredUser?.username || savedVisitor.pending?.username}. Sesión verificada por WhatsApp.`
+                    : 'Sesión verificada por WhatsApp.'
                 );
               } else {
+                const isNotFound = compRes.error?.code === 'ACCOUNT_NOT_FOUND';
                 setVisitorSession((prev) => ({
                   ...prev,
                   authState: compRes.error?.code === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
-                  pending: savedVisitor.pending,
+                  pending: isNotFound ? null : savedVisitor.pending,
                   lastError:
                     compRes.error?.message ||
                     'No se pudo completar tu sesión después de confirmar WhatsApp.',
                 }));
-                setRegistrationGate({ open: true, reason: 'manual' });
+                setRegistrationGate({
+                  open: true,
+                  reason: 'manual',
+                  mode: savedVisitor.pending?.authIntent === 'login' ? 'login' : 'register',
+                });
               }
             } else if (statusRes.ok && statusRes.data?.status === 'pending') {
               setRegistrationGate({ open: true, reason: 'manual' });
@@ -1466,7 +1474,8 @@ export default function App() {
     if (!demoMode) {
       await loadRealFeedAtCursor(0, { replaceNav: true });
     }
-    showToast('Sesión cerrada correctamente');
+    setRegistrationGate({ open: true, reason: 'manual', mode: 'login' });
+    showToast('Sesión cerrada. Puedes iniciar sesión nuevamente.');
   }, [demoMode, loadRealFeedAtCursor, showToast]);
 
   const handleChangeSocialPrivacy = useCallback(
@@ -1784,6 +1793,7 @@ export default function App() {
                 <RegistrationGateSheet
                   open={registrationGate.open}
                   reason={registrationGate.reason}
+                  initialMode={registrationGate.mode}
                   session={visitorSession}
                   onUpdateSession={handleVisitorSessionPropChange}
                   onClose={handleCloseRegistrationGate}
@@ -2231,11 +2241,14 @@ export default function App() {
                 onToggleHighContrast={() =>
                   handleChangeInterfacePref('highContrast', !interfacePrefs.highContrast)
                 }
+                onOpenLogin={() =>
+                  setRegistrationGate({ open: true, reason: 'manual', mode: 'login' })
+                }
                 onOpenRegistration={() =>
-                  setRegistrationGate({ open: true, reason: 'manual' })
+                  setRegistrationGate({ open: true, reason: 'manual', mode: 'register' })
                 }
                 onOpenWhatsAppVerification={() =>
-                  setRegistrationGate({ open: true, reason: 'manual' })
+                  setRegistrationGate({ open: true, reason: 'manual', mode: 'register' })
                 }
                 onUpdateDemoUserProfile={handleUpdateDemoUserProfile}
                 onResetDemoSession={() => {

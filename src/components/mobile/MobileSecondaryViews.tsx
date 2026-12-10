@@ -851,6 +851,7 @@ interface UserProfileTabViewProps {
   onToggleAccessibleNavigation: () => void;
   onCycleTextSize: () => void;
   onToggleHighContrast: () => void;
+  onOpenLogin?: () => void;
   onOpenRegistration: () => void;
   onOpenWhatsAppVerification?: () => void;
   onUpdateDemoUserProfile?: (patch: { fullName?: string; avatarUrl?: string }) => void;
@@ -892,6 +893,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onToggleAccessibleNavigation,
   onCycleTextSize,
   onToggleHighContrast,
+  onOpenLogin,
   onOpenRegistration,
   onOpenWhatsAppVerification,
   onUpdateDemoUserProfile,
@@ -1117,16 +1119,28 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             {demoMode ? 'Volver a modo visitante (reiniciar demo)' : 'Cerrar sesión'}
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={onOpenRegistration}
-            className="w-full py-2.5 px-3 rounded-xl bg-[#128C7E] text-white text-[13px] font-semibold hover:bg-[#0F766E] flex items-center justify-center gap-2"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              chat
-            </span>
-            <span>Activar cuenta por WhatsApp o correo</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onOpenLogin || onOpenRegistration}
+              className="py-2.5 px-3 rounded-xl bg-[#128C7E] text-white text-[13px] font-semibold hover:bg-[#0F766E] flex items-center justify-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                login
+              </span>
+              <span>Iniciar sesión</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRegistration}
+              className="py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold hover:border-[#FF4D5A] flex items-center justify-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                person_add
+              </span>
+              <span>Registrarse</span>
+            </button>
+          </div>
         )}
       </div>
 

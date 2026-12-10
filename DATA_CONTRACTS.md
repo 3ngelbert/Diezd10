@@ -6,14 +6,17 @@ Diezd10 combina persistencia real en **Supabase (esquema `api` + `core` + `priva
 
 | Contrato | Esquema / Invocador | Propósito | Estado |
 | --- | --- | --- | --- |
-| `api.begin_whatsapp_challenge` | `service_role` (`/api/auth/whatsapp/start`) | Crea reto `D10` con hash de token y hash de navegador (`10 min`) | Activo |
+| `api.begin_whatsapp_challenge` | `service_role` (`/api/auth/whatsapp/start`) | Crea reto `D10` de registro con hash de token y hash de navegador (`10 min`) | Activo |
+| `api.begin_whatsapp_challenge_v2` | `service_role` (`/api/auth/whatsapp/start`) | Crea reto `D10` explícito de `'login'` (sin nombre/`@usuario`) o `'signup'` | Migración `09` |
+| `api.get_whatsapp_challenge_meta` | `service_role` (`/complete`) | Consulta `auth_intent` (`'login'` \| `'signup'`) ligado al navegador | Migración `09` |
+| `api.close_whatsapp_challenge` | `service_role` (`/complete`) | Cierra desafío confirmado cuando `'login'` rechaza por `ACCOUNT_NOT_FOUND` | Migración `09` |
 | `api.confirm_whatsapp_challenge` | `WF22` (`service_role` n8n) | Confirma reto tras recibir mensaje en WhatsApp `524731000399` | Activo (intacto) |
 | `api.whatsapp_challenge_status` | `service_role` (`/status` y `/complete`) | Devuelve `pending`, `confirmed`, `consumed`, `expired` o `invalid` | Activo |
-| `api.issue_whatsapp_otp_ticket` | `service_role` (`/complete`) | Emite boleto de 120s por teléfono/desafío (serializado en migración `07`) | Activo (`05`) / Endurecido (`07`) |
-| `api.store_whatsapp_internal_otp` | `service_role` (`/send-sms-hook`) | Almacena OTP AES-256-GCM + `otp_hash` ligado al boleto activo | Activo (`05`) / Endurecido (`07`) |
-| `api.consume_whatsapp_internal_otp_for_challenge` | `service_role` (`/complete`) | Consume OTP de un solo uso ligado al `challenge_id` exacto (fallback a `consume_whatsapp_internal_otp`) | Migración `07` |
-| `api.complete_whatsapp_identity` | `service_role` (`/complete`) | Vincula `auth.users` con `core.profiles` y `personal_workspace` | Activo |
-| `api.log_whatsapp_auth_event` | `service_role` (`authTelemetry.ts`) | Registra eventos sanitizados sin PII/secretos en `private.whatsapp_auth_events` | Migración `07` |
+| `api.issue_whatsapp_otp_ticket` | `service_role` (`/complete`) | Emite boleto de 120s por teléfono/desafío (serializado en `07`, corrección `08` preservada) | Activo (`08`) |
+| `api.store_whatsapp_internal_otp` | `service_role` (`/send-sms-hook`) | Almacena OTP AES-256-GCM + `otp_hash` ligado al boleto activo | Activo (`05`/`07`) |
+| `api.consume_whatsapp_internal_otp_for_challenge` | `service_role` (`/complete`) | Consume OTP de un solo uso ligado al `challenge_id` exacto (fallback a `consume_whatsapp_internal_otp`) | Activo (`07`) |
+| `api.complete_whatsapp_identity` | `service_role` (`/complete`) | En `'signup'` crea/recupera perfil sin duplicar; en `'login'` exige perfil verificado sin sobrescribir nombre ni `@usuario` | Activo / Actualizado (`09`) |
+| `api.log_whatsapp_auth_event` | `service_role` (`authTelemetry.ts`) | Registra eventos sanitizados sin PII/secretos en `private.whatsapp_auth_events` | Activo (`07`) |
 | `api.check_username_available` | `service_role` (`/username-available`) | Valida disponibilidad real de `@usuario` en `core.profiles` | Activo (`05`) |
 | `api.consume_visitor_content` | `service_role` (`/api/feed`, `/api/places/:id`) | Aplica gate de 3 contenidos distintos para visitantes (`d10_vs`) | Activo |
 | `api.my_profile`, `api.my_social_profile`, `api.my_personal_workspace` | `authenticated` (Bearer JWT) | Perfil verificado y workspace personal del usuario | Activo |

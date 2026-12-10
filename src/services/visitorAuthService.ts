@@ -30,8 +30,11 @@ export interface DemoRegisteredUser {
   authMode: AuthProviderMode;
 }
 
+export type WhatsAppAuthIntent = 'login' | 'signup';
+
 export interface PendingWhatsAppRegistration {
   challengeId?: string;
+  authIntent?: WhatsAppAuthIntent;
   fullName: string;
   whatsappNumber: string;
   normalizedPhoneMasked?: string;
@@ -321,6 +324,7 @@ export function saveVisitorSession(snapshot: VisitorSessionSnapshot): void {
       ? snapshot.pending.challengeId
         ? {
             challengeId: snapshot.pending.challengeId,
+            authIntent: snapshot.pending.authIntent,
             fullName: snapshot.pending.fullName,
             whatsappNumber: snapshot.pending.normalizedPhoneMasked || '',
             normalizedPhoneMasked: snapshot.pending.normalizedPhoneMasked,
@@ -391,24 +395,34 @@ export function evaluateContentAccess(
 }
 
 export async function startWhatsAppAuth(params: {
-  fullName: string;
+  intent?: WhatsAppAuthIntent;
+  fullName?: string;
   phone: string;
-  username: string;
+  username?: string;
 }) {
+  const intent: WhatsAppAuthIntent = params.intent === 'login' ? 'login' : 'signup';
   const res = await gatewayRequest<{
     challengeId: string;
+    intent?: WhatsAppAuthIntent;
     expiresAt: string;
     whatsappUrl: string;
     normalizedPhoneMasked: string;
-    username: string;
+    username: string | null;
   }>('/api/auth/whatsapp/start', {
     method: 'POST',
     skipAuth: true,
-    body: {
-      name: params.fullName,
-      phone: params.phone,
-      username: params.username,
-    },
+    body:
+      intent === 'login'
+        ? {
+            intent: 'login',
+            phone: params.phone,
+          }
+        : {
+            intent: 'signup',
+            name: params.fullName || '',
+            phone: params.phone,
+            username: params.username || '',
+          },
   });
 
   if (res.ok && res.data?.challengeId && res.data?.whatsappUrl) {
@@ -430,6 +444,7 @@ export async function pollWhatsAppStatus(challengeId: string) {
 
 async function executeCompleteWhatsAppAuth(challengeId: string) {
   const res = await gatewayRequest<{
+    authIntent?: WhatsAppAuthIntent;
     session: {
       access_token: string;
       refresh_token: string;
