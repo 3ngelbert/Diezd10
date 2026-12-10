@@ -14,7 +14,16 @@ import {
   toggleHelpful,
   updateComment,
 } from '../../services/commentsService';
-import { DemoRegisteredUser } from '../../services/visitorAuthService';
+import {
+  fetchPlaceCommentsCloud,
+  postPlaceCommentCloud,
+  reportCommentCloud,
+  toggleCommentReactionCloud,
+} from '../../services/discoveryApiService';
+import {
+  DemoRegisteredUser,
+  isDemoPreviewMode,
+} from '../../services/visitorAuthService';
 import { MentionInput } from '../common/MentionInput';
 
 export type CommentSortOrder = 'recent' | 'helpful' | 'all';
@@ -27,8 +36,12 @@ interface CommentsSheetProps {
   currentUser?: DemoRegisteredUser | null;
   onClose: () => void;
   onCommentsChanged: () => void;
+  onRequireWhatsApp?: () => void;
   onNotify?: (message: string) => void;
 }
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const KIND_OPTIONS: Array<{ value: CommentKind; label: string }> = [
   { value: 'general', label: 'General' },
@@ -40,7 +53,7 @@ const KIND_OPTIONS: Array<{ value: CommentKind; label: string }> = [
 ];
 
 function renderTextWithMentions(text: string): React.ReactNode {
-  const parts = text.split(/(@[a-zA-Z0-9._]{2,24})/g);
+  const parts = text.split(/(@[a-zA-Z0-9._]{2,30})/g);
   return parts.map((part, i) =>
     part.startsWith('@') && part.length > 2 ? (
       <span key={i} className="font-semibold text-[#BE1F23]">
@@ -60,11 +73,17 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   currentUser,
   onClose,
   onCommentsChanged,
+  onRequireWhatsApp,
   onNotify,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [sortOrder, setSortOrder] = useState<CommentSortOrder>('recent');
   const [comments, setComments] = useState<Comment[]>([]);
+  const [cloudLikesMap, setCloudLikesMap] = useState<Record<string, { count: number; liked: boolean }>>({});
+  const [loadingCloud, setLoadingCloud] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
   const [draftText, setDraftText] = useState('');
   const [draftMentions, setDraftMentions] = useState<string[]>([]);
   const [selectedKind, setSelectedKind] = useState<CommentKind>('general');
@@ -79,9 +98,80 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  const refreshComments = useCallback(() => {
-    setComments(getComments(profileId, contentId));
-  }, [profileId, contentId]);
+  const useCloudMode = !isDemoPreviewMode() && UUID_REGEX.test(profileId);
+  const actorAuthorId = currentUser?.id || CURRENT_PUBLIC_USER.id;
+  const actorAuthorName = currentUser?.fullName || CURRENT_PUBLIC_USER.name;
+
+  const refreshComments = useCallback(async () => {
+    if (!useCloudMode) {
+      setCloudError(null);
+      setComments(getComments(profileId, contentId));
+      return;
+    }
+
+    setLoadingCloud(true);
+    setCloudError(null);
+    const res = await fetchPlaceCommentsCloud(
+      profileId,
+      contentId && UUID_REGEX.test(contentId) ? contentId : undefined
+    );
+    setLoadingCloud(false);
+
+    if (!res.ok || !res.data) {
+      setCloudError(res.error?.message || 'No se pudieron cargar los comentarios.');
+      setComments([]);
+      return;
+    }
+
+    const likedSet = new Set(res.data.myLikedIds || []);
+    const likesObj: Record<string, { count: number; liked: boolean }> = {};
+    const mappedPublic: Comment[] = (res.data.comments || []).map((c) => {
+      likesObj[c.id] = {
+        count: Number(c.reaction_count || 0),
+        liked: likedSet.has(c.id),
+      };
+      return {
+        id: c.id,
+        profileId: c.place_id,
+        contentId: c.content_id || undefined,
+        authorId: 'public',
+        authorName: c.author_label || 'Usuario',
+        text: c.body,
+        kind: 'general',
+        parentId: c.parent_id || undefined,
+        createdAt: c.created_at,
+        updatedAt: c.edited_at || undefined,
+        status: 'published',
+        helpfulByUserIds: likedSet.has(c.id) ? [actorAuthorId] : [],
+      };
+    });
+
+    const publicIds = new Set(mappedPublic.map((c) => c.id));
+    const myPending: Comment[] = (res.data.myComments || [])
+      .filter(
+        (m) =>
+          m.place_id === profileId &&
+          !publicIds.has(m.id) &&
+          m.status !== 'deleted'
+      )
+      .map((m) => ({
+        id: m.id,
+        profileId: m.place_id,
+        contentId: m.content_id || undefined,
+        authorId: actorAuthorId,
+        authorName: actorAuthorName,
+        text: m.body,
+        kind: 'general',
+        parentId: m.parent_id || undefined,
+        createdAt: m.created_at,
+        updatedAt: m.edited_at || undefined,
+        status: m.status === 'pending' ? 'pending' : 'hidden',
+        helpfulByUserIds: [],
+      }));
+
+    setCloudLikesMap(likesObj);
+    setComments([...myPending, ...mappedPublic]);
+  }, [useCloudMode, profileId, contentId, actorAuthorId, actorAuthorName]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,7 +180,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     setReplyTarget(null);
     setEditingId(null);
     setOpenMenuId(null);
-    refreshComments();
+    void refreshComments();
 
     const timer = window.setTimeout(() => {
       closeBtnRef.current?.focus();
@@ -156,8 +246,9 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
 
     const sortedRoots = [...roots].sort((a, b) => {
       if (sortOrder === 'helpful') {
-        const diff = b.helpfulByUserIds.length - a.helpfulByUserIds.length;
-        if (diff !== 0) return diff;
+        const countA = useCloudMode ? (cloudLikesMap[a.id]?.count ?? 0) : a.helpfulByUserIds.length;
+        const countB = useCloudMode ? (cloudLikesMap[b.id]?.count ?? 0) : b.helpfulByUserIds.length;
+        if (countB !== countA) return countB - countA;
       } else if (sortOrder === 'all') {
         const aContrib = COMMUNITY_PENDING_KINDS.includes(a.kind) ? 1 : 0;
         const bContrib = COMMUNITY_PENDING_KINDS.includes(b.kind) ? 1 : 0;
@@ -167,50 +258,102 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     });
 
     return { rootComments: sortedRoots, repliesByParentId: repliesMap };
-  }, [comments, sortOrder]);
+  }, [comments, sortOrder, useCloudMode, cloudLikesMap]);
 
   if (!open) return null;
 
-  const actorAuthorName = currentUser?.fullName || CURRENT_PUBLIC_USER.name;
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draftText.trim();
     if (!trimmed) return;
 
-    if (replyTarget) {
-      replyToComment(replyTarget.id, {
-        profileId,
-        contentId,
-        authorName: actorAuthorName,
-        text: trimmed,
-        kind: selectedKind,
-        mentionedUserIds: draftMentions,
-      });
-      setReplyTarget(null);
-    } else {
-      createComment({
-        profileId,
-        contentId,
-        authorName: actorAuthorName,
-        text: trimmed,
-        kind: selectedKind,
-        mentionedUserIds: draftMentions,
-      });
+    if (!useCloudMode) {
+      if (replyTarget) {
+        replyToComment(replyTarget.id, {
+          profileId,
+          contentId,
+          authorName: actorAuthorName,
+          text: trimmed,
+          kind: selectedKind,
+          mentionedUserIds: draftMentions,
+        });
+        setReplyTarget(null);
+      } else {
+        createComment({
+          profileId,
+          contentId,
+          authorName: actorAuthorName,
+          text: trimmed,
+          kind: selectedKind,
+          mentionedUserIds: draftMentions,
+        });
+      }
+
+      setDraftText('');
+      setDraftMentions([]);
+      setSelectedKind('general');
+      void refreshComments();
+      onCommentsChanged();
+      onNotify?.('Aportación publicada');
+      return;
     }
 
+    setSubmitting(true);
+    const res = await postPlaceCommentCloud({
+      placeId: profileId,
+      contentId: contentId && UUID_REGEX.test(contentId) ? contentId : null,
+      parentId: replyTarget?.id && UUID_REGEX.test(replyTarget.id) ? replyTarget.id : null,
+      text: trimmed,
+      inputMethod: 'text',
+    });
+    setSubmitting(false);
+
+    if (!res.ok) {
+      if (res.error?.code === 'WHATSAPP_REQUIRED') {
+        onNotify?.('Confirma tu WhatsApp para publicar comentarios en la comunidad.');
+        onRequireWhatsApp?.();
+        return;
+      }
+      onNotify?.(res.error?.message || 'No se pudo publicar tu comentario.');
+      return;
+    }
+
+    setReplyTarget(null);
     setDraftText('');
     setDraftMentions([]);
     setSelectedKind('general');
-    refreshComments();
+    await refreshComments();
     onCommentsChanged();
-    onNotify?.('Aportación publicada');
+    onNotify?.('Comentario enviado a moderación');
   };
 
-  const handleToggleHelpful = (commentId: string) => {
-    toggleHelpful(commentId, CURRENT_PUBLIC_USER.id);
-    refreshComments();
-    onCommentsChanged();
+  const handleToggleHelpful = async (commentId: string) => {
+    if (!useCloudMode) {
+      toggleHelpful(commentId, CURRENT_PUBLIC_USER.id);
+      void refreshComments();
+      onCommentsChanged();
+      return;
+    }
+
+    const current = cloudLikesMap[commentId] || { count: 0, liked: false };
+    const nextLiked = !current.liked;
+    const res = await toggleCommentReactionCloud(commentId, nextLiked);
+    if (!res.ok || !res.data) {
+      if (res.error?.code === 'WHATSAPP_REQUIRED') {
+        onNotify?.('Confirma tu WhatsApp para reaccionar a comentarios.');
+        onRequireWhatsApp?.();
+      } else {
+        onNotify?.(res.error?.message || 'No se pudo actualizar tu reacción.');
+      }
+      return;
+    }
+    setCloudLikesMap((prev) => ({
+      ...prev,
+      [commentId]: {
+        count: res.data!.reactionCount,
+        liked: res.data!.liked,
+      },
+    }));
   };
 
   const handleStartEdit = (comment: Comment) => {
@@ -227,7 +370,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     setEditingId(null);
     setEditingText('');
     setEditingMentions([]);
-    refreshComments();
+    void refreshComments();
     onCommentsChanged();
     onNotify?.('Comentario actualizado');
   };
@@ -236,7 +379,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     deleteComment(commentId, CURRENT_PUBLIC_USER.id);
     setOpenMenuId(null);
     if (replyTarget?.id === commentId) setReplyTarget(null);
-    refreshComments();
+    void refreshComments();
     onCommentsChanged();
     onNotify?.('Comentario eliminado');
   };
@@ -249,16 +392,33 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     onNotify?.('Texto copiado al portapapeles');
   };
 
-  const handleReport = (commentId: string) => {
-    reportComment(commentId, CURRENT_PUBLIC_USER.id);
+  const handleReport = async (commentId: string) => {
     setOpenMenuId(null);
-    refreshComments();
-    onNotify?.('Aportación reportada para revisión local');
+    if (!useCloudMode) {
+      reportComment(commentId, CURRENT_PUBLIC_USER.id);
+      void refreshComments();
+      onNotify?.('Aportación reportada para revisión local');
+      return;
+    }
+
+    const res = await reportCommentCloud(commentId, 'other');
+    if (!res.ok) {
+      onNotify?.(res.error?.message || 'No se pudo enviar el reporte.');
+      return;
+    }
+    onNotify?.('Reporte enviado al equipo de moderación');
   };
 
   const renderCommentCard = (comment: Comment, isReply = false) => {
-    const isMine = comment.authorId === CURRENT_PUBLIC_USER.id;
-    const isHelpful = comment.helpfulByUserIds.includes(CURRENT_PUBLIC_USER.id);
+    const isMine = !useCloudMode && comment.authorId === CURRENT_PUBLIC_USER.id;
+    const cloudReaction = cloudLikesMap[comment.id];
+    const likeCount = useCloudMode
+      ? (cloudReaction?.count ?? 0)
+      : comment.helpfulByUserIds.length;
+    const isHelpful = useCloudMode
+      ? Boolean(cloudReaction?.liked)
+      : comment.helpfulByUserIds.includes(CURRENT_PUBLIC_USER.id);
+    const isPendingModeration = comment.status === 'pending';
     const isPendingVerification = COMMUNITY_PENDING_KINDS.includes(comment.kind);
     const isEditing = editingId === comment.id;
 
@@ -282,6 +442,11 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              {isPendingModeration && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF3C7] text-[#92400E] font-body text-[10.5px] font-semibold">
+                  En revisión antes de publicación
+                </span>
+              )}
               {comment.kind !== 'general' && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F4F4F6] text-[#27272C] font-body text-[10.5px] font-semibold">
                   {COMMENT_KIND_LABELS[comment.kind]}
@@ -398,42 +563,44 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           </p>
         )}
 
-        <div className="mt-2.5 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => handleToggleHelpful(comment.id)}
-            aria-pressed={isHelpful}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors ${
-              isHelpful
-                ? 'bg-[#FFF0F1] border-[#FFADB5] text-[#BE1F23]'
-                : 'bg-[#F7F7F8] border-[#E4E4E7] text-[#52525B] hover:border-[#FF4D5A]/50'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              thumb_up
-            </span>
-            <span>Útil</span>
-            {comment.helpfulByUserIds.length > 0 && (
-              <span className="font-mono tabular-nums">({comment.helpfulByUserIds.length})</span>
-            )}
-          </button>
-
-          {!isReply && (
+        {!isPendingModeration && (
+          <div className="mt-2.5 flex items-center gap-3">
             <button
               type="button"
-              onClick={() => {
-                setReplyTarget(comment);
-                inputRef.current?.focus();
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold text-[#52525B] hover:bg-[#F7F7F8]"
+              onClick={() => handleToggleHelpful(comment.id)}
+              aria-pressed={isHelpful}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors ${
+                isHelpful
+                  ? 'bg-[#FFF0F1] border-[#FFADB5] text-[#BE1F23]'
+                  : 'bg-[#F7F7F8] border-[#E4E4E7] text-[#52525B] hover:border-[#FF4D5A]/50'
+              }`}
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                reply
+                thumb_up
               </span>
-              <span>Responder</span>
+              <span>Útil</span>
+              {likeCount > 0 && (
+                <span className="font-mono tabular-nums">({likeCount})</span>
+              )}
             </button>
-          )}
-        </div>
+
+            {!isReply && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyTarget(comment);
+                  inputRef.current?.focus();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold text-[#52525B] hover:bg-[#F7F7F8]"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  reply
+                </span>
+                <span>Responder</span>
+              </button>
+            )}
+          </div>
+        )}
       </article>
     );
   };
@@ -457,8 +624,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             viewportOffset > 0
               ? `calc(100dvh - ${viewportOffset}px)`
               : expanded
-              ? '92dvh'
-              : '65dvh',
+                ? '92dvh'
+                : '65dvh',
           paddingBottom:
             viewportOffset > 0
               ? `${viewportOffset}px`
@@ -547,7 +714,22 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
         </header>
 
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 bg-[#F7F7F8]">
-          {rootComments.length === 0 ? (
+          {loadingCloud ? (
+            <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center text-[13px] text-[#5E5E66]">
+              Cargando comentarios…
+            </div>
+          ) : cloudError ? (
+            <div className="bg-white rounded-2xl border border-[#E4E4E7] p-5 text-center space-y-2">
+              <p className="font-body text-[13px] text-[#BE1F23] font-semibold">{cloudError}</p>
+              <button
+                type="button"
+                onClick={() => void refreshComments()}
+                className="px-3 py-1.5 rounded-lg bg-[#121214] text-white text-[12px] font-semibold"
+              >
+                Reintentar
+              </button>
+            </div>
+          ) : rootComments.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-2 my-4">
               <span
                 className="w-11 h-11 rounded-full bg-[#FFF0F1] text-[#FF4D5A] inline-flex items-center justify-center"
@@ -561,7 +743,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
                 Sé la primera persona en compartir información sobre este lugar.
               </p>
               <p className="font-body text-[12px] text-[#5E5E66] max-w-[270px]">
-                Usa @usuario para mencionar a acompañantes o comparte datos de accesibilidad.
+                Los comentarios pasan por moderación antes de publicarse para la comunidad.
               </p>
             </div>
           ) : (
@@ -578,6 +760,21 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
         </div>
 
         <footer className="px-3.5 pt-2.5 pb-3 bg-white border-t border-[#E4E4E7] shrink-0 space-y-2">
+          {useCloudMode && currentUser && !currentUser.whatsappVerified && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#FEF3C7] text-[#92400E] text-[11.5px]">
+              <span>Para comentar se requiere confirmar tu WhatsApp.</span>
+              {onRequireWhatsApp && (
+                <button
+                  type="button"
+                  onClick={onRequireWhatsApp}
+                  className="font-semibold underline shrink-0"
+                >
+                  Confirmar
+                </button>
+              )}
+            </div>
+          )}
+
           {replyTarget && (
             <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#FFF0F1] border border-[#FFADB5]">
               <span className="font-body text-[11.5px] font-semibold text-[#BE1F23] truncate">
@@ -593,26 +790,28 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {KIND_OPTIONS.map((opt) => {
-              const active = selectedKind === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setSelectedKind(opt.value)}
-                  aria-pressed={active}
-                  className={`shrink-0 px-2.5 py-1 rounded-full font-body text-[11px] font-semibold border transition-colors ${
-                    active
-                      ? 'bg-[#121214] text-white border-[#121214]'
-                      : 'bg-[#F7F7F8] text-[#52525B] border-[#E4E4E7] hover:border-[#FF4D5A]/40'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+          {!useCloudMode && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {KIND_OPTIONS.map((opt) => {
+                const active = selectedKind === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSelectedKind(opt.value)}
+                    aria-pressed={active}
+                    className={`shrink-0 px-2.5 py-1 rounded-full font-body text-[11px] font-semibold border transition-colors ${
+                      active
+                        ? 'bg-[#121214] text-white border-[#121214]'
+                        : 'bg-[#F7F7F8] text-[#52525B] border-[#E4E4E7] hover:border-[#FF4D5A]/40'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="flex items-center gap-2">
             <MentionInput
@@ -625,14 +824,14 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
               placeholder={
                 replyTarget
                   ? 'Escribe tu respuesta (usa @ para mencionar)...'
-                  : 'Comparte una experiencia o usa @ para mencionar...'
+                  : 'Comparte una experiencia o dato útil...'
               }
               ariaLabel="Escribir comentario"
               inputClassName="w-full bg-[#F7F7F8] border border-[#E4E4E7] rounded-full px-3.5 py-2.5 text-[13.5px] text-[#121214] placeholder:text-[#5E5E66] focus:outline-none focus:border-[#FF4D5A]"
             />
             <button
               type="submit"
-              disabled={!draftText.trim()}
+              disabled={!draftText.trim() || submitting}
               aria-label="Publicar comentario"
               className="w-10 h-10 rounded-full bg-[#BE1F23] text-white inline-flex items-center justify-center shrink-0 hover:bg-[#FF4D5A] disabled:opacity-40 disabled:pointer-events-none transition-colors"
             >

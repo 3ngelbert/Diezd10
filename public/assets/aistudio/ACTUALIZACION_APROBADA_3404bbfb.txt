@@ -1,0 +1,957 @@
+# Actualización del plan estratégico, comercial y técnico de Diezd10 y D10 Business
+
+Después de analizar en una conversación independiente las decisiones pendientes del proyecto, autorizo incorporar las siguientes modificaciones al plan existente.
+
+El propósito de esta actualización es cerrar la planificación, completar el diseño de la base de datos y avanzar hacia su despliegue en Supabase.
+
+No quiero comenzar nuevamente el análisis estratégico, rediseñar la arquitectura ni aumentar innecesariamente el contexto.
+
+Utiliza los documentos, decisiones, estructuras y avances existentes como fuente principal. Conserva todo lo previamente aprobado que no contradiga estas instrucciones. En caso de contradicción, prevalecerán las decisiones de este mensaje.
+
+## 1. Propósito estratégico del ecosistema
+
+Mantener la diferenciación y complementariedad entre:
+
+**Diezd10 / D10:** plataforma de descubrimiento de negocios, recomendaciones, contenido audiovisual, accesibilidad, conocimiento verificado e inteligencia comercial.
+
+**D10 Business:** plataforma de digitalización, producción de contenido, gestión del conocimiento y automatización comercial, que funcionará como instrumento de captación de clientes y generación de ingresos recurrentes para una compañía de digitalización y consultoría.
+
+Los negocios podrán formar parte de Diezd10 independientemente de que contraten un servicio de pago.
+
+D10 Business deberá poder comercializarse a distancia en todo México desde el inicio, sin depender de que Diezd10 tenga una comunidad de consumidores consolidada en cada ciudad.
+
+Mantener la viabilidad del proyecto independientemente de conseguir financiación de la incubadora, Banamex o los gobiernos participantes.
+
+## 2. Tres capacidades fundamentales autorizadas
+
+### Multiempresa
+
+- Infraestructura compartida para múltiples organizaciones.
+- Identificadores internos UUID.
+- Separación de datos, contenido, credenciales, contactos y conocimiento.
+- Un usuario podrá administrar varias organizaciones.
+- Una organización podrá tener varios usuarios autorizados.
+- Supabase Auth, membresías, roles y Row Level Security.
+- Aislamiento obligatorio de información entre organizaciones.
+
+### Multiservicio
+
+- Una organización podrá contratar diferentes productos, servicios y asistentes.
+- Los servicios se habilitarán mediante permisos comerciales, configuraciones y límites.
+- No duplicar bases de datos, workflows ni embeddings innecesariamente.
+- Permitir añadir nuevos servicios y complementos sin reconstruir la plataforma.
+- Una misma infraestructura de conocimiento podrá alimentar diferentes asistentes autorizados.
+
+### Autoservicio
+
+- Registro y autenticación.
+- Reclamación y verificación del negocio.
+- Contratación digital.
+- Pagos recurrentes.
+- Activación automática.
+- Administración de suscripciones.
+- Carga de contenido.
+- Gestión del conocimiento.
+- Consulta de consumo y resultados.
+- Conexión y reconexión de cuentas externas en las fases correspondientes.
+
+Minimizar la intervención humana en las operaciones habituales.
+
+## 3. Infraestructura y base de datos
+
+Mantener un proyecto central de Supabase con PostgreSQL, PostGIS y pgvector.
+
+Conservar los nueve esquemas existentes:
+
+- api
+- core
+- geo
+- content
+- accessibility
+- private
+- knowledge
+- analytics
+- commerce
+
+No crear un décimo esquema salvo justificación técnica indispensable.
+
+Utilizar Supabase Free para desarrollo y validación, contemplando Supabase Pro para producción comercial.
+
+Autorizar Cloudflare R2 como almacenamiento principal de videos y Supabase Storage para documentos, imágenes y otros archivos ligeros cuando resulte conveniente.
+
+No almacenar archivos binarios audiovisuales en PostgreSQL.
+
+La información operativa, permisos, metadatos, relaciones, referencias y conocimiento permanecerán en Supabase.
+
+## 4. Ciclo de construcción del conocimiento
+
+Todos los negocios deberán disponer de una estructura de conocimiento público, incluso los establecimientos que no se hayan registrado o contratado servicios.
+
+El ciclo de enriquecimiento será:
+
+1. Incorporación de información inicial procedente de DENUE.
+2. Enriquecimiento realizado por Diezd10.
+3. Información proporcionada por el comerciante.
+4. Información y evidencias aportadas por la comunidad.
+5. Verificación, corrección y actualización.
+6. Aprovechamiento del conocimiento para recomendaciones, búsquedas y contenido.
+
+Distinguir entre tres niveles:
+
+### Conocimiento público
+
+Disponible para todos los establecimientos.
+
+Incluye información pública, ubicación, horarios, productos, servicios, precios públicos, características de accesibilidad, contenido audiovisual autorizado y demás información comercial.
+
+Todos los comerciantes, incluidos los gratuitos, podrán aportar y actualizar información pública, conforme a sus permisos y procesos de verificación.
+
+No cobrar por el simple derecho de aportar conocimiento público a Diezd10.
+
+### Conocimiento comercial privado
+
+Servicio incluido desde el paquete de $600.
+
+Permitirá almacenar, procesar y consultar documentos, catálogos, manuales, políticas comerciales, instrucciones, condiciones de venta y demás información privada autorizada por el negocio.
+
+### Explotación comercial del conocimiento
+
+Servicio incluido en el paquete de $3,200.
+
+Permitirá utilizar el conocimiento autorizado mediante asistentes comerciales, atención automatizada, seguimiento de prospectos y recuperación de cartera.
+
+Utilizar una infraestructura compartida de pgvector, aplicando filtros obligatorios de propiedad, organización, visibilidad, finalidad y permisos.
+
+El asistente general de Diezd10 solamente podrá consultar conocimiento público autorizado.
+
+Los asistentes privados podrán consultar el conocimiento correspondiente a su organización y finalidad.
+
+Garantizar la trazabilidad de las fuentes, fechas, evidencias y estados de verificación.
+
+La información declarada por el comerciante o extraída mediante IA no deberá considerarse automáticamente verificada.
+
+No duplicar innecesariamente las estructuras de knowledge_sources, knowledge_documents y knowledge_chunks.
+
+## 5. Cloudflare R2 y conservación audiovisual
+
+Autorizar un modelo híbrido de alojamiento de videos.
+
+### Archivos originales
+
+Los videos originales de los comerciantes del plan gratuito podrán eliminarse siete días después de completar correctamente su procesamiento.
+
+Los archivos temporales de procesamiento deberán eliminarse preferentemente en 24 a 48 horas.
+
+Garantizar que el archivo original no se elimine antes de obtener y validar correctamente el resultado final.
+
+Definir las políticas de conservación de originales para los planes de pago según sus cuotas contratadas.
+
+### Videos procesados por Diezd10
+
+Los videos finales optimizados y publicados en Diezd10 se conservarán durante seis meses desde su publicación, incluidos los correspondientes al plan gratuito.
+
+La finalidad es construir una biblioteca audiovisual que permita a los consumidores explorar los establecimientos antes de visitarlos.
+
+Después de seis meses, los archivos podrán eliminarse conforme a su política de conservación, manteniendo el conocimiento público autorizado y las referencias externas disponibles.
+
+El comerciante podrá solicitar la eliminación anticipada conforme a sus derechos y las condiciones del servicio.
+
+### Videos alojados en YouTube
+
+Permitir asociar videos de YouTube mediante identificadores y enlaces externos.
+
+Reproducirlos mediante el reproductor oficial integrado, sin necesidad de almacenar una copia en Cloudflare R2.
+
+Utilizar YouTube como alternativa para prolongar la disponibilidad de videos después de finalizar su conservación en R2.
+
+No descargar ni copiar automáticamente videos externos cuando no exista autorización para hacerlo.
+
+El sistema deberá detectar videos eliminados, privados, restringidos o cuya reproducción insertada esté deshabilitada.
+
+Registrar su estado y ocultarlos temporal o permanentemente de las interfaces de reproducción cuando no estén disponibles.
+
+Contemplar verificaciones periódicas y detección de errores mediante el reproductor oficial de YouTube.
+
+Cuando exista una copia propia autorizada todavía disponible en R2, podrá utilizarse como alternativa de reproducción.
+
+No eliminar automáticamente el conocimiento público obtenido legítimamente del contenido cuando desaparezca el archivo audiovisual, siempre que exista una base válida para conservarlo, se mantenga su trazabilidad y se respeten las solicitudes de eliminación y las políticas del proveedor.
+
+### Estructuras de almacenamiento
+
+Garantizar campos o relaciones equivalentes a:
+
+- organization_id
+- content_id
+- asset_id
+- hosting_provider
+- storage_path
+- external_video_id
+- external_url
+- playback_type
+- playback_status
+- last_availability_check
+- duration_seconds
+- file_size_bytes
+- retention_until
+- visibility
+- processing_status
+
+Contemplar relaciones entre archivos originales, resultados procesados, miniaturas, transcripciones y conocimiento derivado.
+
+Utilizar buckets privados para originales y contenido restringido. Configurar URLs firmadas o mecanismos seguros de entrega cuando corresponda.
+
+Los videos públicos deberán disponer de un mecanismo de reproducción eficiente, utilizando un reproductor HTML5 para los MP4 alojados en R2.
+
+Implementar reglas de ciclo de vida y control de almacenamiento. Mantener sincronizados los estados de la base de datos con la eliminación efectiva de los archivos.
+
+## 6. Procesamiento audiovisual mediante FFmpeg
+
+Autorizo utilizar FFmpeg y FFprobe como herramientas principales de procesamiento y optimización audiovisual.
+
+Priorizar un servicio independiente desplegado en EasyPanel o infraestructura equivalente, conectado con n8n mediante una API HTTP privada y autenticada.
+
+Evitar que los archivos audiovisuales completos circulen innecesariamente por la memoria de n8n.
+
+El servicio deberá descargar los archivos directamente desde Cloudflare R2, procesarlos y devolver los resultados al almacenamiento.
+
+Contemplar:
+
+- Validación real de archivos mediante FFprobe.
+- Comprobación de duración, tamaño y formato.
+- Extracción y compresión de audio.
+- Conversión a MP4.
+- Codificación H.264 y audio AAC.
+- Optimización para dispositivos móviles.
+- Conservación de la relación de aspecto.
+- Incorporación de subtítulos.
+- Generación de miniaturas.
+- Incorporación de logotipo cuando corresponda.
+- Compresión de video.
+- Configuración faststart para facilitar la reproducción progresiva.
+
+Establecer como objetivo inicial videos optimizados en 720p, evaluando 1080p cuando resulte conveniente.
+
+La calidad y tamaño definitivos deberán determinarse mediante pruebas reales.
+
+No permitir que los usuarios proporcionen comandos FFmpeg arbitrarios.
+
+Los procesos de transcripción, extracción de conocimiento y generación de textos comerciales se realizarán mediante modelos de IA económicos.
+
+No incorporar inicialmente edición generativa compleja, avatares, generación de voz ni servicios audiovisuales de alto costo.
+
+## 7. Workflows compartidos y parametrizados
+
+Autorizo desarrollar workflows reutilizables para múltiples organizaciones.
+
+No crear un workflow completo diferente por cada cliente.
+
+Los workflows deberán recibir los identificadores necesarios:
+
+- organization_id
+- content_id
+- asset_id
+- job_id
+- action
+- target_platform
+
+El backend recuperará la configuración, permisos, cuotas y referencias a credenciales correspondientes.
+
+Utilizar webhooks para solicitudes externas y Execute Sub-workflow para modularizar procesos internos.
+
+Contemplar como nodos principales de n8n:
+
+- Webhook.
+- Postgres.
+- IF y Switch.
+- HTTP Request.
+- S3 para operaciones compatibles con Cloudflare R2 cuando sea necesario.
+- OpenAI o HTTP Request para transcripción.
+- Basic LLM Chain y Chat Model para generación textual.
+- Structured Output Parser cuando se requieran resultados estructurados.
+- Execute Sub-workflow.
+- Schedule Trigger.
+- Error Trigger.
+
+Implementar trabajos asíncronos, estados de procesamiento, colas, control de concurrencia, prioridades, reintentos limitados e idempotencia.
+
+Priorizar los trabajos de clientes de pago sobre los gratuitos.
+
+Registrar el consumo real de cada proceso.
+
+Validar la compatibilidad de la licencia de n8n con el modelo comercial definitivo antes de operar con credenciales de terceros.
+
+No contratar una licencia comercial sin comprobar previamente su necesidad y costo.
+
+## 8. # Actualización del apartado 8 — D10 Speech
+
+Sustituir el apartado 8 del prompt anterior por la siguiente definición. Mantener sin modificaciones el resto de las decisiones previamente autorizadas.
+
+## 8. Generador de discursos y guiones comerciales — D10 Speech
+
+Autorizo incorporar una herramienta de inteligencia artificial exclusivamente textual, denominada provisionalmente D10 Speech.
+
+Su objetivo será ayudar a los comerciantes a crear videos cortos que capten la atención, mantengan el interés del espectador, aporten información útil y generen oportunidades comerciales mediante una llamada a la acción.
+
+Utilizar un modelo de lenguaje económico mediante un prompt reutilizable y parametrizado.
+
+No desarrollar inicialmente un agente complejo, generación de voz, avatares ni generación audiovisual.
+
+### Metodología de las ocho piezas
+
+El generador deberá construir los discursos utilizando las siguientes ocho piezas, respetando siempre su orden:
+
+1. **Gancho:** frase inicial que rompa el patrón de atención del espectador y despierte su curiosidad.
+
+2. **Introducción:** explicar qué información, beneficio o aprendizaje obtendrá el espectador si continúa viendo el video.
+
+3. **Primer cuerpo:** proporcionar información útil, relevante o poco conocida sobre el tema.
+
+4. **Primer bucle abierto:** introducir una expectativa o pregunta pendiente que incentive al espectador a continuar.
+
+5. **Segundo cuerpo:** resolver el primer bucle abierto y aportar información adicional de valor.
+
+6. **Segundo bucle abierto:** generar una nueva expectativa sobre la información o beneficio final.
+
+7. **Último cuerpo:** resolver el segundo bucle y entregar la información final prometida.
+
+8. **Llamada a la acción:** indicar claramente el siguiente paso que debe realizar el espectador interesado.
+
+Los bucles abiertos deberán resolverse dentro del mismo video. No utilizar información engañosa, promesas falsas, exageraciones injustificadas ni llamadas a la acción manipuladoras.
+
+### Información de entrada
+
+El generador podrá recibir:
+
+- organization_id.
+- Nombre del negocio.
+- Actividad económica.
+- Información pública autorizada.
+- Conocimiento privado autorizado, cuando el plan lo permita.
+- Producto o servicio que desea presentar.
+- Objetivo del video.
+- Público destinatario.
+- Duración prevista.
+- Tono de comunicación.
+- Beneficios y características diferenciadoras.
+- Información adicional proporcionada por el comerciante.
+- Canal de publicación previsto.
+- Acción comercial deseada.
+
+Recuperar automáticamente la información disponible del negocio para evitar que el comerciante tenga que introducir nuevamente todos sus datos.
+
+### Tipos de discursos
+
+Permitir generar guiones para:
+
+- Presentación del negocio.
+- Presentación de productos.
+- Explicación de servicios.
+- Promociones comerciales.
+- Demostraciones.
+- Preguntas frecuentes.
+- Consejos y recomendaciones.
+- Recorridos por instalaciones.
+- Información de accesibilidad.
+- Recuperación de clientes.
+- Posicionamiento y diferenciación comercial.
+- Generación de prospectos.
+
+### Resultado generado
+
+Entregar al comerciante:
+
+- Título sugerido.
+- Objetivo del video.
+- Discurso dividido en las ocho piezas.
+- Discurso completo y continuo, listo para leer frente a una cámara.
+- Duración estimada.
+- Sugerencias sencillas sobre qué mostrar mientras habla.
+- Llamada a la acción.
+- Texto sugerido para acompañar la publicación.
+
+Adaptar el discurso a la duración seleccionada. Para un video de un minuto, utilizar como referencia entre 110 y 140 palabras, dependiendo del ritmo de comunicación.
+
+Permitir que el comerciante revise, edite, copie y regenere el discurso conforme a sus cuotas.
+
+No inventar características del negocio, precios, promociones, testimonios, certificaciones ni condiciones de accesibilidad.
+
+### Integración con el procesamiento audiovisual
+
+Relacionar el guion generado con el video que posteriormente cargue el comerciante, cuando corresponda.
+
+Contemplar la posibilidad de comparar el guion con la transcripción real del video para identificar diferencias, mejorar los subtítulos y generar textos coherentes para las publicaciones.
+
+La información contenida en un guion generado mediante IA no deberá incorporarse automáticamente como conocimiento verificado del negocio.
+
+Solo incorporar información factual autorizada y mantener su trazabilidad.
+
+### Límites mensuales iniciales
+
+| Plan | Guiones mensuales |
+|---|---:|
+| Free — $0 | 2 |
+| Essential — $350 | 16 |
+| Business — $600 | 32 |
+| Growth — $3,200 | 60 |
+
+Las cuotas deberán ser configurables desde el esquema commerce y registrarse mediante el sistema compartido de control de consumo.
+
+El plan gratuito conservará su límite de dos videos mensuales de máximo un minuto cada uno.
+
+Incorporar D10 Speech al panel del comerciante desde la primera fase del MVP.
+
+Utilizar las estructuras existentes de contenido, conocimiento, configuraciones y consumo. Añadir únicamente los campos o relaciones estrictamente necesarios para almacenar los guiones, su asociación con videos y su estado.
+
+No crear un esquema adicional ni ampliar innecesariamente la arquitectura.
+
+El propósito de esta herramienta es mejorar la calidad de los videos de los comerciantes, incrementar su potencial comercial y facilitar la generación de contenido útil para Diezd10.
+
+Mantener el resto del plan aprobado y continuar con el cierre del diseño y despliegue de la base de datos. 
+
+## 9. Integraciones con redes sociales
+
+Contemplar Facebook, Instagram, TikTok y YouTube como plataformas de distribución audiovisual.
+
+La publicación automática en redes sociales no será un requisito para lanzar el MVP.
+
+Durante la primera fase, los comerciantes podrán descargar el contenido procesado y publicarlo manualmente en sus cuentas.
+
+Desarrollar y probar conexiones asistidas directamente desde n8n utilizando cuentas propias o aquellas debidamente autorizadas.
+
+Mantener compartido el procesamiento audiovisual. Si las credenciales de los nodos nativos requieren conexiones específicas, permitir temporalmente adaptadores o pequeños subworkflows de publicación por cuenta durante el piloto.
+
+No duplicar el procesamiento completo por cliente.
+
+Desarrollar paralelamente las aplicaciones propias de Diezd10 y gestionar las autorizaciones correspondientes de Meta, TikTok y Google.
+
+La integración futura deberá permitir:
+
+- Conexión mediante OAuth.
+- Selección de cuentas autorizadas.
+- Publicación automática y programada.
+- Renovación de credenciales cuando sea posible.
+- Reconexión asistida o autoservicio.
+- Gestión de permisos y revocaciones.
+- Registro de resultados y errores.
+
+No solicitar contraseñas de redes sociales a los comerciantes.
+
+No intentar evitar las restricciones o autorizaciones exigidas por los proveedores.
+
+Mantener los secretos en las credenciales protegidas de n8n durante las pruebas y posteriormente utilizar Vault u otro gestor seguro cuando resulte necesario.
+
+No comercializar integraciones automáticas que todavía no estén operativas y autorizadas.
+
+## 10. Panel de comerciantes
+
+Autorizo incorporar al comerciante como usuario autenticado desde el MVP.
+
+El panel básico deberá permitir:
+
+- Buscar y reclamar su negocio.
+- Administrar la información pública autorizada.
+- Aportar datos y evidencias de accesibilidad.
+- Cargar videos, imágenes y documentos según el plan.
+- Generar discursos y guiones con D10 Speech.
+- Consultar el estado de procesamiento.
+- Reproducir y descargar resultados.
+- Administrar enlaces externos de YouTube.
+- Consultar sus cuotas y consumo.
+- Consultar y administrar su suscripción.
+- Acceder a contratación y pagos.
+- Gestionar conocimiento privado cuando esté incluido.
+- Consultar resultados básicos.
+
+Preparar capacidades futuras de conexión de redes sociales, gestión de asistentes, importación de contactos y campañas.
+
+Habilitar funcionalidades mediante permisos comerciales.
+
+No desarrollar inicialmente un CRM, ERP ni panel administrativo excesivamente complejo.
+
+## 11. Reclamación y verificación de negocios
+
+No utilizar exclusivamente teléfonos o correos procedentes de DENUE para verificar propietarios, debido a la posible falta de información o desactualización de estos registros.
+
+Diferenciar:
+
+1. Negocio identificado.
+2. Negocio reclamado.
+3. Representación del negocio verificada.
+4. Acreditación documental adicional cuando corresponda.
+
+Utilizar mecanismos de evidencia alternativa:
+
+- Video de las instalaciones.
+- Evidencia razonable de acceso o administración del establecimiento.
+- Control de una cuenta comercial existente.
+- Documentación comercial.
+- Licencia de funcionamiento cuando corresponda.
+- Constancia de Situación Fiscal cuando sea necesaria.
+- Identificación oficial solamente en casos justificados.
+- Verificación asistida.
+
+La reclamación no deberá otorgar automáticamente acceso completo al negocio.
+
+Contemplar procedimientos de aprobación, rechazo, disputa, transferencia de propiedad e invitación de colaboradores.
+
+No solicitar obligatoriamente INE o Constancia de Situación Fiscal para todos los comerciantes gratuitos.
+
+Minimizar la recopilación y conservación de información personal.
+
+Las evidencias privadas deberán protegerse y eliminarse según políticas de conservación.
+
+Distinguir claramente la verificación de representación del comerciante de la verificación de las características del establecimiento.
+
+## 12. Servicio adicional de verificación de accesibilidad
+
+Contemplar la posibilidad de comercializar una evaluación especializada de accesibilidad como servicio adicional, independiente de los cuatro paquetes recurrentes.
+
+La evaluación podrá generar información estructurada, evidencias documentales, imágenes, videos y observaciones sobre las condiciones reales del establecimiento.
+
+No equiparar el pago de la evaluación con una calificación favorable.
+
+La verificación deberá ser objetiva, trazable y metodológicamente consistente.
+
+No presentar el resultado como certificación oficial si no se cuenta con las acreditaciones correspondientes.
+
+Mantener disponible la aportación gratuita de información sobre accesibilidad por parte de comerciantes y comunidad.
+
+Reutilizar el esquema accessibility existente.
+
+No establecer todavía un precio definitivo para la evaluación especializada hasta definir su alcance, metodología y costos operativos.
+
+## 13. Asistentes internos y comerciales mediante WhatsApp
+
+Diferenciar dos servicios.
+
+### Asistente interno D10 Business — paquete de $600
+
+Utilizar un número compartido de WhatsApp de D10 Business para atender a comerciantes autorizados.
+
+No crear un número independiente por cada cliente de este paquete.
+
+El usuario vinculará su teléfono con su cuenta autenticada.
+
+El sistema comprobará sus membresías, organización, suscripción y permisos.
+
+Permitirá:
+
+- Consultar conocimiento privado del negocio.
+- Consultar catálogos, documentos, manuales y políticas comerciales.
+- Preparar textos comerciales.
+- Generar sugerencias de contenido.
+- Identificar información faltante en la ficha pública.
+- Obtener recomendaciones de digitalización.
+- Consultar estadísticas reales cuando estén disponibles.
+- Solicitar actualizaciones de información mediante procedimientos autorizados.
+
+Las operaciones que modifiquen información deberán validar permisos y solicitar confirmación cuando corresponda.
+
+Si el usuario administra varias organizaciones, deberá seleccionar con cuál desea trabajar.
+
+### Asistente comercial — paquete de $3,200
+
+Permitir conectar un número propio de WhatsApp Business del establecimiento y un asistente web.
+
+El agente atenderá a los clientes del negocio, responderá preguntas, dará seguimiento a oportunidades y utilizará exclusivamente el conocimiento autorizado.
+
+Podrán existir asistentes especializados de atención, recuperación de cartera, seguimiento y posventa.
+
+Utilizar la API oficial de WhatsApp Business.
+
+Separar la memoria conversacional por organization_id, channel_id y contact_id.
+
+Aplicar el aislamiento de conocimiento desde consultas SQL, búsquedas vectoriales y permisos del backend, no únicamente mediante el prompt.
+
+## 14. Recuperación automatizada de cartera
+
+Contemplar como servicio comercial del paquete Growth la recuperación de clientes inactivos.
+
+Caso de uso inicial: un gimnasio proporciona una base de aproximadamente 500 exclientes mediante Google Sheets.
+
+Desarrollar un proceso reutilizable para importar contactos desde Google Sheets o CSV.
+
+Google Sheets será un mecanismo de entrada. Supabase será la fuente principal de información operativa.
+
+El flujo deberá:
+
+1. Identificar la organización propietaria.
+2. Importar y normalizar los contactos.
+3. Validar teléfonos y eliminar duplicados.
+4. Comprobar consentimiento comercial y exclusiones.
+5. Segmentar la cartera.
+6. Crear y programar una campaña.
+7. Utilizar plantillas de marketing previamente autorizadas por WhatsApp.
+8. Enviar mensajes de manera controlada.
+9. Registrar estados de envío, entrega, lectura y errores.
+10. Recibir respuestas mediante webhook.
+11. Activar el asistente comercial autorizado.
+12. Consultar conocimiento del negocio.
+13. Registrar interés, objeciones y resultados.
+14. Programar seguimientos permitidos.
+15. Canalizar conversaciones a atención humana cuando corresponda.
+16. Detener automáticamente los envíos cuando un contacto solicite su baja.
+
+Respetar consentimiento, privacidad, ventanas de atención, límites del proveedor y políticas de WhatsApp.
+
+Una plantilla aprobada no sustituye el consentimiento comercial.
+
+No permitir campañas ilimitadas ni seguimientos indefinidos.
+
+Los mensajes de pago de Meta podrán cobrarse separadamente mediante saldo prepagado, paquetes adicionales o directamente a la cuenta comercial del negocio.
+
+La cartera de clientes no deberá incorporarse a la base vectorial pública de Diezd10.
+
+## 15. Estructuras de datos para asistentes y WhatsApp
+
+Contrastar las siguientes estructuras con el diseño existente. Reutilizar tablas equivalentes y evitar duplicidades.
+
+| Esquema | Tabla propuesta | Función |
+|---|---|---|
+| private | communication_channels | Números WhatsApp, canales web y conexiones autorizadas |
+| private | assistant_configs | Configuración, instrucciones y objetivos de asistentes |
+| private | contacts | Clientes, prospectos y exclientes |
+| private | contact_consents | Autorizaciones, evidencias y bajas |
+| private | conversations | Conversaciones por organización, canal y contacto |
+| private | messages | Mensajes y estados |
+| commerce | campaigns | Campañas comerciales |
+| commerce | campaign_contacts | Seguimientos y resultados |
+
+Contemplar adicionalmente:
+
+- Referencias a plantillas autorizadas de WhatsApp.
+- Identificadores externos.
+- Configuración de modelos.
+- Finalidades de acceso al conocimiento.
+- Límites de consumo.
+- Reglas de transferencia a personas.
+- Presupuestos de campañas.
+- Estados de contactos.
+- Intentos y próximos seguimientos.
+- Vinculación de teléfonos de comerciantes con cuentas autenticadas.
+
+Garantizar integridad referencial, aislamiento entre organizaciones, deduplicación, índices y seguridad.
+
+No desarrollar todavía un CRM completo. Diferenciar las estructuras necesarias para el despliegue inicial de las que podrán incorporarse mediante migraciones posteriores.
+
+## 16. Modelo comercial autorizado
+
+Establecer cuatro planes, uno gratuito y tres de pago.
+
+Los nombres son provisionales y los precios iniciales están expresados en pesos mexicanos mensuales.
+
+### Free — $0
+
+Objetivo: incorporar establecimientos, generar conocimiento, comunidad, contenido audiovisual y prospectos.
+
+Incluye:
+
+- Perfil público.
+- Actualización de conocimiento público.
+- Aportación de información de accesibilidad.
+- Dos videos mensuales de máximo un minuto cada uno.
+- Dos guiones comerciales generados mediante IA.
+- Transcripción, subtítulos y texto comercial.
+- Descarga y publicación manual.
+- Conservación de videos finales publicados durante seis meses.
+- Eliminación de originales después de siete días de procesamiento exitoso.
+
+No requiere tarjeta bancaria ni suscripción pagada.
+
+No ofrecer soporte personalizado, conocimiento privado ni automatización comercial.
+
+### Essential — $350 mensuales
+
+Objetivo: producto comercial de entrada, bajo costo y fácil contratación.
+
+Incluye:
+
+- Funcionalidades públicas del plan gratuito.
+- Mayor capacidad de procesamiento audiovisual.
+- Generación de guiones comerciales.
+- Transcripciones y subtítulos.
+- Generación de textos para publicaciones.
+- Descarga de resultados.
+- Publicación manual.
+- Mayor prioridad de procesamiento.
+
+### Business — $600 mensuales
+
+Objetivo: digitalización, gestión del conocimiento y herramientas de consulta interna.
+
+Incluye:
+
+- Funcionalidades anteriores con límites superiores.
+- Base de conocimiento comercial privada.
+- Procesamiento de documentos.
+- Consultas mediante IA.
+- Asistente interno del comerciante a través del WhatsApp compartido de D10 Business.
+- Herramientas para aprovechar la información del negocio.
+- Estadísticas básicas.
+
+No incluir inicialmente publicación automática como funcionalidad contratada.
+
+Cuando se complete el desarrollo de las integraciones y autorizaciones, evaluar recuperar el precio de $800 mensuales para nuevas contrataciones, sin modificar retroactivamente contratos sin autorización.
+
+### Growth — $3,200 mensuales
+
+Objetivo: automatización comercial y generación de oportunidades de negocio.
+
+Incluye:
+
+- Funcionalidades anteriores con mayores límites.
+- Asistente comercial WhatsApp del negocio.
+- Asistente web.
+- Recuperación automatizada de cartera.
+- Importación de contactos.
+- Campañas autorizadas.
+- Seguimiento de prospectos.
+- Clasificación comercial.
+- Registro de resultados.
+- Transferencia a atención humana.
+
+Los mensajes comerciales de pago de WhatsApp y servicios personalizados podrán cobrarse separadamente.
+
+No incluir consultoría ilimitada ni desarrollos a medida dentro de las suscripciones estándar.
+
+No activar comercialmente funcionalidades que todavía no estén desarrolladas, probadas y autorizadas.
+
+## 17. Límites iniciales de consumo
+
+Utilizar los siguientes límites como hipótesis iniciales que deberán contrastarse con los costos reales.
+
+| Recurso | Free | Essential | Business | Growth |
+|---|---:|---:|---:|---:|
+| Precio mensual MXN | 0 | 350 | 600 | 3,200 |
+| Videos originales al mes | 2 | 8 | 16 | 24 |
+| Minutos originales al mes | 2 | 20 | 45 | 90 |
+| Piezas procesadas al mes | 2 | 16 | 32 | 48 |
+| Guiones comerciales al mes | 2 | 16 | 32 | 60 |
+| Conservación de videos publicados | 6 meses | 6 meses | 6 meses | 6 meses |
+| Conocimiento público | Sí | Sí | Sí | Sí |
+| Conocimiento privado | No | No | Sí | Sí |
+| Consultas internas IA al mes | 0 | 0 | 200 | 200 o superior |
+| Documentos privados | 0 | 0 | 50 | Configurable |
+| Almacenamiento documental | 0 | 0 | 250 MB | Configurable |
+| Asistente comercial WhatsApp | 0 | 0 | 0 | 1 |
+| Asistente comercial web | 0 | 0 | 0 | 1 |
+| Contactos comerciales almacenados | 0 | 0 | 0 | 2,000 |
+| Contactos de campaña al mes | 0 | 0 | 0 | 500 |
+| Respuestas comerciales IA al mes | 0 | 0 | 0 | 1,500 |
+
+En Free, establecer un límite individual de un minuto por video y dos minutos mensuales en total.
+
+Configurar adicionalmente límites de tamaño, resolución, almacenamiento acumulado, duración máxima por archivo, tokens, embeddings, mensajes, modelos, procesamiento y concurrencia.
+
+Recalcular las cuotas de almacenamiento audiovisual conforme a los seis meses de conservación y al volumen de piezas procesadas. No reutilizar automáticamente los límites anteriores si contradicen la nueva política.
+
+No acumular indefinidamente las cuotas mensuales.
+
+Aplicar límites por negocio verificado y controles contra la creación abusiva de cuentas gratuitas.
+
+Registrar el consumo por organización, servicio, proveedor y periodo.
+
+Validar y reservar cuota antes de iniciar trabajos costosos.
+
+No permitir consumos ilimitados ni cargos adicionales sin autorización.
+
+Establecer un presupuesto global de procesamiento gratuito, prioridad de colas y mecanismos de protección frente a saturación del VPS.
+
+Comenzar con un piloto controlado de aproximadamente 50 a 100 negocios reclamados y ampliar según los costos, la utilización y la conversión comercial.
+
+## 18. Stripe, contratación estándar y activación automática
+
+Autorizo Stripe como plataforma principal de cobros recurrentes.
+
+Utilizar:
+
+- Stripe Checkout.
+- Stripe Billing.
+- Stripe Customer Portal.
+- Stripe Webhooks.
+
+No desarrollar un sistema propio de almacenamiento de tarjetas ni procesamiento directo de pagos.
+
+La primera fase comercial deberá automatizar:
+
+1. Selección del plan.
+2. Registro y autenticación.
+3. Aceptación electrónica del contrato estándar.
+4. Pago inicial.
+5. Confirmación segura mediante webhook.
+6. Activación de servicios.
+7. Asignación de permisos y cuotas.
+8. Bienvenida automática.
+9. Acceso al panel.
+10. Cobros recurrentes.
+11. Recuperación de pagos fallidos.
+12. Cambios de suscripción.
+13. Cancelación y reactivación.
+
+El plan gratuito se activará sin necesidad de Stripe ni tarjeta bancaria.
+
+Verificar firmas de webhooks, procesar eventos de manera idempotente y conciliar estados con Stripe.
+
+Contemplar eventos de contratación, pagos exitosos, pagos fallidos, modificaciones y cancelaciones.
+
+No activar servicios de pago exclusivamente porque el cliente regrese a una página de pago exitoso.
+
+Registrar versiones del contrato, identidad del contratante, organización, plan, precio, aceptación de cobros recurrentes, fecha y evidencias correspondientes.
+
+Validar legalmente la contratación estándar antes de operar.
+
+Para contratos personalizados de mayor valor, considerar posteriormente firma electrónica mediante Mifiel u otro proveedor.
+
+Al cancelar una suscripción, permitir que el establecimiento permanezca en Diezd10 y regrese al plan Free conforme a las políticas correspondientes.
+
+No eliminar automáticamente el conocimiento privado ni los archivos por impago. Definir periodos de conservación, exportación y eliminación.
+
+## 19. Facturación fiscal mexicana
+
+Contemplar la facturación CFDI 4.0.
+
+Stripe administrará los cobros y documentos comerciales, pero no sustituye automáticamente la facturación fiscal mexicana.
+
+Evaluar Facturapi u otro proveedor adecuado.
+
+Preparar datos y relaciones para:
+
+- RFC.
+- Razón social.
+- Régimen fiscal.
+- Código postal fiscal.
+- Uso de CFDI.
+- Identificador fiscal.
+- UUID del CFDI.
+- Estados de emisión.
+- XML y PDF.
+- Cancelaciones y sustituciones.
+
+Resolver las obligaciones fiscales aplicables antes de operar comercialmente.
+
+Validar si los precios de $350, $600 y $3,200 serán más IVA o IVA incluido.
+
+## 20. Completar el esquema commerce
+
+Revisar y completar las estructuras comerciales existentes sin duplicarlas.
+
+| Tabla propuesta | Función |
+|---|---|
+| products | Productos y servicios |
+| plans | Plan gratuito y planes comerciales |
+| plan_prices | Precios, moneda, periodicidad y referencias Stripe |
+| plan_limits | Límites configurables por recurso |
+| subscriptions | Suscripciones por organización |
+| payments | Registro de pagos |
+| contracts | Contratos y aceptación electrónica |
+| entitlements | Funcionalidades habilitadas |
+| usage_records | Consumo por cliente y proveedor |
+| webhook_events | Control de eventos y duplicados |
+| billing_profiles | Datos fiscales |
+| invoices | Facturación y referencias fiscales |
+| campaigns | Campañas comerciales |
+| campaign_contacts | Seguimiento y resultados |
+
+Contemplar servicios adicionales como evaluación de accesibilidad, capacidad adicional de procesamiento, mensajería, consultoría y automatizaciones personalizadas.
+
+No definir los cuatro planes directamente dentro de los workflows.
+
+La configuración comercial deberá permitir crear nuevos productos, modificar precios, ofrecer complementos y ajustar cuotas sin rediseñar la arquitectura.
+
+## 21. Control de costos y métricas
+
+Considerar costos de:
+
+- Supabase.
+- Cloudflare R2.
+- CPU y memoria del VPS.
+- FFmpeg.
+- Transcripción.
+- Modelos de IA.
+- Embeddings.
+- Operaciones de almacenamiento.
+- Stripe.
+- WhatsApp.
+- Moderación.
+- Soporte.
+- Proveedores externos.
+
+Medir el costo real por video, minuto procesado, guion generado, consulta, mensaje y cliente.
+
+Buscar un margen de contribución objetivo cercano al 70% en los servicios de pago, sujeto a validación.
+
+No considerar las estimaciones anteriores como costos comprobados.
+
+Medir negocios identificados, reclamados, verificados, gratuitos activos, clientes de pago, conversiones, retención, consumo y aportación de conocimiento útil.
+
+No confundir cantidad de registros con tracción comercial efectiva.
+
+## 22. Orden de implementación
+
+Priorizar:
+
+**Fase 1 — Infraestructura y captación:**
+
+- Despliegue de Supabase.
+- Seguridad multiempresa.
+- Integración de DENUE.
+- Registro y reclamación de negocios.
+- Panel básico.
+- Cloudflare R2.
+- FFmpeg.
+- Procesamiento de videos.
+- D10 Speech.
+- Conocimiento público.
+- Reproducción de videos propios y enlaces de YouTube.
+- Plan Free y Essential.
+- Contratación estándar y cobros automáticos mediante Stripe.
+
+**Fase 2 — Digitalización:**
+
+- Conocimiento comercial privado.
+- Consulta mediante IA.
+- Asistente interno por WhatsApp compartido.
+- Activación comercial del plan Business de $600.
+
+**Fase 3 — Automatización comercial:**
+
+- Asistentes comerciales WhatsApp y web.
+- Importación de contactos.
+- Campañas y recuperación de cartera.
+- Activación comercial del plan Growth de $3,200.
+
+**Desarrollo paralelo:**
+
+- Aplicaciones propias y autorizaciones de Meta, TikTok y Google.
+- Pruebas de publicación asistida mediante n8n.
+- Integración OAuth.
+- Publicación automática futura.
+- Metodología de verificación especializada de accesibilidad.
+
+Las fases podrán ajustarse según oportunidades comerciales reales, manteniendo la arquitectura compartida.
+
+No retrasar el despliegue de Supabase por autorizaciones de redes sociales ni por funcionalidades correspondientes a fases posteriores.
+
+## 23. Instrucciones finales
+
+No generar nuevamente el plan completo ni abrir otra etapa extensa de planificación.
+
+Realizar únicamente las siguientes acciones:
+
+1. Comparar estas decisiones con la documentación actual.
+2. Identificar las tablas, campos y relaciones existentes.
+3. Identificar exclusivamente las estructuras faltantes.
+4. Evitar duplicidades y modificaciones innecesarias.
+5. Completar restricciones, relaciones, índices y políticas de seguridad.
+6. Actualizar las decisiones comerciales y técnicas.
+7. Diferenciar las estructuras necesarias ahora de las migraciones posteriores.
+8. Actualizar el orden de implementación.
+9. Identificar bloqueos reales para el despliegue.
+10. Entregar una lista consolidada de modificaciones respecto a la versión anterior.
+
+No desarrollar todavía todos los workflows ni todas las funcionalidades.
+
+La prioridad inmediata es cerrar la arquitectura y desplegar una base de datos sólida, segura, multiempresa, multiservicio y preparada para autoservicio comercial.
+
+Preparar el proyecto para comenzar a generar tracción e ingresos mediante el procesamiento audiovisual y sus herramientas complementarias, sin depender de financiación externa ni de las autorizaciones pendientes de redes sociales.
+

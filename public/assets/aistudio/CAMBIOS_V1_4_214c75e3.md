@@ -1,0 +1,2 @@
+# Cambios v1.4
+Base ZIP v1.2 conservada; roadmap v1.3 incorporado y corregido para frontend reportado. Actualizaciones operativas en documentos 00–17; 18 baseline, 19 integraciones, 20 inventario SQL, 21 registro, AGENTS y prompt Nod. SQL intactos. El prompt final exacto no fue recuperable; síntesis identificada como tal. No se inspeccionó GitHub ni Supabase en vivo. Históricos v1.2 conservados para trazabilidad, no ejecutar prompts antiguos. No incluir secretos.

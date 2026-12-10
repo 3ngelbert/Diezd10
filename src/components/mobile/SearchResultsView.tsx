@@ -15,6 +15,12 @@ interface SearchResultsViewProps {
   query: string;
   savedIds: string[];
   focusTrigger?: number;
+  searching?: boolean;
+  searchError?: string | null;
+  isRealBackendMode?: boolean;
+  geoActive?: boolean;
+  onRetrySearch?: () => void;
+  onUseNearMe?: () => void;
   onQueryChange: (q: string) => void;
   onBack: () => void;
   onSelectPlace: (placeId: string) => void;
@@ -37,6 +43,12 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   query,
   savedIds,
   focusTrigger = 0,
+  searching = false,
+  searchError = null,
+  isRealBackendMode = false,
+  geoActive = false,
+  onRetrySearch,
+  onUseNearMe,
   onQueryChange,
   onBack,
   onSelectPlace,
@@ -70,7 +82,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         place.filterCategories.includes(activeCategory);
 
       if (!catMatch) return false;
-      if (isDefaultPrompt) return true;
+      if (isRealBackendMode || isDefaultPrompt) return true;
 
       const haystack = [
         place.title,
@@ -89,7 +101,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         .filter((w) => w.length > 2)
         .some((word) => haystack.includes(word));
     });
-  }, [places, query, activeCategory]);
+  }, [places, query, activeCategory, isRealBackendMode]);
 
   return (
     <div className="flex-1 min-h-0 bg-[#121214] flex flex-col overflow-hidden">
@@ -157,14 +169,34 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
           </span>
           <p className="font-body text-[14px] text-[#121214] text-pretty">
-            {filteredPlaces.length > 0
-              ? `Encontré ${filteredPlaces.length} lugares y actividades que podrían interesarte según tus preferencias.`
-              : 'No encontré coincidencias exactas para esa búsqueda, prueba con otra categoría o término.'}
+            {searching
+              ? 'Buscando lugares y accesibilidad publicada…'
+              : searchError
+                ? searchError
+                : filteredPlaces.length > 0
+                  ? `Encontré ${filteredPlaces.length} lugares y actividades que podrían interesarte según tus preferencias.`
+                  : 'No encontré lugares publicados que coincidan con esa búsqueda todavía.'}
           </p>
         </section>
 
         {/* Sugerencias rápidas de búsqueda */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {onUseNearMe && (
+            <button
+              type="button"
+              onClick={onUseNearMe}
+              className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border font-body text-[11.5px] font-semibold ${
+                geoActive
+                  ? 'bg-[#FF4D5A] text-white border-[#FF4D5A]'
+                  : 'bg-white text-[#121214] border-[#E4E4E7] hover:border-[#FF4D5A]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                my_location
+              </span>
+              <span>Cerca de mí</span>
+            </button>
+          )}
           {SUGGESTED_QUERIES.map((suggested) => (
             <button
               key={suggested}
@@ -221,19 +253,47 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         </div>
 
         {/* Listado de tarjetas horizontales compactas */}
-        {filteredPlaces.length === 0 ? (
+        {searching ? (
+          <div className="bg-white rounded-xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-2.5">
+            <span
+              className="w-7 h-7 rounded-full border-2 border-[#E4E4E7] border-t-[#FF4D5A] animate-spin"
+              aria-hidden="true"
+            />
+            <p className="text-[13.5px] font-medium text-[#52525B]">
+              Consultando catálogo publicado en Diezd10…
+            </p>
+          </div>
+        ) : searchError ? (
+          <div className="bg-white rounded-xl border border-[#FFADB5] p-6 text-center flex flex-col items-center gap-2.5">
+            <span className="material-symbols-outlined text-[28px] text-[#BE1F23]">
+              cloud_off
+            </span>
+            <p className="text-[14px] font-semibold text-[#121214]">{searchError}</p>
+            {onRetrySearch && (
+              <button
+                type="button"
+                onClick={onRetrySearch}
+                className="px-4 py-2 rounded-lg bg-[#121214] text-white text-[12.5px] font-semibold"
+              >
+                Reintentar búsqueda
+              </button>
+            )}
+          </div>
+        ) : filteredPlaces.length === 0 ? (
           <div className="bg-white rounded-xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-2.5">
             <span className="material-symbols-outlined text-[28px] text-[#52525B]">
               search_off
             </span>
             <p className="text-[14px] font-semibold text-[#121214]">
-              Sin resultados en esta categoría
+              {isRealBackendMode
+                ? 'Aún no hay lugares publicados para esta búsqueda'
+                : 'Sin resultados en esta categoría'}
             </p>
             <button
               type="button"
               onClick={() => {
                 setActiveCategory('Todos');
-                onQueryChange('¿Qué puedo hacer este fin de semana en Guanajuato?');
+                onQueryChange('');
               }}
               className="px-4 py-2 rounded-lg bg-[#121214] text-white text-[12.5px] font-semibold"
             >

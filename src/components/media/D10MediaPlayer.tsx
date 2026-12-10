@@ -30,7 +30,7 @@ export interface D10MediaPlayerProps {
   onPlaying?: () => void;
   onPaused?: () => void;
   onEnded?: () => void;
-  onError?: () => void;
+  onError?: (code?: number) => void;
   onProgress?: (currentTime: number, duration: number) => void;
   onStateChange?: (state: YouTubePlayerLifecycleState) => void;
   onNext?: () => void;
@@ -113,7 +113,7 @@ export const D10MediaPlayer = forwardRef<D10MediaPlayerHandle, D10MediaPlayerPro
           onPlaying={onPlaying}
           onPaused={onPaused}
           onEnded={onEnded}
-          onError={() => onError?.()}
+          onError={(code) => onError?.(code)}
           onProgress={onProgress}
           onStateChange={onStateChange}
           onNext={onNext}

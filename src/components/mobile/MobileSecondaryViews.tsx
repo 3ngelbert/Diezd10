@@ -14,6 +14,11 @@ import {
   TextSizeScale,
 } from '../../services/preferencesService';
 import {
+  CloudCollection,
+  CloudCollectionItem,
+} from '../../services/discoveryApiService';
+import {
+  isDemoPreviewMode,
   isVisitorRegistered,
   VisitorSessionSnapshot,
 } from '../../services/visitorAuthService';
@@ -560,6 +565,9 @@ interface SavedPlacesViewProps {
   places: DiscoveryPlace[];
   compatibilityByPlaceId?: Record<string, PlaceCompatibilityEvaluation>;
   savedIds: string[];
+  cloudCollections?: CloudCollection[];
+  cloudItems?: CloudCollectionItem[];
+  isRealBackendMode?: boolean;
   communityVersion?: number;
   currentUsername?: string;
   isRegistered: boolean;
@@ -575,6 +583,9 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   places,
   compatibilityByPlaceId,
   savedIds,
+  cloudCollections = [],
+  cloudItems = [],
+  isRealBackendMode = false,
   communityVersion = 0,
   currentUsername = 'tu.usuario',
   isRegistered,
@@ -588,7 +599,8 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   const [savedPage, setSavedPage] = useState(1);
 
   void communityVersion;
-  const collectionsCount = loadCollections().length;
+  void cloudItems;
+  const collectionsCount = isRealBackendMode ? cloudCollections.length : loadCollections().length;
   const activeCircles = loadCircles().filter((c) => c.status !== 'archived');
   const cleanUser = currentUsername.trim().replace(/^@+/, '').toLowerCase();
   const memberCirclesCount = activeCircles.filter((c) =>
@@ -830,12 +842,20 @@ interface UserProfileTabViewProps {
   savedCount: number;
   likedCount: number;
   interfacePrefs: InterfacePreferences;
+  socialPrivacy?: { discoverByPhone: boolean; allowWhatsAppContact: boolean };
+  personalWorkspacePlanLabel?: string;
+  onChangeSocialPrivacy?: (patch: {
+    discoverByPhone?: boolean;
+    allowWhatsAppContact?: boolean;
+  }) => void;
   onToggleAccessibleNavigation: () => void;
   onCycleTextSize: () => void;
   onToggleHighContrast: () => void;
   onOpenRegistration: () => void;
+  onOpenWhatsAppVerification?: () => void;
   onUpdateDemoUserProfile?: (patch: { fullName?: string; avatarUrl?: string }) => void;
   onResetDemoSession: () => void;
+  onSignOutReal?: () => void;
   onOpenExperienceProfiles: () => void;
   onOpenPreferences: () => void;
   onOpenCommunityHub: (tab: CommunityHubTab) => void;
@@ -866,12 +886,17 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   savedCount,
   likedCount,
   interfacePrefs,
+  socialPrivacy = { discoverByPhone: false, allowWhatsAppContact: false },
+  personalWorkspacePlanLabel,
+  onChangeSocialPrivacy,
   onToggleAccessibleNavigation,
   onCycleTextSize,
   onToggleHighContrast,
   onOpenRegistration,
+  onOpenWhatsAppVerification,
   onUpdateDemoUserProfile,
   onResetDemoSession,
+  onSignOutReal,
   onOpenExperienceProfiles,
   onOpenPreferences,
   onOpenCommunityHub,
@@ -886,6 +911,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onSwitchWorkspace,
 }) => {
   const registered = isVisitorRegistered(visitorSession);
+  const demoMode = isDemoPreviewMode();
   const [devDemoOpen, setDevDemoOpen] = useState(demoPreview.enabled);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName, setDraftName] = useState(visitorSession.user?.fullName || '');
@@ -894,6 +920,15 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   );
   const { limits, consumption } = permissions;
   const currentAvatarUrl = visitorSession.user?.avatarUrl || D10_IMAGES.avatar;
+  const planDisplayLabel = personalWorkspacePlanLabel || permissions.planLabel;
+  const isWhatsappVerifiedAccount = Boolean(
+    visitorSession.user?.whatsappVerified ||
+      visitorSession.user?.authMode === 'supabase-whatsapp'
+  );
+  const isEmailOnlyAccount =
+    registered &&
+    visitorSession.user?.authMode === 'supabase-email' &&
+    !isWhatsappVerifiedAccount;
 
   return (
     <div
@@ -914,10 +949,10 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             {registered && visitorSession.user ? (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <h1 className="font-headline text-[18px] font-extrabold text-[#121214] truncate">
+                    <h1 className="font-headline text-[18px] font-extrabold text-[#121214] truncate">
                     {visitorSession.user.fullName}
                   </h1>
-                  {onUpdateDemoUserProfile && (
+                  {demoMode && onUpdateDemoUserProfile && (
                     <button
                       type="button"
                       onClick={() => {
@@ -931,12 +966,36 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
                     </button>
                   )}
                 </div>
-                <p className="font-body text-[12.5px] text-[#065F46] font-semibold truncate">
-                  @{visitorSession.user.username} · {visitorSession.user.whatsappNumber}
+                <p
+                  className={`font-body text-[12.5px] font-semibold truncate ${
+                    isEmailOnlyAccount ? 'text-[#92400E]' : 'text-[#065F46]'
+                  }`}
+                >
+                  @{visitorSession.user.username}
+                  {visitorSession.user.whatsappNumber
+                    ? ` · ${visitorSession.user.whatsappNumber}`
+                    : visitorSession.user.email
+                      ? ` · ${visitorSession.user.email}`
+                      : ''}
                 </p>
-                <p className="font-mono text-[10.5px] text-[#5E5E66]">
-                  Cuenta local activa · Plan {permissions.planLabel}
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                      isEmailOnlyAccount
+                        ? 'bg-[#FEF3C7] text-[#92400E]'
+                        : 'bg-[#ECFDF5] text-[#065F46]'
+                    }`}
+                  >
+                    {isEmailOnlyAccount
+                      ? 'Correo activo · WhatsApp pendiente'
+                      : visitorSession.user.authMode === 'demo-decoupled'
+                        ? 'Demo local'
+                        : 'WhatsApp verificado'}
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[#5E5E66]">
+                    Plan {planDisplayLabel}
+                  </span>
+                </div>
               </>
             ) : (
               <>
@@ -951,7 +1010,22 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           </div>
         </div>
 
-        {registered && editingIdentity && onUpdateDemoUserProfile && (
+        {isEmailOnlyAccount && onOpenWhatsAppVerification && (
+          <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] p-3 flex flex-col gap-2">
+            <p className="font-body text-[11.5px] text-[#92400E]">
+              Tu cuenta por correo está activa para preferencias y consultas. Para publicar comentarios, listas públicas o funciones sociales confirma también tu WhatsApp.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenWhatsAppVerification}
+              className="self-start px-3 py-1.5 rounded-lg bg-[#128C7E] text-white text-[11.5px] font-semibold hover:bg-[#0F766E]"
+            >
+              Confirmar WhatsApp
+            </button>
+          </div>
+        )}
+
+        {registered && editingIdentity && demoMode && onUpdateDemoUserProfile && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1009,13 +1083,38 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           </form>
         )}
 
+        {registered && isWhatsappVerifiedAccount && onChangeSocialPrivacy && (
+          <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] divide-y divide-[#E4E4E7]">
+            <SwitchControl
+              checked={socialPrivacy.discoverByPhone}
+              label="Permitir que me encuentren por teléfono"
+              description="Solo usuarios verificados podrán ubicar tu @usuario mediante tu número."
+              onToggle={() =>
+                onChangeSocialPrivacy({
+                  discoverByPhone: !socialPrivacy.discoverByPhone,
+                })
+              }
+            />
+            <SwitchControl
+              checked={socialPrivacy.allowWhatsAppContact}
+              label="Permitir contacto directo por WhatsApp"
+              description="Habilita enlace directo contigo dentro de tus círculos autorizados."
+              onToggle={() =>
+                onChangeSocialPrivacy({
+                  allowWhatsAppContact: !socialPrivacy.allowWhatsAppContact,
+                })
+              }
+            />
+          </div>
+        )}
+
         {registered ? (
           <button
             type="button"
-            onClick={onResetDemoSession}
+            onClick={demoMode ? onResetDemoSession : onSignOutReal || onResetDemoSession}
             className="w-full py-2 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#52525B] text-[12.5px] font-semibold hover:border-[#FF4D5A]"
           >
-            Volver a modo visitante (reiniciar demo)
+            {demoMode ? 'Volver a modo visitante (reiniciar demo)' : 'Cerrar sesión'}
           </button>
         ) : (
           <button
@@ -1026,7 +1125,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               chat
             </span>
-            <span>Activar cuenta por WhatsApp</span>
+            <span>Activar cuenta por WhatsApp o correo</span>
           </button>
         )}
       </div>
@@ -1463,7 +1562,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           </span>
         </button>
 
-        {/* Modo DEMO de desarrollo separado del flujo normal */}
+        {demoMode && (
         <div className="pt-2 border-t border-[#E4E4E7]">
           <button
             type="button"
@@ -1553,6 +1652,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             </div>
           )}
         </div>
+        )}
       </section>
     </div>
   );

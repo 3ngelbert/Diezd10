@@ -1,0 +1,1999 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { getServerConfig, getServiceReadiness } from './config';
+import {
+  INITIAL_REVIEW_VIDEO_CATALOG,
+  mapPlaceAndMediaToDto,
+  type PublicAccessibilityRow,
+  type PublicBadgeRow,
+  type PublicCategoryRow,
+  type PublicCoverageRow,
+  type PublicEvidenceRow,
+  type PublicFeedRow,
+  type PublicPlaceRow,
+} from './mappers';
+import {
+  appendSetCookie,
+  checkRateLimit,
+  decryptOtpFromDb,
+  encryptOtpForDb,
+  generateRandomHex,
+  generateWhatsAppChallengeToken,
+  getClientRateKey,
+  isAllowedMutatingOrigin,
+  isHttpsRequest,
+  normalizeAndValidateUsername,
+  normalizePhoneE164,
+  parseCookies,
+  sanitizeDisplayName,
+  sha256Hex,
+  verifyStandardWebhookSignature,
+  VISITOR_SESSION_COOKIE,
+  WA_BROWSER_COOKIE,
+} from './security';
+import {
+  createUserSupabaseClient,
+  getSupabaseAdmin,
+  mapSupabaseError,
+} from './supabaseAdmin';
+
+type RawBodyRequest = Request & { rawBody?: string };
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function sendOk(res: Response, data: unknown, status = 200): void {
+  res.status(status).json({ ok: true, data });
+}
+
+function sendError(
+  res: Response,
+  status: number,
+  code: string,
+  message: string,
+  extra?: Record<string, unknown>
+): void {
+  res.status(status).json({
+    ok: false,
+    error: {
+      code,
+      message,
+      ...(extra || {}),
+    },
+  });
+}
+
+function extractBearerToken(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || typeof auth !== 'string') return null;
+  const [scheme, token] = auth.split(' ');
+  if (!scheme || scheme.toLowerCase() !== 'bearer' || !token) return null;
+  return token.trim();
+}
+
+async function resolveAuthenticatedUser(req: Request): Promise<{
+  token: string;
+  userId: string;
+  email: string | null;
+  emailConfirmedAt: string | null;
+  phone: string | null;
+  phoneConfirmedAt: string | null;
+  userClient: NonNullable<ReturnType<typeof createUserSupabaseClient>>;
+  whatsappVerified: boolean;
+} | null> {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const userClient = createUserSupabaseClient(token);
+  if (!userClient) return null;
+
+  const { data, error } = await userClient.auth.getUser(token);
+  if (error || !data?.user) return null;
+
+  const { data: socialRow } = await userClient
+    .from('my_social_profile')
+    .select('id, whatsapp_verified_at, username')
+    .maybeSingle();
+
+  return {
+    token,
+    userId: data.user.id,
+    email: data.user.email || null,
+    emailConfirmedAt: data.user.email_confirmed_at || null,
+    phone: data.user.phone || null,
+    phoneConfirmedAt: data.user.phone_confirmed_at || null,
+    userClient,
+    whatsappVerified: Boolean(socialRow?.whatsapp_verified_at && socialRow?.username),
+  };
+}
+
+function getOrCreateVisitorSessionHash(req: Request, res: Response): string {
+  const cookies = parseCookies(req);
+  const existing = cookies[VISITOR_SESSION_COOKIE];
+  if (existing && /^[a-f0-9]{64}$/.test(existing)) {
+    return sha256Hex(`vs:${existing}`);
+  }
+  const freshToken = generateRandomHex(32);
+  appendSetCookie(res, VISITOR_SESSION_COOKIE, freshToken, {
+    maxAgeSeconds: 24 * 60 * 60,
+    secure: isHttpsRequest(req),
+  });
+  return sha256Hex(`vs:${freshToken}`);
+}
+
+function rotateVisitorSessionHash(req: Request, res: Response): string {
+  const freshToken = generateRandomHex(32);
+  appendSetCookie(res, VISITOR_SESSION_COOKIE, freshToken, {
+    maxAgeSeconds: 24 * 60 * 60,
+    secure: isHttpsRequest(req),
+  });
+  return sha256Hex(`vs:${freshToken}`);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function buildPlaceEnrichmentQueries(
+  admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  placeIds: string[]
+) {
+  if (placeIds.length === 0) {
+    return Promise.resolve({
+      categories: [] as PublicCategoryRow[],
+      observations: [] as PublicAccessibilityRow[],
+      coverages: [] as PublicCoverageRow[],
+      badges: [] as PublicBadgeRow[],
+      evidences: [] as PublicEvidenceRow[],
+    });
+  }
+
+  return Promise.all([
+    admin.from('public_categories').select('id, code, name, parent_id'),
+    admin
+      .from('public_accessibility')
+      .select(
+        'observation_id, place_id, criterion_id, code, label, value_type, unit, observed_value, verification_status, observed_at, valid_until, public_summary'
+      )
+      .in('place_id', placeIds),
+    admin
+      .from('public_accessibility_coverage')
+      .select('place_id, applicable_count, evidence_count, unknown_applicability_count, evidence_coverage_percent')
+      .in('place_id', placeIds),
+    admin
+      .from('public_badges')
+      .select('place_id, badge_code, granted_at, valid_until')
+      .in('place_id', placeIds),
+    admin
+      .from('public_evidence')
+      .select('id, place_id, criterion_id, external_url, created_at')
+      .in('place_id', placeIds),
+  ]).then(([cats, obs, cov, bdg, evd]) => ({
+    categories: (cats.data || []) as PublicCategoryRow[],
+    observations: (obs.data || []) as PublicAccessibilityRow[],
+    coverages: (cov.data || []) as PublicCoverageRow[],
+    badges: (bdg.data || []) as PublicBadgeRow[],
+    evidences: (evd.data || []) as PublicEvidenceRow[],
+  }));
+}
+
+export function createGatewayApp(): express.Express {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.use(
+    express.json({
+      limit: '512kb',
+      verify: (req, _res, buf) => {
+        (req as RawBodyRequest).rawBody = buf.toString('utf8');
+      },
+    })
+  );
+
+  // Security headers and Origin validation on mutating browser requests
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (
+      req.method !== 'GET' &&
+      req.method !== 'HEAD' &&
+      req.method !== 'OPTIONS' &&
+      req.path !== '/auth/whatsapp/send-sms-hook'
+    ) {
+      if (!isAllowedMutatingOrigin(req)) {
+        sendError(res, 403, 'FORBIDDEN_ORIGIN', 'Origen de solicitud no permitido.');
+        return;
+      }
+    }
+    next();
+  });
+
+  // =========================================================================
+  // HEALTH & READINESS
+  // =========================================================================
+  app.get('/api/health', (_req, res) => {
+    const readiness = getServiceReadiness();
+    sendOk(res, {
+      status: readiness.supabaseAdminReady ? 'ready' : 'pending_configuration',
+      readiness,
+    });
+  });
+
+  // =========================================================================
+  // AUTH: USERNAME CHECK
+  // =========================================================================
+  app.get('/api/auth/username-available', async (req, res) => {
+    const rateKey = getClientRateKey(req, 'username-check');
+    if (!checkRateLimit(rateKey, 40, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Demasiadas consultas. Espera un momento.');
+      return;
+    }
+
+    const raw = typeof req.query.username === 'string' ? req.query.username : '';
+    const validation = normalizeAndValidateUsername(raw);
+    if (!validation.valid) {
+      sendOk(res, {
+        username: validation.username,
+        valid: false,
+        available: false,
+        message: validation.reason || 'Usuario inválido.',
+      });
+      return;
+    }
+
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(
+        res,
+        503,
+        'SERVICE_UNAVAILABLE',
+        'El servicio de verificación de usuarios aún no está configurado en el servidor.'
+      );
+      return;
+    }
+
+    const { data, error } = await admin.rpc('check_username_available', {
+      p_username: validation.username,
+    });
+
+    if (error) {
+      // Fallback: if incremental RPC is not yet installed, report syntax validity only (no fake DB hit)
+      const mapped = mapSupabaseError(error);
+      if (mapped.code === 'MIGRATION_PENDING') {
+        sendOk(res, {
+          username: validation.username,
+          valid: true,
+          available: true,
+          checkedInDatabase: false,
+          message: `@${validation.username} cumple el formato. La disponibilidad definitiva se validará al confirmar.`,
+        });
+        return;
+      }
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const available = Boolean(data);
+    sendOk(res, {
+      username: validation.username,
+      valid: true,
+      available,
+      checkedInDatabase: true,
+      message: available
+        ? `@${validation.username} está disponible.`
+        : `@${validation.username} ya está ocupado. Elige otro.`,
+    });
+  });
+
+  // =========================================================================
+  // AUTH: WHATSAPP INBOUND CHALLENGE START
+  // =========================================================================
+  app.post('/api/auth/whatsapp/start', async (req, res) => {
+    const rateKey = getClientRateKey(req, 'wa-start');
+    if (!checkRateLimit(rateKey, 15, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Has realizado demasiados intentos. Espera unos minutos.');
+      return;
+    }
+
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(
+        res,
+        503,
+        'SERVICE_UNAVAILABLE',
+        'El registro con WhatsApp requiere configurar Supabase en el servidor.'
+      );
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      name?: string;
+      username?: string;
+      phone?: string;
+    };
+
+    const nameCheck = sanitizeDisplayName(body.name || '');
+    if (!nameCheck.valid) {
+      sendError(res, 400, 'INVALID_NAME', nameCheck.reason || 'Nombre inválido.');
+      return;
+    }
+
+    const userCheck = normalizeAndValidateUsername(body.username || '');
+    if (!userCheck.valid) {
+      sendError(res, 400, 'INVALID_USERNAME', userCheck.reason || 'Usuario inválido.');
+      return;
+    }
+
+    const phoneE164 = normalizePhoneE164(body.phone || '');
+    if (!phoneE164) {
+      sendError(
+        res,
+        400,
+        'INVALID_PHONE',
+        'Ingresa un número de WhatsApp válido con código de país (ej. +52 473 100 0399).'
+      );
+      return;
+    }
+
+    // Generate cryptographically random 67-char token ('D10' + 64 lowercase hex) and independent browser cookie
+    const { token, tokenHash } = generateWhatsAppChallengeToken();
+    const browserNonce = generateRandomHex(32);
+    const browserHash = sha256Hex(browserNonce);
+
+    const { data: challengeId, error } = await admin.rpc('begin_whatsapp_challenge', {
+      p_phone: phoneE164,
+      p_name: nameCheck.name,
+      p_username: userCheck.username,
+      p_token_hash: tokenHash,
+      p_browser_hash: browserHash,
+    });
+
+    if (error || !challengeId) {
+      const mapped = mapSupabaseError(error, 'No se pudo iniciar la verificación por WhatsApp.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const cfg = getServerConfig();
+    const message = [
+      'Hola Diezd10, quiero registrarme en la plataforma.',
+      '',
+      `Nombre: ${nameCheck.name}`,
+      `Usuario: @${userCheck.username}`,
+      '',
+      `Código de verificación: ${token}`,
+    ].join('\n');
+
+    const whatsappUrl = `https://wa.me/${cfg.whatsappReceiver}?text=${encodeURIComponent(message)}`;
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+    appendSetCookie(res, WA_BROWSER_COOKIE, browserNonce, {
+      maxAgeSeconds: 15 * 60,
+      secure: isHttpsRequest(req),
+    });
+
+    sendOk(res, {
+      challengeId: String(challengeId),
+      expiresAt,
+      whatsappUrl,
+      normalizedPhoneMasked: `***${phoneE164.slice(-4)}`,
+      username: userCheck.username,
+    });
+  });
+
+  // =========================================================================
+  // AUTH: WHATSAPP CHALLENGE STATUS POLL
+  // =========================================================================
+  app.get('/api/auth/whatsapp/status', async (req, res) => {
+    const rateKey = getClientRateKey(req, 'wa-status');
+    if (!checkRateLimit(rateKey, 60, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Demasiadas consultas de estado. Espera unos segundos.');
+      return;
+    }
+
+    const challengeId = typeof req.query.challengeId === 'string' ? req.query.challengeId.trim() : '';
+    if (!UUID_REGEX.test(challengeId)) {
+      sendError(res, 400, 'INVALID_CHALLENGE_ID', 'Identificador de verificación inválido.');
+      return;
+    }
+
+    const cookies = parseCookies(req);
+    const browserNonce = cookies[WA_BROWSER_COOKIE];
+    if (!browserNonce || !/^[a-f0-9]{64}$/.test(browserNonce)) {
+      sendOk(res, { challengeId, status: 'invalid' });
+      return;
+    }
+
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Servicio de verificación no disponible.');
+      return;
+    }
+
+    const browserHash = sha256Hex(browserNonce);
+    const { data, error } = await admin.rpc('whatsapp_challenge_status', {
+      p_id: challengeId,
+      p_browser_hash: browserHash,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'Error al consultar la verificación.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    sendOk(res, {
+      challengeId,
+      status: String(data || 'invalid'),
+    });
+  });
+
+  // =========================================================================
+  // AUTH: SUPABASE SEND SMS HOOK (Stateless OTP Bridge, zero outbound messages)
+  // =========================================================================
+  app.post('/api/auth/whatsapp/send-sms-hook', async (req: RawBodyRequest, res) => {
+    const cfg = getServerConfig();
+    if (!cfg.sendSmsHookSecret) {
+      res.status(503).json({
+        error: { http_code: 503, message: 'Send SMS Hook secret not configured' },
+      });
+      return;
+    }
+
+    const webhookId = req.headers['webhook-id'] as string | undefined;
+    const webhookTimestamp = req.headers['webhook-timestamp'] as string | undefined;
+    const webhookSignature = req.headers['webhook-signature'] as string | undefined;
+    const rawBody = req.rawBody || JSON.stringify(req.body || {});
+
+    const verified = verifyStandardWebhookSignature({
+      rawBody,
+      webhookId,
+      webhookTimestamp,
+      webhookSignature,
+      secret: cfg.sendSmsHookSecret,
+    });
+
+    if (!verified) {
+      res.status(401).json({
+        error: { http_code: 401, message: 'Invalid webhook signature' },
+      });
+      return;
+    }
+
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      res.status(503).json({
+        error: { http_code: 503, message: 'Supabase admin unavailable' },
+      });
+      return;
+    }
+
+    const payload = req.body as {
+      user?: { phone?: string };
+      sms?: { otp?: string };
+    };
+    const normalizedPhone = normalizePhoneE164(payload?.user?.phone || '');
+    const otp = typeof payload?.sms?.otp === 'string' ? payload.sms.otp.trim() : '';
+
+    if (!normalizedPhone || !otp || otp.length < 4 || otp.length > 12) {
+      res.status(400).json({
+        error: { http_code: 400, message: 'Invalid phone or OTP payload' },
+      });
+      return;
+    }
+
+    const encryptedOtp = encryptOtpForDb(otp, `${cfg.sessionSecret}:${cfg.sendSmsHookSecret}`);
+    const otpHash = sha256Hex(`${cfg.sendSmsHookSecret}:${normalizedPhone}:${otp}`);
+
+    const { error } = await admin.rpc('store_whatsapp_internal_otp', {
+      p_phone: normalizedPhone,
+      p_encrypted_otp: encryptedOtp,
+      p_otp_hash: otpHash,
+      p_expires_seconds: 120,
+    });
+
+    if (error) {
+      res.status(403).json({
+        error: { http_code: 403, message: 'OTP rejected: no active confirmed challenge ticket' },
+      });
+      return;
+    }
+
+    // Standard Supabase Send SMS Hook response: HTTP 200 JSON {} without sending any external SMS/WhatsApp
+    res.status(200).json({});
+  });
+
+  // =========================================================================
+  // AUTH: COMPLETE WHATSAPP VERIFICATION -> REAL SUPABASE AUTH SESSION
+  // =========================================================================
+  app.post('/api/auth/whatsapp/complete', async (req, res) => {
+    const rateKey = getClientRateKey(req, 'wa-complete');
+    if (!checkRateLimit(rateKey, 15, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Demasiados intentos. Espera un minuto.');
+      return;
+    }
+
+    const body = (req.body || {}) as { challengeId?: string };
+    const challengeId = typeof body.challengeId === 'string' ? body.challengeId.trim() : '';
+    if (!UUID_REGEX.test(challengeId)) {
+      sendError(res, 400, 'INVALID_CHALLENGE_ID', 'Identificador de verificación inválido.');
+      return;
+    }
+
+    const cookies = parseCookies(req);
+    const browserNonce = cookies[WA_BROWSER_COOKIE];
+    if (!browserNonce || !/^[a-f0-9]{64}$/.test(browserNonce)) {
+      sendError(
+        res,
+        403,
+        'BROWSER_MISMATCH',
+        'La verificación debe completarse desde el mismo navegador donde iniciaste el registro.'
+      );
+      return;
+    }
+
+    const admin = getSupabaseAdmin();
+    const anonClient = createUserSupabaseClient();
+    const cfg = getServerConfig();
+
+    if (!admin || !anonClient) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase incompleta en el servidor.');
+      return;
+    }
+
+    const browserHash = sha256Hex(browserNonce);
+
+    // 1. Check challenge state in SQL
+    const { data: statusVal, error: statusErr } = await admin.rpc('whatsapp_challenge_status', {
+      p_id: challengeId,
+      p_browser_hash: browserHash,
+    });
+
+    if (statusErr) {
+      const mapped = mapSupabaseError(statusErr);
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    if (statusVal === 'pending') {
+      sendError(
+        res,
+        409,
+        'CHALLENGE_PENDING',
+        'Todavía no recibimos tu mensaje en WhatsApp. Envía el mensaje preparado y vuelve a comprobar.'
+      );
+      return;
+    }
+    if (statusVal === 'expired') {
+      sendError(
+        res,
+        410,
+        'CHALLENGE_EXPIRED',
+        'El enlace de verificación expiró (10 minutos). Genera uno nuevo para continuar.'
+      );
+      return;
+    }
+    if (statusVal === 'consumed') {
+      sendError(
+        res,
+        409,
+        'CHALLENGE_CONSUMED',
+        'Esta verificación ya fue utilizada. Si cerraste sesión, inicia un nuevo enlace.'
+      );
+      return;
+    }
+    if (statusVal !== 'confirmed') {
+      sendError(
+        res,
+        400,
+        'INVALID_CHALLENGE',
+        'La verificación no es válida para este navegador.'
+      );
+      return;
+    }
+
+    if (!cfg.sendSmsHookSecret) {
+      sendError(
+        res,
+        503,
+        'OTP_HOOK_NOT_CONFIGURED',
+        'Tu mensaje de WhatsApp se confirmó, pero falta configurar el puente Send SMS Hook en Supabase y Vercel para emitir sesiones.'
+      );
+      return;
+    }
+
+    // 2. Issue short-lived OTP authorization ticket in DB (migration 05) & get confirmed phone
+    const { data: ticketRows, error: ticketErr } = await admin.rpc('issue_whatsapp_otp_ticket', {
+      p_challenge: challengeId,
+      p_browser_hash: browserHash,
+    });
+
+    if (ticketErr) {
+      const mapped = mapSupabaseError(
+        ticketErr,
+        'No se pudo preparar la sesión telefónica en Supabase.'
+      );
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const ticket = Array.isArray(ticketRows) ? ticketRows[0] : ticketRows;
+    const phoneE164 = typeof ticket?.phone_e164 === 'string' ? ticket.phone_e164 : null;
+    if (!phoneE164) {
+      sendError(res, 400, 'INVALID_CHALLENGE', 'No encontramos el teléfono confirmado para esta solicitud.');
+      return;
+    }
+
+    // 3. Trigger native Supabase Auth Phone OTP (Send SMS Hook intercepts cleanly with 0 outbound WhatsApp)
+    const { error: otpReqErr } = await anonClient.auth.signInWithOtp({
+      phone: phoneE164,
+      options: { shouldCreateUser: true },
+    });
+
+    if (otpReqErr) {
+      const mapped = mapSupabaseError(
+        otpReqErr,
+        'Supabase Auth no pudo generar la verificación telefónica. Revisa que Phone Auth y el Send SMS Hook estén activos.'
+      );
+      sendError(res, 502, 'OTP_HOOK_NOT_CONFIGURED', mapped.message);
+      return;
+    }
+
+    // 4. Consume single-use encrypted OTP written by Send SMS Hook (stateless DB wait)
+    let otpPlain: string | null = null;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const { data: otpRows } = await admin.rpc('consume_whatsapp_internal_otp', {
+        p_phone: phoneE164,
+      });
+      const otpRow = Array.isArray(otpRows) ? otpRows[0] : otpRows;
+      if (otpRow?.encrypted_otp) {
+        otpPlain = decryptOtpFromDb(
+          String(otpRow.encrypted_otp),
+          `${cfg.sessionSecret}:${cfg.sendSmsHookSecret}`
+        );
+        break;
+      }
+      await sleep(250);
+    }
+
+    if (!otpPlain) {
+      sendError(
+        res,
+        504,
+        'OTP_HOOK_TIMEOUT',
+        'No se recibió confirmación del Send SMS Hook a tiempo. Verifica la URL del hook en Supabase Auth.'
+      );
+      return;
+    }
+
+    // 5. Exchange OTP for genuine Supabase Auth session
+    const { data: verifyData, error: verifyErr } = await anonClient.auth.verifyOtp({
+      phone: phoneE164,
+      token: otpPlain,
+      type: 'sms',
+    });
+    otpPlain = null;
+
+    if (verifyErr || !verifyData?.session || !verifyData?.user) {
+      const mapped = mapSupabaseError(verifyErr, 'No se pudo validar la sesión en Supabase Auth.');
+      sendError(res, 502, mapped.code, mapped.message);
+      return;
+    }
+
+    // 6. Atomically link verified identity via api.complete_whatsapp_identity
+    const { data: workspaceId, error: linkErr } = await admin.rpc('complete_whatsapp_identity', {
+      p_challenge: challengeId,
+      p_browser_hash: browserHash,
+      p_auth_user: verifyData.user.id,
+    });
+
+    if (linkErr) {
+      // Strictly revoke provisional Auth session if Diezd10 profile linking fails
+      try {
+        const tempClient = createUserSupabaseClient(verifyData.session.access_token);
+        await tempClient?.auth.signOut();
+      } catch {
+        // ignore cleanup error
+      }
+      const mapped = mapSupabaseError(linkErr, 'No se pudo vincular tu perfil en Diezd10.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const authedClient = createUserSupabaseClient(verifyData.session.access_token);
+    const [{ data: profile }, { data: socialProfile }] = await Promise.all([
+      authedClient!.from('my_profile').select('id, full_name, whatsapp_e164, email, created_at, updated_at').maybeSingle(),
+      authedClient!
+        .from('my_social_profile')
+        .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
+        .maybeSingle(),
+    ]);
+
+    sendOk(res, {
+      session: {
+        access_token: verifyData.session.access_token,
+        refresh_token: verifyData.session.refresh_token,
+        expires_in: verifyData.session.expires_in,
+        expires_at: verifyData.session.expires_at,
+        token_type: verifyData.session.token_type,
+        user: verifyData.user,
+      },
+      profile: profile || null,
+      socialProfile: socialProfile || null,
+      personalWorkspaceId: workspaceId || socialProfile?.personal_workspace_id || null,
+      whatsappVerified: true,
+    });
+  });
+
+  // =========================================================================
+  // AUTH: EMAIL PROFILE SYNC (Honest capability boundary, never fakes WhatsApp)
+  // =========================================================================
+  app.post('/api/auth/email/sync-profile', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión primero con tu correo electrónico.');
+      return;
+    }
+
+    if (!authUser.emailConfirmedAt) {
+      sendError(
+        res,
+        403,
+        'EMAIL_NOT_VERIFIED',
+        'Confirma tu correo electrónico antes de completar tu perfil.'
+      );
+      return;
+    }
+
+    const body = (req.body || {}) as { name?: string; username?: string };
+    const nameCheck = sanitizeDisplayName(body.name || 'Usuario Diezd10');
+    const userCheck = normalizeAndValidateUsername(body.username || '');
+
+    if (body.username && !userCheck.valid) {
+      sendError(res, 400, 'INVALID_USERNAME', userCheck.reason || 'Nombre de usuario inválido.');
+      return;
+    }
+
+    // Attempt incremental migration RPC if present; otherwise read existing profile
+    const { data: existingProfile } = await authUser.userClient
+      .from('my_profile')
+      .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
+      .maybeSingle();
+
+    if (!existingProfile && nameCheck.valid && userCheck.valid) {
+      const { error: rpcErr } = await authUser.userClient.rpc('register_email_profile', {
+        p_full_name: nameCheck.name,
+        p_username: userCheck.username,
+      });
+
+      if (rpcErr) {
+        const mapped = mapSupabaseError(rpcErr);
+        if (mapped.code === 'MIGRATION_PENDING') {
+          sendOk(res, {
+            authenticated: true,
+            emailVerified: true,
+            whatsappVerified: false,
+            profileComplete: false,
+            socialActionsEnabled: false,
+            migrationPending: true,
+            message:
+              'Tu sesión con correo está activa. Las funciones sociales (colecciones y comentarios) requieren confirmar WhatsApp o aplicar la migración incremental de correo.',
+          });
+          return;
+        }
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+    }
+
+    const [{ data: profile }, { data: socialProfile }] = await Promise.all([
+      authUser.userClient
+        .from('my_profile')
+        .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_social_profile')
+        .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
+        .maybeSingle(),
+    ]);
+
+    const whatsappVerified = Boolean(socialProfile?.whatsapp_verified_at && socialProfile?.username);
+
+    sendOk(res, {
+      authenticated: true,
+      emailVerified: Boolean(authUser.emailConfirmedAt),
+      whatsappVerified,
+      profileComplete: Boolean(profile),
+      socialActionsEnabled: whatsappVerified,
+      profile: profile || null,
+      socialProfile: socialProfile || null,
+    });
+  });
+
+  // =========================================================================
+  // AUTH: CURRENT SESSION INTROSPECTION
+  // =========================================================================
+  app.get('/api/auth/session', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendOk(res, {
+        authenticated: false,
+        emailVerified: false,
+        whatsappVerified: false,
+        profile: null,
+        socialProfile: null,
+        personalWorkspace: null,
+      });
+      return;
+    }
+
+    const [{ data: profile }, { data: socialProfile }, { data: workspace }] = await Promise.all([
+      authUser.userClient
+        .from('my_profile')
+        .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_social_profile')
+        .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_personal_workspace')
+        .select('workspace_id, plan_code, status, period_start, period_end')
+        .maybeSingle(),
+    ]);
+
+    sendOk(res, {
+      authenticated: true,
+      userId: authUser.userId,
+      email: authUser.email,
+      emailVerified: Boolean(authUser.emailConfirmedAt),
+      whatsappVerified: Boolean(socialProfile?.whatsapp_verified_at && socialProfile?.username),
+      profile: profile || null,
+      socialProfile: socialProfile || null,
+      personalWorkspace: workspace || null,
+    });
+  });
+
+  // =========================================================================
+  // DISCOVERY: CATEGORIES & CRITERIA
+  // =========================================================================
+  app.get('/api/categories', async (_req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase pendiente.');
+      return;
+    }
+    const { data, error } = await admin
+      .from('public_categories')
+      .select('id, code, name, parent_id')
+      .order('name', { ascending: true });
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudieron cargar las categorías.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { categories: data || [] });
+  });
+
+  app.get('/api/criteria', async (_req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase pendiente.');
+      return;
+    }
+    const { data, error } = await admin
+      .from('public_criteria')
+      .select('id, code, version, category_code, label, value_type, unit')
+      .order('category_code', { ascending: true });
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudieron cargar los criterios de accesibilidad.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { criteria: data || [] });
+  });
+
+  // =========================================================================
+  // DISCOVERY: REAL FEED WITH 3-VIEW SERVER GATE
+  // =========================================================================
+  app.get('/api/feed', async (req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(
+        res,
+        503,
+        'SERVICE_UNAVAILABLE',
+        'Falta configurar las credenciales de Supabase en el servidor para cargar el feed.'
+      );
+      return;
+    }
+
+    const authUser = await resolveAuthenticatedUser(req);
+    const isRegistered = Boolean(authUser);
+
+    const cursorRaw = typeof req.query.cursor === 'string' ? Number(req.query.cursor) : 0;
+    const cursor = Number.isFinite(cursorRaw) && cursorRaw >= 0 ? Math.floor(cursorRaw) : 0;
+
+    // Fetch published video rows via service_role (public_feed is revoked from anon/authenticated)
+    const { data: feedRowsRaw, error: feedErr } = await admin
+      .from('public_feed')
+      .select(
+        'content_id, place_id, title, description, language, published_at, asset_id, hosting_provider, playback_type, external_video_id, public_url, duration_seconds, width_px, height_px, last_availability_check'
+      )
+      .order('published_at', { ascending: false })
+      .limit(50);
+
+    if (feedErr) {
+      const mapped = mapSupabaseError(feedErr, 'No se pudo consultar el feed público.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const feedRows = (feedRowsRaw || []) as PublicFeedRow[];
+    if (feedRows.length === 0) {
+      sendOk(res, {
+        items: [],
+        total: 0,
+        cursor: 0,
+        emptyReason: 'NO_PUBLISHED_CONTENT',
+        gate: { registered: isRegistered, used: 0, remaining: isRegistered ? null : 3 },
+      });
+      return;
+    }
+
+    // Registered users can browse full published catalog
+    if (isRegistered) {
+      const placeIds = Array.from(
+        new Set(feedRows.map((f) => f.place_id).filter((id): id is string => Boolean(id)))
+      );
+      const [{ data: placesRaw }, enrich] = await Promise.all([
+        placeIds.length > 0
+          ? admin
+              .from('public_places')
+              .select(
+                'id, name, description, address, postal_code, public_phone, public_website, public_whatsapp, public_hours, latitude, longitude, category_id, zone_id, area_id, country_code'
+              )
+              .in('id', placeIds)
+          : Promise.resolve({ data: [] }),
+        buildPlaceEnrichmentQueries(admin, placeIds),
+      ]);
+
+      const placesMap = new Map(((placesRaw || []) as PublicPlaceRow[]).map((p) => [p.id, p]));
+      const catMap = new Map(enrich.categories.map((c) => [c.id, c]));
+
+      const items = feedRows
+        .map((feed) => {
+          const place = feed.place_id ? placesMap.get(feed.place_id) : undefined;
+          if (!place) return null;
+          return mapPlaceAndMediaToDto({
+            place,
+            primaryFeed: feed,
+            allFeedsForPlace: feedRows.filter((f) => f.place_id === place.id),
+            category: place.category_id ? catMap.get(place.category_id) : null,
+            observations: enrich.observations.filter((o) => o.place_id === place.id),
+            coverage: enrich.coverages.find((c) => c.place_id === place.id) || null,
+            badges: enrich.badges.filter((b) => b.place_id === place.id),
+            evidences: enrich.evidences.filter((e) => e.place_id === place.id),
+          });
+        })
+        .filter(Boolean);
+
+      sendOk(res, {
+        items,
+        total: items.length,
+        cursor,
+        gate: { registered: true, used: 0, remaining: null },
+      });
+      return;
+    }
+
+    // Anonymous visitor: enforce 3-view combined gate ONLY for requested item at cursor
+    const targetIndex = Math.min(cursor, feedRows.length - 1);
+    const targetFeed = feedRows[targetIndex];
+    let sessionHash = getOrCreateVisitorSessionHash(req, res);
+
+    let { data: gateResult, error: gateErr } = await admin.rpc('consume_visitor_content', {
+      p_session_hash: sessionHash,
+      p_kind: 'content',
+      p_target: targetFeed.content_id,
+    });
+
+    if (!gateErr && gateResult?.reason === 'expired') {
+      sessionHash = rotateVisitorSessionHash(req, res);
+      const retry = await admin.rpc('consume_visitor_content', {
+        p_session_hash: sessionHash,
+        p_kind: 'content',
+        p_target: targetFeed.content_id,
+      });
+      gateResult = retry.data;
+      gateErr = retry.error;
+    }
+
+    if (gateErr) {
+      const mapped = mapSupabaseError(gateErr, 'No se pudo validar el acceso del visitante.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    if (!gateResult?.allowed) {
+      sendError(
+        res,
+        403,
+        'REGISTRATION_REQUIRED',
+        'Regístrate para continuar descubriendo lugares.',
+        {
+          gate: {
+            registered: false,
+            allowed: false,
+            reason: gateResult?.reason || 'register',
+            used: Number(gateResult?.used ?? 3),
+            remaining: Number(gateResult?.remaining ?? 0),
+            blockedCursor: targetIndex,
+            blockedContentId: targetFeed.content_id,
+          },
+        }
+      );
+      return;
+    }
+
+    const placeId = targetFeed.place_id;
+    const placeRes = placeId
+      ? await admin
+          .from('public_places')
+          .select(
+            'id, name, description, address, postal_code, public_phone, public_website, public_whatsapp, public_hours, latitude, longitude, category_id, zone_id, area_id, country_code'
+          )
+          .eq('id', placeId)
+          .maybeSingle()
+      : { data: null };
+
+    const place = placeRes.data as PublicPlaceRow | null;
+    if (!place) {
+      sendError(res, 404, 'NOT_AVAILABLE', 'El lugar asociado no está disponible.');
+      return;
+    }
+
+    const enrich = await buildPlaceEnrichmentQueries(admin, [place.id]);
+    const catMap = new Map(enrich.categories.map((c) => [c.id, c]));
+    const dto = mapPlaceAndMediaToDto({
+      place,
+      primaryFeed: targetFeed,
+      allFeedsForPlace: feedRows.filter((f) => f.place_id === place.id),
+      category: place.category_id ? catMap.get(place.category_id) : null,
+      observations: enrich.observations,
+      coverage: enrich.coverages[0] || null,
+      badges: enrich.badges,
+      evidences: enrich.evidences,
+    });
+
+    sendOk(res, {
+      items: [dto],
+      cursor: targetIndex,
+      total: feedRows.length,
+      hasMore: targetIndex + 1 < feedRows.length,
+      nextCursor: targetIndex + 1 < feedRows.length ? targetIndex + 1 : null,
+      gate: {
+        registered: false,
+        allowed: true,
+        used: Number(gateResult.used ?? 1),
+        remaining: Number(gateResult.remaining ?? 2),
+      },
+    });
+  });
+
+  // =========================================================================
+  // DISCOVERY: SINGLE PLACE PROFILE (+ 3-VIEW GATE IF NEW PLACE)
+  // =========================================================================
+  app.get('/api/places/:id', async (req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase pendiente.');
+      return;
+    }
+
+    const placeId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(placeId)) {
+      sendError(res, 400, 'INVALID_PLACE_ID', 'Identificador de lugar inválido.');
+      return;
+    }
+
+    const authUser = await resolveAuthenticatedUser(req);
+    let gateInfo: Record<string, unknown> = {
+      registered: Boolean(authUser),
+      used: 0,
+      remaining: authUser ? null : 3,
+    };
+
+    if (!authUser) {
+      let sessionHash = getOrCreateVisitorSessionHash(req, res);
+      let { data: gateResult, error: gateErr } = await admin.rpc('consume_visitor_content', {
+        p_session_hash: sessionHash,
+        p_kind: 'place',
+        p_target: placeId,
+      });
+      if (!gateErr && gateResult?.reason === 'expired') {
+        sessionHash = rotateVisitorSessionHash(req, res);
+        const retry = await admin.rpc('consume_visitor_content', {
+          p_session_hash: sessionHash,
+          p_kind: 'place',
+          p_target: placeId,
+        });
+        gateResult = retry.data;
+        gateErr = retry.error;
+      }
+      if (gateErr) {
+        const mapped = mapSupabaseError(gateErr, 'No se pudo consultar el perfil del lugar.');
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+      if (!gateResult?.allowed) {
+        const reason = String(gateResult?.reason || 'register');
+        if (reason === 'unavailable') {
+          sendError(res, 404, 'NOT_AVAILABLE', 'Este lugar aún no está publicado.');
+          return;
+        }
+        sendError(
+          res,
+          403,
+          'REGISTRATION_REQUIRED',
+          'Regístrate para continuar descubriendo lugares.',
+          {
+            gate: {
+              registered: false,
+              allowed: false,
+              reason,
+              used: Number(gateResult?.used ?? 3),
+              remaining: 0,
+              blockedPlaceId: placeId,
+            },
+          }
+        );
+        return;
+      }
+      gateInfo = {
+        registered: false,
+        allowed: true,
+        used: Number(gateResult.used ?? 1),
+        remaining: Number(gateResult.remaining ?? 2),
+      };
+    }
+
+    const [{ data: placeRaw, error: placeErr }, { data: feedsRaw }, enrich] = await Promise.all([
+      admin
+        .from('public_places')
+        .select(
+          'id, name, description, address, postal_code, public_phone, public_website, public_whatsapp, public_hours, latitude, longitude, category_id, zone_id, area_id, country_code'
+        )
+        .eq('id', placeId)
+        .maybeSingle(),
+      admin
+        .from('public_feed')
+        .select(
+          'content_id, place_id, title, description, language, published_at, asset_id, hosting_provider, playback_type, external_video_id, public_url, duration_seconds, width_px, height_px, last_availability_check'
+        )
+        .eq('place_id', placeId)
+        .order('published_at', { ascending: false }),
+      buildPlaceEnrichmentQueries(admin, [placeId]),
+    ]);
+
+    if (placeErr) {
+      const mapped = mapSupabaseError(placeErr, 'Error al cargar el lugar.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    if (!placeRaw) {
+      sendError(res, 404, 'NOT_AVAILABLE', 'Este lugar no existe o aún no está publicado.');
+      return;
+    }
+
+    const place = placeRaw as PublicPlaceRow;
+    const feeds = (feedsRaw || []) as PublicFeedRow[];
+    const catMap = new Map(enrich.categories.map((c) => [c.id, c]));
+
+    const dto = mapPlaceAndMediaToDto({
+      place,
+      primaryFeed: feeds[0] || null,
+      allFeedsForPlace: feeds,
+      category: place.category_id ? catMap.get(place.category_id) : null,
+      observations: enrich.observations,
+      coverage: enrich.coverages[0] || null,
+      badges: enrich.badges,
+      evidences: enrich.evidences,
+    });
+
+    sendOk(res, { place: dto, gate: gateInfo });
+  });
+
+  // =========================================================================
+  // DISCOVERY: ACCESSIBILITY & COMPATIBILITY
+  // =========================================================================
+  app.get('/api/places/:id/accessibility', async (req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase pendiente.');
+      return;
+    }
+    const placeId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(placeId)) {
+      sendError(res, 400, 'INVALID_PLACE_ID', 'Identificador de lugar inválido.');
+      return;
+    }
+
+    const enrich = await buildPlaceEnrichmentQueries(admin, [placeId]);
+    sendOk(res, {
+      observations: enrich.observations,
+      coverage: enrich.coverages[0] || null,
+      badges: enrich.badges,
+      evidences: enrich.evidences,
+    });
+  });
+
+  app.post('/api/places/:id/compatibility', async (req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase pendiente.');
+      return;
+    }
+    const placeId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(placeId)) {
+      sendError(res, 400, 'INVALID_PLACE_ID', 'Identificador de lugar inválido.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      requirements?: Array<{
+        criterion_id: string;
+        importance: 'required' | 'preferred';
+        comparison: 'eq' | 'gte' | 'lte';
+        desired_value: boolean | number | string;
+      }>;
+    };
+
+    const requirements = Array.isArray(body.requirements) ? body.requirements.slice(0, 50) : [];
+    const { data, error } = await admin.rpc('evaluate_compatibility', {
+      p_place: placeId,
+      p_requirements: requirements,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo evaluar la compatibilidad de este lugar.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    sendOk(res, { compatibility: data });
+  });
+
+  // =========================================================================
+  // DISCOVERY: PARAMETERIZED SEARCH + OPTIONAL GEO NEARBY
+  // =========================================================================
+  app.get('/api/search', async (req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(
+        res,
+        503,
+        'SERVICE_UNAVAILABLE',
+        'La búsqueda requiere configurar Supabase en el servidor.'
+      );
+      return;
+    }
+
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+    const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId.trim() : '';
+    const categoryLabel = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const pageRaw = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+    const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 12;
+    const latRaw = typeof req.query.lat === 'string' ? Number(req.query.lat) : NaN;
+    const lonRaw = typeof req.query.lon === 'string' ? Number(req.query.lon) : NaN;
+
+    const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
+    const limit = Number.isFinite(limitRaw) && limitRaw >= 1 ? Math.min(30, Math.floor(limitRaw)) : 12;
+    const offset = (page - 1) * limit;
+
+    let nearbyIds: string[] | null = null;
+    if (Number.isFinite(latRaw) && Number.isFinite(lonRaw)) {
+      const { data: nearbyRows } = await admin.rpc('nearby_places', {
+        p_lat: latRaw,
+        p_lon: lonRaw,
+        p_radius_m: 15000,
+        p_limit: 50,
+      });
+      if (Array.isArray(nearbyRows)) {
+        nearbyIds = nearbyRows.map((r: { place_id: string }) => r.place_id);
+      }
+    }
+
+    let query = admin
+      .from('public_places')
+      .select(
+        'id, name, description, address, postal_code, public_phone, public_website, public_whatsapp, public_hours, latitude, longitude, category_id, zone_id, area_id, country_code',
+        { count: 'exact' }
+      );
+
+    if (UUID_REGEX.test(categoryId)) {
+      query = query.eq('category_id', categoryId);
+    }
+    if (nearbyIds && nearbyIds.length > 0) {
+      query = query.in('id', nearbyIds);
+    }
+    if (q) {
+      // Strip PostgREST wildcard operators for safe parameterized .or() filtering
+      const safeQ = q.replace(/[%*,()]/g, ' ').trim();
+      if (safeQ) {
+        query = query.or(`name.ilike.%${safeQ}%,description.ilike.%${safeQ}%,address.ilike.%${safeQ}%`);
+      }
+    }
+
+    const { data: placesRaw, count, error } = await query
+      .order('name', { ascending: true })
+      .range(offset, offset + limit - 1);
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo completar la búsqueda.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const places = (placesRaw || []) as PublicPlaceRow[];
+    const placeIds = places.map((p) => p.id);
+
+    const [{ data: feedsRaw }, enrich] = await Promise.all([
+      placeIds.length > 0
+        ? admin
+            .from('public_feed')
+            .select(
+              'content_id, place_id, title, description, language, published_at, asset_id, hosting_provider, playback_type, external_video_id, public_url, duration_seconds, width_px, height_px, last_availability_check'
+            )
+            .in('place_id', placeIds)
+        : Promise.resolve({ data: [] }),
+      buildPlaceEnrichmentQueries(admin, placeIds),
+    ]);
+
+    const feeds = (feedsRaw || []) as PublicFeedRow[];
+    const catMap = new Map(enrich.categories.map((c) => [c.id, c]));
+
+    let results = places.map((place) => {
+      const placeFeeds = feeds.filter((f) => f.place_id === place.id);
+      return mapPlaceAndMediaToDto({
+        place,
+        primaryFeed: placeFeeds[0] || null,
+        allFeedsForPlace: placeFeeds,
+        category: place.category_id ? catMap.get(place.category_id) : null,
+        observations: enrich.observations.filter((o) => o.place_id === place.id),
+        coverage: enrich.coverages.find((c) => c.place_id === place.id) || null,
+        badges: enrich.badges.filter((b) => b.place_id === place.id),
+        evidences: enrich.evidences.filter((e) => e.place_id === place.id),
+      });
+    });
+
+    if (categoryLabel && categoryLabel !== 'Todos') {
+      results = results.filter((item) =>
+        item.filterCategories.includes(categoryLabel as any)
+      );
+    }
+
+    sendOk(res, {
+      results,
+      page,
+      limit,
+      total: count ?? results.length,
+      hasMore: offset + results.length < (count ?? results.length),
+    });
+  });
+
+  // =========================================================================
+  // PERSONAL AUTHENTICATED ROUTES (/api/me/* - ALWAYS uses user JWT, NEVER service_role)
+  // =========================================================================
+  app.get('/api/me', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para consultar tu perfil.');
+      return;
+    }
+
+    const [
+      { data: profile },
+      { data: socialProfile },
+      { data: workspace },
+      { data: orgs },
+    ] = await Promise.all([
+      authUser.userClient
+        .from('my_profile')
+        .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_social_profile')
+        .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_personal_workspace')
+        .select('workspace_id, plan_code, status, period_start, period_end')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_organizations')
+        .select('id, name, role, status'),
+    ]);
+
+    sendOk(res, {
+      userId: authUser.userId,
+      email: authUser.email,
+      emailVerified: Boolean(authUser.emailConfirmedAt),
+      whatsappVerified: authUser.whatsappVerified,
+      profile: profile || null,
+      socialProfile: socialProfile || null,
+      personalWorkspace: workspace || null,
+      organizations: orgs || [],
+    });
+  });
+
+  app.get('/api/me/preferences', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para ver tus preferencias guardadas.');
+      return;
+    }
+
+    const [{ data: appSettings }, { data: profiles }, { data: requirements }] = await Promise.all([
+      authUser.userClient
+        .from('my_app_settings')
+        .select('language, autoplay, captions, audio_description, preferred_response')
+        .maybeSingle(),
+      authUser.userClient
+        .from('my_experience_profiles')
+        .select('id, name, created_at')
+        .order('created_at', { ascending: true }),
+      authUser.userClient
+        .from('my_requirements')
+        .select('profile_id, criterion_id, importance, comparison, desired_value'),
+    ]);
+
+    sendOk(res, {
+      appSettings: appSettings || null,
+      experienceProfiles: profiles || [],
+      requirements: requirements || [],
+    });
+  });
+
+  app.put('/api/me/preferences', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para guardar tus preferencias.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      appSettings?: {
+        language?: string;
+        autoplay?: boolean;
+        captions?: boolean;
+        audio_description?: boolean;
+        preferred_response?: 'text' | 'audio' | 'both';
+      };
+      socialPrivacy?: {
+        discoverByPhone: boolean;
+        allowWhatsAppContact: boolean;
+      };
+      personalizationConsent?: {
+        granted: boolean;
+        policyVersion?: string;
+      };
+      experienceProfile?: {
+        id?: string | null;
+        name: string;
+        requirements: Array<{
+          criterion_id: string;
+          importance: 'required' | 'preferred';
+          comparison: 'eq' | 'gte' | 'lte';
+          desired_value: boolean | number | string;
+        }>;
+      };
+    };
+
+    if (body.appSettings) {
+      const s = body.appSettings;
+      const responseMode =
+        s.preferred_response === 'audio' || s.preferred_response === 'both' ? s.preferred_response : 'text';
+      const { error } = await authUser.userClient.rpc('save_app_settings', {
+        p_language: (s.language || 'es-MX').slice(0, 16),
+        p_autoplay: Boolean(s.autoplay),
+        p_captions: Boolean(s.captions),
+        p_audio_description: Boolean(s.audio_description),
+        p_response: responseMode,
+      });
+      if (error) {
+        const mapped = mapSupabaseError(error, 'No se pudieron guardar los ajustes de aplicación.');
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+    }
+
+    if (body.personalizationConsent !== undefined) {
+      const { error } = await authUser.userClient.rpc('record_consent', {
+        p_purpose: 'personalization',
+        p_version: (body.personalizationConsent.policyVersion || 'v1.2').slice(0, 50),
+        p_granted: Boolean(body.personalizationConsent.granted),
+      });
+      if (error) {
+        const mapped = mapSupabaseError(error, 'No se pudo actualizar tu consentimiento.');
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+    }
+
+    if (body.experienceProfile) {
+      const { error } = await authUser.userClient.rpc('save_experience_profile', {
+        p_id: body.experienceProfile.id || null,
+        p_name: (body.experienceProfile.name || 'Perfil principal').slice(0, 80),
+        p_requirements: Array.isArray(body.experienceProfile.requirements)
+          ? body.experienceProfile.requirements
+          : [],
+      });
+      if (error) {
+        const mapped = mapSupabaseError(error, 'No se pudo guardar tu perfil de necesidades.');
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+    }
+
+    if (body.socialPrivacy) {
+      const { error } = await authUser.userClient.rpc('set_social_privacy', {
+        p_discover: Boolean(body.socialPrivacy.discoverByPhone),
+        p_contact: Boolean(body.socialPrivacy.allowWhatsAppContact),
+      });
+      if (error) {
+        const mapped = mapSupabaseError(error, 'No se pudo actualizar tu privacidad social.');
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+    }
+
+    sendOk(res, { saved: true });
+  });
+
+  // =========================================================================
+  // PERSONAL COLLECTIONS & SAVED CARDS
+  // =========================================================================
+  app.get('/api/me/collections', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para consultar tus colecciones.');
+      return;
+    }
+
+    const [{ data: collections, error: colErr }, { data: items, error: itemErr }] = await Promise.all([
+      authUser.userClient
+        .from('my_collections')
+        .select('id, title, description, visibility, created_at, updated_at')
+        .order('created_at', { ascending: true }),
+      authUser.userClient
+        .from('my_collection_items')
+        .select('id, collection_id, place_id, content_id, experience_id, personal_note, sort_order, created_at, available')
+        .order('sort_order', { ascending: true }),
+    ]);
+
+    if (colErr || itemErr) {
+      const mapped = mapSupabaseError(colErr || itemErr, 'No se pudieron cargar tus colecciones.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    sendOk(res, {
+      collections: collections || [],
+      items: items || [],
+    });
+  });
+
+  app.post('/api/me/collections', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para crear una colección.');
+      return;
+    }
+
+    const body = (req.body || {}) as { title?: string; visibility?: 'private' | 'public' };
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    const visibility = body.visibility === 'public' ? 'public' : 'private';
+
+    if (!title) {
+      sendError(res, 400, 'INVALID_TITLE', 'Ingresa un nombre para la colección.');
+      return;
+    }
+
+    const { data, error } = await authUser.userClient.rpc('create_collection', {
+      p_title: title,
+      p_visibility: visibility,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo crear la colección.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    sendOk(res, { id: data }, 201);
+  });
+
+  app.patch('/api/me/collections/:id', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para editar la colección.');
+      return;
+    }
+    const collectionId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(collectionId)) {
+      sendError(res, 400, 'INVALID_ID', 'Colección inválida.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      title?: string;
+      visibility?: 'private' | 'public';
+      description?: string | null;
+    };
+
+    const { error } = await authUser.userClient.rpc('update_collection', {
+      p_collection: collectionId,
+      p_title: String(body.title || '').trim().slice(0, 120),
+      p_visibility: body.visibility === 'public' ? 'public' : 'private',
+      p_description: body.description ? String(body.description).slice(0, 1000) : null,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo actualizar la colección.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { updated: true });
+  });
+
+  app.delete('/api/me/collections/:id', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para eliminar colecciones.');
+      return;
+    }
+    const collectionId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(collectionId)) {
+      sendError(res, 400, 'INVALID_ID', 'Colección inválida.');
+      return;
+    }
+
+    const { error } = await authUser.userClient.rpc('delete_collection', {
+      p_collection: collectionId,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo eliminar la colección.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { deleted: true });
+  });
+
+  app.post('/api/me/collections/items', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para guardar lugares o videos.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      collectionId?: string;
+      placeId?: string | null;
+      contentId?: string | null;
+      experienceId?: string | null;
+      note?: string | null;
+    };
+
+    let targetCollectionId = body.collectionId && UUID_REGEX.test(body.collectionId) ? body.collectionId : null;
+
+    // Ensure idempotent default private collection "Favoritos" when no collectionId provided
+    if (!targetCollectionId) {
+      const { data: cols } = await authUser.userClient
+        .from('my_collections')
+        .select('id, title')
+        .order('created_at', { ascending: true });
+
+      const fav = (cols || []).find((c) => c.title.toLowerCase() === 'favoritos') || (cols || [])[0];
+      if (fav?.id) {
+        targetCollectionId = fav.id;
+      } else {
+        const { data: createdId, error: createErr } = await authUser.userClient.rpc('create_collection', {
+          p_title: 'Favoritos',
+          p_visibility: 'private',
+        });
+        if (createErr || !createdId) {
+          const mapped = mapSupabaseError(createErr, 'No se pudo crear tu colección de Favoritos.');
+          sendError(res, mapped.status, mapped.code, mapped.message);
+          return;
+        }
+        targetCollectionId = String(createdId);
+      }
+    }
+
+    // Strictly pass ONE destination target (place OR content OR experience)
+    const placeId = body.placeId && UUID_REGEX.test(body.placeId) ? body.placeId : null;
+    const contentId = !placeId && body.contentId && UUID_REGEX.test(body.contentId) ? body.contentId : null;
+    const experienceId =
+      !placeId && !contentId && body.experienceId && UUID_REGEX.test(body.experienceId)
+        ? body.experienceId
+        : null;
+
+    if (!placeId && !contentId && !experienceId) {
+      sendError(res, 400, 'INVALID_TARGET', 'Debes indicar un lugar, video o experiencia válida para guardar.');
+      return;
+    }
+
+    const { data: itemId, error } = await authUser.userClient.rpc('save_collection_card', {
+      p_collection: targetCollectionId,
+      p_place: placeId,
+      p_content: contentId,
+      p_experience: experienceId,
+      p_note: body.note ? String(body.note).slice(0, 2000) : null,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo guardar en tu colección.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    sendOk(res, { id: itemId, collectionId: targetCollectionId }, 201);
+  });
+
+  app.patch('/api/me/collections/items/:id', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para reordenar elementos.');
+      return;
+    }
+    const itemId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(itemId)) {
+      sendError(res, 400, 'INVALID_ID', 'Elemento inválido.');
+      return;
+    }
+
+    const position = Number((req.body as { position?: number })?.position ?? 0);
+    const { error } = await authUser.userClient.rpc('reorder_collection_card', {
+      p_item: itemId,
+      p_position: Number.isFinite(position) ? Math.floor(position) : 0,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo actualizar el orden.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { updated: true });
+  });
+
+  app.delete('/api/me/collections/items/:id', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para quitar guardados.');
+      return;
+    }
+    const itemId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(itemId)) {
+      sendError(res, 400, 'INVALID_ID', 'Elemento inválido.');
+      return;
+    }
+
+    const { error } = await authUser.userClient.rpc('remove_collection_card', {
+      p_item: itemId,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo quitar el elemento guardado.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { deleted: true });
+  });
+
+  // =========================================================================
+  // COMMUNITY COMMENTS (Read via service_role; Write strictly via User JWT)
+  // =========================================================================
+  app.get('/api/comments', async (req, res) => {
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Configuración de Supabase pendiente.');
+      return;
+    }
+
+    const placeId = typeof req.query.placeId === 'string' ? req.query.placeId.trim() : '';
+    const contentId = typeof req.query.contentId === 'string' ? req.query.contentId.trim() : '';
+
+    if (!UUID_REGEX.test(placeId) && !UUID_REGEX.test(contentId)) {
+      sendOk(res, { comments: [], myComments: [], myLikedIds: [] });
+      return;
+    }
+
+    let q = admin
+      .from('public_comments')
+      .select('id, place_id, content_id, parent_id, body, input_method, author_label, is_merchant, created_at, edited_at, published_at, reaction_count')
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (UUID_REGEX.test(placeId)) {
+      q = q.eq('place_id', placeId);
+    }
+    if (UUID_REGEX.test(contentId)) {
+      q = q.eq('content_id', contentId);
+    }
+
+    const { data: comments, error } = await q;
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudieron cargar los comentarios.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const authUser = await resolveAuthenticatedUser(req);
+    let myComments: unknown[] = [];
+    let myLikedIds: string[] = [];
+
+    if (authUser) {
+      const [mine, reactions] = await Promise.all([
+        authUser.userClient
+          .from('my_comments')
+          .select('id, place_id, content_id, parent_id, body, input_method, status, revision, created_at, edited_at')
+          .order('created_at', { ascending: false }),
+        authUser.userClient.from('my_comment_reactions').select('comment_id'),
+      ]);
+      myComments = mine.data || [];
+      myLikedIds = (reactions.data || []).map((r: { comment_id: string }) => r.comment_id);
+    }
+
+    sendOk(res, {
+      comments: comments || [],
+      myComments,
+      myLikedIds,
+    });
+  });
+
+  app.post('/api/comments', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para publicar un comentario.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      placeId?: string;
+      contentId?: string | null;
+      parentId?: string | null;
+      text?: string;
+      inputMethod?: 'text' | 'voice';
+      requestId?: string;
+    };
+
+    const placeId = typeof body.placeId === 'string' && UUID_REGEX.test(body.placeId) ? body.placeId : null;
+    if (!placeId) {
+      sendError(res, 400, 'INVALID_PLACE_ID', 'El comentario debe vincularse a un lugar publicado válido.');
+      return;
+    }
+
+    const requestId =
+      typeof body.requestId === 'string' && UUID_REGEX.test(body.requestId)
+        ? body.requestId
+        : crypto.randomUUID();
+
+    const { data, error } = await authUser.userClient.rpc('create_comment', {
+      p_place: placeId,
+      p_body: String(body.text || '').trim().slice(0, 2000),
+      p_request_id: requestId,
+      p_content: body.contentId && UUID_REGEX.test(body.contentId) ? body.contentId : null,
+      p_parent: body.parentId && UUID_REGEX.test(body.parentId) ? body.parentId : null,
+      p_input_method: body.inputMethod === 'voice' ? 'voice' : 'text',
+      p_as_merchant: null,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo enviar tu comentario.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    sendOk(res, { id: data, status: 'pending' }, 201);
+  });
+
+  app.post('/api/comments/:id/reaction', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para reaccionar a comentarios.');
+      return;
+    }
+    const commentId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(commentId)) {
+      sendError(res, 400, 'INVALID_ID', 'Comentario inválido.');
+      return;
+    }
+    const liked = Boolean((req.body as { liked?: boolean })?.liked);
+    const { data, error } = await authUser.userClient.rpc('set_comment_reaction', {
+      p_comment: commentId,
+      p_liked: liked,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo registrar tu reacción.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { reactionCount: Number(data ?? 0), liked });
+  });
+
+  app.post('/api/comments/:id/report', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para reportar un comentario.');
+      return;
+    }
+    const commentId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(commentId)) {
+      sendError(res, 400, 'INVALID_ID', 'Comentario inválido.');
+      return;
+    }
+    const body = (req.body || {}) as { reason?: string; details?: string };
+    const { data, error } = await authUser.userClient.rpc('report_comment', {
+      p_comment: commentId,
+      p_reason: body.reason || 'other',
+      p_details: body.details ? String(body.details).slice(0, 500) : null,
+    });
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo registrar el reporte.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+    sendOk(res, { reportId: data });
+  });
+
+  // =========================================================================
+  // EDITORIAL VIDEO REVIEW TOOL (?test_videos=1 — Draft IDs only, ZERO DB write)
+  // =========================================================================
+  app.get('/api/review-videos', async (req, res) => {
+    const cfg = getServerConfig();
+    if (cfg.reviewAccessKey) {
+      const provided = typeof req.query.key === 'string' ? req.query.key.trim() : '';
+      if (provided !== cfg.reviewAccessKey) {
+        sendError(
+          res,
+          403,
+          'REVIEW_KEY_REQUIRED',
+          'Esta pantalla de revisión requiere la clave privada de revisión configurada en el entorno.'
+        );
+        return;
+      }
+    }
+
+    // Never expose internal draft tables or unpublished PII; return the 15 static YouTube test items (§26-27)
+    // and optional boolean indicating whether each YouTube ID already appears in published api.public_feed.
+    const admin = getSupabaseAdmin();
+    const publishedSet = new Set<string>();
+
+    if (admin) {
+      const { data: pubRows } = await admin
+        .from('public_feed')
+        .select('external_video_id')
+        .in(
+          'external_video_id',
+          INITIAL_REVIEW_VIDEO_CATALOG.map((item) => item.youtubeId)
+        );
+      for (const row of pubRows || []) {
+        if (row.external_video_id) publishedSet.add(String(row.external_video_id));
+      }
+    }
+
+    sendOk(res, {
+      items: INITIAL_REVIEW_VIDEO_CATALOG.map((item) => ({
+        ...item,
+        publishedInPublicFeed: publishedSet.has(item.youtubeId),
+      })),
+    });
+  });
+
+  // Catch unknown /api routes cleanly as JSON (never fall through to HTML index)
+  app.use('/api', (_req, res) => {
+    sendError(res, 404, 'ENDPOINT_NOT_FOUND', 'Ruta del Gateway no encontrada.');
+  });
+
+  return app;
+}

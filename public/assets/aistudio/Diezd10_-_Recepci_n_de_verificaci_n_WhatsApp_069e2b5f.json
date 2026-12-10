@@ -1,0 +1,496 @@
+{
+  "name": "Diezd10 - Recepción de verificación WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "15a7045d-6fa9-4d09-af68-cac427a0e585",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        976,
+        1520
+      ],
+      "id": "e6a0e54c-08db-4736-83b6-1419802e1aea",
+      "name": "Webhook",
+      "webhookId": "15a7045d-6fa9-4d09-af68-cac427a0e585"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3041be47-49b6-4d9e-aabf-3193e57c9deb",
+              "name": "supabase_url",
+              "value": "https://pcdlacldxbfgmqblgnbh.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "411c973e-b041-44cb-af26-06e7d62a9eca",
+              "name": "instancia_esperada",
+              "value": "Envios",
+              "type": "string"
+            },
+            {
+              "id": "bedac7b0-a11d-4808-8170-82caa9df1aac",
+              "name": "ventana_segundos",
+              "value": 600,
+              "type": "number"
+            },
+            {
+              "id": "55c22be7-cf9a-42d1-96da-fbbe1412d4b4",
+              "name": "quitar_1_movil_mx",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        1520
+      ],
+      "id": "fd252964-501e-48b7-a470-dad9c86c0579",
+      "name": "Configuración"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Valida el evento de Evolution y prepara los datos para confirmar el reto.\n// No guarda ni registra el payload completo (trae la apikey de Evolution).\nconst cfg = $input.item.json;\nconst body = cfg.body || {};\nconst data = body.data || {};\nconst key = data.key || {};\nconst descartar = (motivo) => ({ json: { valido: false, motivo } });\n\nconst evento = String(body.event || '').toLowerCase().replace('_', '.');\nif (evento !== 'messages.upsert') return descartar('evento_no_soportado');\nif (body.instance !== cfg.instancia_esperada) return descartar('instancia_incorrecta');\nif (key.fromMe !== false) return descartar('mensaje_propio');\n\nconst msg = data.message || {};\nconst texto = String(msg.conversation || (msg.extendedTextMessage && msg.extendedTextMessage.text) || '');\nconst coincidencia = texto.match(/D10[0-9a-fA-F]{64}(?![0-9a-fA-F])/);\nif (!coincidencia) return descartar('sin_token_valido');\n\nconst ts = Number(data.messageTimestamp);\nif (!Number.isFinite(ts)) return descartar('sin_marca_de_tiempo');\nconst edad = Math.floor(Date.now() / 1000) - ts;\nif (edad > Number(cfg.ventana_segundos) || edad < -60) return descartar('mensaje_fuera_de_ventana');\n\nconst jid = [key.remoteJidAlt, key.remoteJid].find(j => typeof j === 'string' && j.endsWith('@s.whatsapp.net'));\nif (!jid) return descartar('remitente_sin_telefono');\nlet digitos = jid.split('@')[0].split(':')[0].replace(/\\D/g, '');\n// WhatsApp usa 521 + 10 dígitos para móviles de México; E.164 es 52 + 10 dígitos.\nif (cfg.quitar_1_movil_mx === true && /^521\\d{10}$/.test(digitos)) digitos = '52' + digitos.slice(3);\nif (!/^\\d{8,15}$/.test(digitos)) return descartar('telefono_invalido');\n\nif (typeof key.id !== 'string' || !key.id) return descartar('sin_id_de_evento');\n\nreturn { json: { valido: true, token: coincidencia[0], phone_e164: '+' + digitos, event_id: key.id } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        1520
+      ],
+      "id": "15d77f0d-a5e4-4745-9b92-a5257ab474ad",
+      "name": "Validar mensaje de WhatsApp"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e4f8fef8-3588-4be2-bb45-7c4090965797",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        1520
+      ],
+      "id": "6b2bbf01-b4d4-400c-87c1-ecce9228dc2f",
+      "name": "¿Mensaje válido?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        1680
+      ],
+      "id": "cc3330ea-4214-4018-a7c4-4d3ec93b38e0",
+      "name": "Descartado (no es un token válido)"
+    },
+    {
+      "parameters": {
+        "type": "SHA256",
+        "value": "={{ $json.token }}",
+        "dataPropertyName": "token_hash"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        1440
+      ],
+      "id": "b05d28c2-57ed-4d16-8d83-f896424a06ae",
+      "name": "Calcular hash SHA-256 del token"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuración').first().json.supabase_url }}/rest/v1/rpc/confirm_whatsapp_challenge",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Profile",
+              "value": "api"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_token_hash: $json.token_hash, p_sender: $json.phone_e164, p_event_id: $json.event_id }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        1440
+      ],
+      "id": "5b607c77-0f7e-40ce-a942-7e70d0c435ca",
+      "name": "Confirmar reto en Supabase",
+      "credentials": {
+        "supabaseApi": {
+          "id": "minIDdF8KHPvKXCZ",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e39e88f2-8364-4413-933b-0ee75aa6f454",
+              "leftValue": "={{ $json.statusCode >= 200 && $json.statusCode < 300 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        1440
+      ],
+      "id": "c0dc62a3-1dc8-4a72-a6ce-f3c8fcebd1a7",
+      "name": "¿Supabase respondió OK?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        1360
+      ],
+      "id": "2401ec1f-1b58-404e-ac9f-2502153a5262",
+      "name": "Reto procesado"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        1536
+      ],
+      "id": "7f502e72-419b-41be-8a5e-0b5eb89831bc",
+      "name": "Supabase rechazó o falló"
+    }
+  ],
+  "pinData": {
+    "Webhook": [
+      {
+        "json": {
+          "headers": {
+            "host": "diezd10-n8n.m3mwdo.easypanel.host",
+            "user-agent": "axios/1.13.2",
+            "content-length": "1778",
+            "accept": "application/json, text/plain, */*",
+            "accept-encoding": "gzip, compress, deflate, br",
+            "content-type": "application/json",
+            "x-forwarded-for": "172.18.0.1",
+            "x-forwarded-host": "diezd10-n8n.m3mwdo.easypanel.host",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "9120af6ad162",
+            "x-real-ip": "172.18.0.1"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "event": "messages.upsert",
+            "instance": "Envios",
+            "data": {
+              "key": {
+                "remoteJid": "5215566005266@s.whatsapp.net",
+                "remoteJidAlt": "5215566005266@s.whatsapp.net",
+                "fromMe": false,
+                "id": "3EB03D6FF7163263004CA3",
+                "participant": "",
+                "addressingMode": "lid"
+              },
+              "pushName": "Luis Moncada",
+              "status": "DELIVERY_ACK",
+              "message": {
+                "messageContextInfo": {
+                  "threadId": [],
+                  "deviceListMetadata": {
+                    "senderKeyIndexes": [],
+                    "recipientKeyIndexes": [],
+                    "senderKeyHash": {
+                      "0": 185,
+                      "1": 236,
+                      "2": 28,
+                      "3": 96,
+                      "4": 96,
+                      "5": 97,
+                      "6": 206,
+                      "7": 15,
+                      "8": 137,
+                      "9": 196
+                    },
+                    "senderTimestamp": {
+                      "low": 1796399211,
+                      "high": 0,
+                      "unsigned": true
+                    },
+                    "senderAccountType": 0,
+                    "receiverAccountType": 0,
+                    "recipientKeyHash": {
+                      "0": 253,
+                      "1": 144,
+                      "2": 198,
+                      "3": 147,
+                      "4": 115,
+                      "5": 10,
+                      "6": 18,
+                      "7": 30,
+                      "8": 153,
+                      "9": 141
+                    },
+                    "recipientTimestamp": {
+                      "low": 1796105345,
+                      "high": 0,
+                      "unsigned": true
+                    }
+                  },
+                  "deviceListMetadataVersion": 2,
+                  "messageSecret": {
+                    "0": 152,
+                    "1": 37,
+                    "2": 31,
+                    "3": 75,
+                    "4": 145,
+                    "5": 119,
+                    "6": 225,
+                    "7": 77,
+                    "8": 79,
+                    "9": 223,
+                    "10": 48,
+                    "11": 209,
+                    "12": 3,
+                    "13": 85,
+                    "14": 216,
+                    "15": 239,
+                    "16": 66,
+                    "17": 75,
+                    "18": 38,
+                    "19": 39,
+                    "20": 122,
+                    "21": 141,
+                    "22": 207,
+                    "23": 0,
+                    "24": 8,
+                    "25": 91,
+                    "26": 184,
+                    "27": 165,
+                    "28": 179,
+                    "29": 213,
+                    "30": 91,
+                    "31": 116
+                  },
+                  "limitSharingV2": {
+                    "trigger": 0,
+                    "initiatedByMe": false
+                  }
+                },
+                "conversation": "D10D10"
+              },
+              "contextInfo": {
+                "mentionedJid": [],
+                "groupMentions": [],
+                "statusAttributions": [],
+                "ephemeralSettingTimestamp": {
+                  "low": 1795938356,
+                  "high": 0,
+                  "unsigned": false
+                },
+                "disappearingMode": {
+                  "initiator": 0,
+                  "trigger": 1,
+                  "initiatedByMe": false
+                }
+              },
+              "messageType": "conversation",
+              "messageTimestamp": 1796890456,
+              "instanceId": "c972f633-df43-49f2-9798-55ac7bc561c1",
+              "source": "web"
+            },
+            "destination": "https://diezd10-n8n.m3mwdo.easypanel.host/webhook/15a7045d-6fa9-4d09-af68-cac427a0e585",
+            "date_time": "2026-12-10T05:14:18.046Z",
+            "sender": "5214731000399@s.whatsapp.net",
+            "server_url": "https://evolutionapi.diezd10.com/",
+            "apikey": "D7B0E0F92CC8-4D1C-ABC5-F1C4A9FF0857"
+          },
+          "webhookUrl": "https://diezd10-n8n.m3mwdo.easypanel.host/webhook/15a7045d-6fa9-4d09-af68-cac427a0e585",
+          "executionMode": "production"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Validar mensaje de WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar mensaje de WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "¿Mensaje válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Mensaje válido?": {
+      "main": [
+        [
+          {
+            "node": "Calcular hash SHA-256 del token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Descartado (no es un token válido)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular hash SHA-256 del token": {
+      "main": [
+        [
+          {
+            "node": "Confirmar reto en Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar reto en Supabase": {
+      "main": [
+        [
+          {
+            "node": "¿Supabase respondió OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Supabase respondió OK?": {
+      "main": [
+        [
+          {
+            "node": "Reto procesado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supabase rechazó o falló",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "7bf5252d-f642-43cc-b2d9-ae542db883f3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5f7d4fbc6346b3f06e25ff78662d7a9b30951f7f2c137e0db501a4139ca96b8b"
+  },
+  "nodeGroups": [],
+  "id": "59VgouQekiM80JXK",
+  "tags": []
+}

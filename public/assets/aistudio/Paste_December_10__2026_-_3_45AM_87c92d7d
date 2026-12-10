@@ -1,0 +1,2310 @@
+# DIEZD10 — FASE DE INTEGRACIÓN DEL BACKEND Y LANZAMIENTO DEL MVP
+
+## 1. Rol y objetivo principal
+
+Actúa como arquitecto de software y desarrollador senior Full Stack especializado en React, TypeScript, Supabase, PostgreSQL, Supabase Auth, Vercel, APIs REST, seguridad e integración de aplicaciones.
+
+Tu responsabilidad es completar la integración funcional de Diezd10, utilizando el frontend existente y la infraestructura que ya hemos desarrollado.
+
+No estamos comenzando un proyecto nuevo.
+
+El frontend ya está construido, la base de datos está instalada, las conexiones están comprobadas y tenemos contenido real almacenado en Supabase.
+
+**El objetivo de esta fase es transformar el frontend actual, que todavía utiliza datos simulados en numerosas funcionalidades, en una plataforma funcional que pueda ser utilizada por usuarios reales.**
+
+Debes construir el Gateway API, implementar la autenticación, conectar los servicios existentes y preparar el proyecto para desplegar el MVP en Vercel.
+
+Prioriza:
+
+- Simplicidad.
+- Funcionalidad real.
+- Seguridad.
+- Reutilización de la infraestructura existente.
+- Experiencia del usuario.
+- Bajo costo operativo.
+- Facilidad de mantenimiento.
+
+No desarrolles sistemas personalizados cuando exista una funcionalidad nativa que resuelva el mismo problema.
+
+---
+
+## 2. Proyecto existente
+
+Nombre: Diezd10.
+
+Frontend:
+[https://diezd10.vercel.app](https://diezd10.vercel.app)
+
+Repositorio GitHub:
+[https://github.com/3ngelbert/Diezd10](https://github.com/3ngelbert/Diezd10)
+
+Rama principal: main.
+
+El proyecto está desarrollado en el espacio de trabajo actual de Google AI Studio y sincronizado con GitHub para su despliegue en Vercel.
+
+### Instrucciones fundamentales
+
+- Trabaja sobre el proyecto existente.
+- No crees otro proyecto.
+- No reconstruyas el frontend desde cero.
+- No sustituyas los diseños aprobados.
+- No cambies la identidad visual.
+- No elimines funcionalidades existentes sin justificación.
+- No sustituyas componentes funcionales por otros simulados.
+- Conserva el reproductor de YouTube existente.
+- Conserva la navegación y las experiencias de usuario ya desarrolladas.
+- Revisa los archivos actuales antes de modificarlos.
+- Conserva una versión recuperable del estado anterior.
+- No publiques cambios incompletos directamente en producción.
+
+Adapta las instrucciones de este documento a la estructura real del repositorio.
+
+---
+
+## 3. Qué es Diezd10
+
+Diezd10 es una plataforma de descubrimiento local basada en videos, establecimientos, experiencias, información comercial y accesibilidad.
+
+Su propósito es ayudar a las personas a descubrir lugares de una ciudad y tomar mejores decisiones antes de visitarlos.
+
+La plataforma está compuesta por cuatro módulos:
+
+### Diezd10 App
+
+Aplicación pública para turistas, residentes y consumidores.
+
+Permite:
+
+- Descubrir lugares mediante videos verticales.
+- Consultar perfiles públicos.
+- Buscar establecimientos.
+- Aplicar filtros.
+- Consultar información de accesibilidad.
+- Guardar lugares y videos.
+- Organizar colecciones.
+- Establecer preferencias personales.
+- Consultar compatibilidad D10.
+- Interactuar con contenido.
+
+### D10 Business
+
+Espacio de administración de negocios, sucursales, contenido, planes, herramientas y métricas comerciales.
+
+### D10 Admin
+
+Espacio privado de administración general de la plataforma, establecimientos, contenido, moderación y operación.
+
+### Speech
+
+Herramientas para generar guiones, subtítulos, voz en off y procesamiento de contenido.
+
+En esta fase se priorizará Diezd10 App y las funcionalidades administrativas indispensables para gestionar el contenido inicial.
+
+---
+
+## 4. Estado actual del proyecto
+
+### Trabajo realizado
+
+- Frontend desarrollado.
+- Diseño móvil desarrollado.
+- Feed vertical desarrollado.
+- Reproductor YouTube IFrame implementado.
+- Perfiles públicos desarrollados.
+- Navegación inferior desarrollada.
+- Interfaces de registro desarrolladas.
+- D10 Business desarrollado visualmente.
+- D10 Admin desarrollado visualmente.
+- Sistema visual de planes desarrollado.
+- Base de datos instalada.
+- Migraciones v1.2 instaladas.
+- Conexión entre n8n y Supabase comprobada.
+- Conexión de Evolution API comprobada.
+- Correcciones esenciales de seguridad aplicadas.
+- Inventario de servicios API realizado.
+- 15 lugares y 15 videos cargados en Supabase.
+- Workflow receptor de mensajes de WhatsApp construido por Claude.
+
+### Trabajo pendiente
+
+- Validar el funcionamiento real del workflow receptor.
+- Completar la autenticación.
+- Construir el Gateway.
+- Conectar el frontend con datos reales.
+- Comprobar la reproducción de los videos.
+- Publicar contenido previamente revisado.
+- Conectar las funcionalidades personales.
+- Realizar pruebas integrales.
+- Desplegar el MVP.
+
+No confundas una interfaz desarrollada con una funcionalidad conectada al backend.
+
+---
+
+## 5. Alcance del MVP
+
+El MVP debe permitir que un usuario real:
+
+1. Abra Diezd10 desde su teléfono o computadora.
+2. Descubra establecimientos reales.
+3. Reproduzca videos de YouTube.
+4. Consulte perfiles de lugares.
+5. Realice búsquedas.
+6. Aplique categorías y filtros disponibles.
+7. Explore hasta tres tarjetas o videos distintos sin registrarse.
+8. Se registre mediante WhatsApp o correo electrónico.
+9. Inicie sesión.
+10. Guarde lugares y videos.
+11. Organice sus favoritos.
+12. Configure sus preferencias.
+13. Consulte información de accesibilidad disponible.
+14. Consulte y gestione su perfil.
+15. Cierre sesión y posteriormente vuelva a iniciar sesión.
+
+---
+
+## 6. Infraestructura tecnológica
+
+Actualmente utilizamos:
+
+- React y TypeScript.
+- Vite, según la estructura actual del proyecto.
+- Google AI Studio.
+- GitHub.
+- Vercel.
+- Supabase.
+- Supabase Auth.
+- PostgreSQL.
+- PostGIS.
+- pgvector.
+- n8n self-hosted.
+- Evolution API.
+- VPS Ubuntu administrado mediante EasyPanel.
+- YouTube IFrame Player API.
+
+### Distribución de responsabilidades aprobada
+
+**Google AI Studio:**
+
+- Construcción del Gateway API.
+- Generación de desafíos de autenticación.
+- Generación de enlaces de WhatsApp.
+- Consulta del estado de verificación.
+- Creación de sesiones reales de Supabase Auth.
+- Integración del frontend.
+- Integración de funcionalidades públicas y privadas.
+- Pruebas de funcionamiento.
+- Preparación del despliegue.
+
+**n8n y Evolution API:**
+
+- Recepción de mensajes entrantes de WhatsApp.
+- Validación del evento y del remitente.
+- Confirmación de desafíos mediante la RPC existente.
+
+**Supabase:**
+
+- Identidades.
+- Sesiones.
+- Base de datos.
+- Perfiles.
+- Organizaciones.
+- Contenido.
+- Accesibilidad.
+- Preferencias.
+- Colecciones.
+- Permisos.
+- Lógica de negocio existente.
+
+No construyas nuevamente en n8n servicios que puedan resolverse directamente mediante el Gateway y Supabase.
+
+---
+
+# PARTE I — GATEWAY API
+
+## 7. Construcción del Gateway
+
+Desarrolla un Gateway dentro del proyecto actual que funcione correctamente al desplegarse en Vercel.
+
+La arquitectura general será:
+
+Frontend Diezd10 → Gateway API → Supabase.
+
+Para la verificación de WhatsApp:
+
+Frontend Diezd10 → Gateway API → WhatsApp del usuario → Evolution API → n8n → Supabase → Gateway API → sesión autenticada.
+
+El Gateway será responsable de:
+
+- Proteger credenciales privadas.
+- Validar sesiones.
+- Validar solicitudes.
+- Controlar el acceso de visitantes.
+- Consultar los servicios restringidos de Supabase.
+- Implementar el registro.
+- Gestionar errores.
+- Evitar accesos no autorizados.
+- Preparar respuestas compatibles con el frontend.
+
+Si el proyecto utiliza Vite, evalúa la implementación mediante Vercel Functions en el directorio `/api`.
+
+Si el proyecto ya posee un servidor funcional, reutiliza su arquitectura siempre que sea compatible con Vercel.
+
+No agregues un servidor independiente que obligue a contratar infraestructura adicional.
+
+No migres innecesariamente el proyecto a otro framework.
+
+Verifica que las rutas del Gateway funcionen realmente en Vercel y no únicamente en la vista previa de AI Studio.
+
+## 8. Variables de entorno
+
+Configura una separación estricta entre las variables públicas y privadas.
+
+### Variables públicas, si el cliente Supabase las necesita
+
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
+
+### Variables privadas del servidor
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `D10_WHATSAPP_RECEIVER`
+- `D10_SESSION_SECRET`
+
+Valor del receptor de WhatsApp:
+
+`524731000399`
+
+Si la solución de autenticación requiere un Send SMS Hook, incorpora exclusivamente los secretos adicionales necesarios para autenticarlo y proteger los códigos temporales.
+
+Los nombres de variables pueden adaptarse al proyecto, pero sus responsabilidades deben quedar claramente separadas.
+
+### Reglas
+
+- No introducir credenciales reales en el código.
+- No solicitar que se escriban secretos dentro del prompt.
+- No utilizar el prefijo `VITE_` para claves privadas.
+- No incluir secretos en GitHub.
+- Crear un archivo `.env.example` con valores de ejemplo.
+- Actualizar `.gitignore` si es necesario.
+- Utilizar el gestor de secretos de AI Studio.
+- Documentar las variables que deben configurarse en Vercel.
+- Verificar que las claves privadas no aparezcan en el JavaScript compilado.
+
+Las credenciales administrativas de Supabase únicamente pueden utilizarse en el servidor.
+
+---
+
+# PARTE II — REGISTRO Y AUTENTICACIÓN
+
+## 9. Objetivo de la autenticación
+
+El registro debe ser rápido y sencillo.
+
+WhatsApp será el método preferente.
+
+Correo electrónico será el método alternativo.
+
+El usuario debe poder acceder mediante una identidad real de Supabase Auth.
+
+No basta con guardar un número telefónico en una tabla.
+
+No basta con confirmar un desafío.
+
+No basta con mostrar un mensaje de éxito.
+
+El resultado final debe ser una sesión real y válida de Supabase Auth, asociada con un usuario y perfil de Diezd10.
+
+## 10. Formulario de registro
+
+Utiliza las pantallas de registro existentes.
+
+El formulario inicial mediante WhatsApp debe solicitar únicamente:
+
+- Nombre.
+- Nombre de usuario.
+- Prefijo internacional.
+- Número de WhatsApp.
+
+México (+52) estará seleccionado de manera predeterminada.
+
+Permite seleccionar otros prefijos internacionales.
+
+El nombre de usuario debe cumplir las restricciones existentes de la base de datos:
+
+- Entre 3 y 30 caracteres.
+- Minúsculas.
+- Letras, números, puntos y guiones bajos, según las restricciones SQL existentes.
+- Sin espacios.
+- Único.
+
+El símbolo @ puede utilizarse visualmente, pero no debe almacenarse como parte del nombre de usuario.
+
+Comprueba la disponibilidad del nombre de usuario sin revelar información privada de otros usuarios.
+
+Normaliza el teléfono utilizando la lógica existente de Diezd10.
+
+Ejemplo:
+
+- Número nacional: 4731000399.
+- Prefijo: +52.
+- Formato internacional: +524731000399.
+
+La función existente `core.normalize_phone` elimina también el antiguo prefijo mexicano 521 cuando corresponde.
+
+No crees cuentas duplicadas debido a diferencias de formato telefónico.
+
+---
+
+## 11. Generación del desafío de WhatsApp
+
+Cuando el usuario complete correctamente el formulario, el frontend solicitará al Gateway iniciar el registro.
+
+El Gateway debe:
+
+1. Validar los datos.
+2. Normalizar el teléfono.
+3. Comprobar las restricciones del nombre de usuario.
+4. Generar un desafío criptográficamente aleatorio de un solo uso.
+5. Generar un secreto independiente vinculado al navegador.
+6. Calcular los hashes correspondientes.
+7. Registrar el desafío en Supabase.
+8. Construir el mensaje de WhatsApp.
+9. Construir un único enlace `wa.me`.
+10. Devolver al frontend la información estrictamente necesaria para continuar.
+
+### Función existente
+
+`api.begin_whatsapp_challenge`
+
+Firma:
+
+```sql
+api.begin_whatsapp_challenge(
+    p_phone text,
+    p_name text,
+    p_username text,
+    p_token_hash text,
+    p_browser_hash text
+)
+```
+
+Devuelve un UUID correspondiente al desafío.
+
+La lógica SQL existente contempla una vigencia de aproximadamente diez minutos y limita la generación de desafíos por número telefónico.
+
+No reemplaces esta función sin comprobar su comportamiento real.
+
+### Formato obligatorio del token
+
+El workflow receptor espera:
+
+`D10` seguido inmediatamente de 64 caracteres hexadecimales.
+
+No existe un espacio entre el prefijo D10 y el código.
+
+No existe un guion entre D10 y el código.
+
+Genera 32 bytes utilizando un generador criptográficamente seguro y conviértelos a 64 caracteres hexadecimales en minúsculas.
+
+Concatena el prefijo `D10`.
+
+El resultado completo debe contener 67 caracteres.
+
+Calcula SHA-256 sobre el token completo, incluyendo el prefijo D10.
+
+Esto es indispensable porque el workflow receptor calcula el hash sobre la coincidencia completa extraída del mensaje.
+
+Ejemplo conceptual:
+
+```javascript
+const token = 'D10' + randomBytes(32).toString('hex');
+
+const tokenHash = createHash('sha256')
+  .update(token, 'utf8')
+  .digest('hex');
+```
+
+El código anterior es una referencia conceptual para el servidor Node.js.
+
+Adapta su implementación al runtime utilizado.
+
+No generes tokens mediante `Math.random()`.
+
+El secreto del navegador debe ser independiente del token enviado por WhatsApp.
+
+La posesión del token de WhatsApp no debe permitir recuperar la sesión desde otro navegador.
+
+---
+
+## 12. Generación del mensaje y enlace de WhatsApp
+
+Esta decisión está aprobada.
+
+El mensaje debe incluir:
+
+- Saludo.
+- Nombre.
+- Nombre de usuario.
+- Código de verificación.
+
+### Mensaje de ejemplo
+
+Hola Diezd10, quiero registrarme en la plataforma.
+
+Nombre: Engelbert
+
+Usuario: @engelbert
+
+Código de verificación: D10 seguido del token generado.
+
+El mensaje anterior es ilustrativo. Utiliza los datos reales del formulario y un token nuevo en cada desafío.
+
+### Número receptor
+
+Todos los mensajes de prueba deben dirigirse al número:
+
+**4731000399**
+
+Formato internacional:
+
+**+52 473 100 0399**
+
+Formato utilizado en `wa.me`:
+
+**524731000399**
+
+Este número está conectado a Evolution API y recibe los mensajes que procesa n8n.
+
+Nunca solicites este número al usuario.
+
+Debe permanecer preconfigurado.
+
+### Construcción del enlace
+
+```javascript
+const message = [
+  'Hola Diezd10, quiero registrarme en la plataforma.',
+  '',
+  `Nombre: ${name}`,
+  `Usuario: @${username}`,
+  '',
+  `Código de verificación: ${token}`
+].join('\n');
+
+const whatsappUrl =
+  `https://wa.me/524731000399?text=${encodeURIComponent(message)}`;
+```
+
+El nombre y el usuario deben estar validados para impedir que introduzcan saltos de línea o patrones que interfieran con la extracción del token.
+
+El enlace debe generarse una sola vez.
+
+No concatenes:
+
+- El mensaje con la URL completa.
+- Dos enlaces.
+- Dos códigos.
+- Prefijos adicionales al token.
+
+No muestres al usuario el código hexadecimal completo fuera del mensaje de WhatsApp.
+
+### Experiencia del usuario
+
+Después de completar el formulario, presenta una pantalla con:
+
+Título:
+
+**Confirma tu WhatsApp**
+
+Descripción:
+
+Abre WhatsApp y envía el mensaje preparado para verificar tu número. Regresa a Diezd10 para continuar.
+
+Botón principal verde:
+
+**Abrir WhatsApp**
+
+Estado:
+
+Esperando confirmación.
+
+Botón secundario:
+
+**Comprobar verificación**
+
+Incluye opciones para volver, corregir el número o generar un nuevo desafío si expiró.
+
+Al pulsar el botón principal, el usuario debe abrir WhatsApp con el mensaje prellenado.
+
+El usuario únicamente tendrá que pulsar Enviar.
+
+**No utilizar Evolution API para enviar mensajes salientes de autenticación.**
+
+El mensaje debe ser iniciado y enviado por el propio usuario.
+
+---
+
+## 13. Workflow receptor
+
+Ya existe un workflow de n8n que recibe los mensajes entrantes.
+
+No debes reconstruirlo desde AI Studio.
+
+El workflow tiene las siguientes características:
+
+- Webhook autenticado mediante Header Auth.
+- Instancia esperada de Evolution: `Envios`.
+- Evento esperado: `messages.upsert`.
+- Descarta mensajes propios mediante `fromMe`.
+- Descarta mensajes sin token válido.
+- Extrae el remitente desde `remoteJidAlt` o `remoteJid`.
+- Descarta identificadores `@lid` cuando no existe un número alternativo válido.
+- Normaliza los números mexicanos.
+- Comprueba la antigüedad del mensaje.
+- Extrae el identificador único del evento.
+- Calcula SHA-256 sobre el token completo.
+- Llama a Supabase.
+- No envía mensajes salientes.
+
+### Expresión utilizada para detectar el token
+
+```javascript
+/D10[0-9a-fA-F]{64}(?![0-9a-fA-F])/
+```
+
+### Función RPC utilizada
+
+```sql
+api.confirm_whatsapp_challenge(
+    p_token_hash text,
+    p_sender text,
+    p_event_id text
+)
+```
+
+Devuelve un booleano.
+
+La función comprueba que:
+
+- El desafío existe.
+- El hash corresponde al desafío.
+- El teléfono remitente coincide.
+- El desafío no ha expirado.
+- El desafío no fue confirmado ni consumido anteriormente.
+- El evento no se ha reutilizado.
+
+### Consideraciones pendientes del workflow
+
+El JSON desarrollado todavía requiere una prueba real contra nuestra infraestructura.
+
+Se debe comprobar:
+
+- Que la URL de Supabase esté configurada.
+- Que el nodo HTTP utilice la credencial `Supabase account 2`.
+- Que Evolution realmente envíe el encabezado secreto esperado.
+- Que no existan webhooks duplicados o incompatibles.
+- Que la respuesta booleana de la RPC se interprete correctamente.
+- Que no se guarden secretos ni payloads completos en las ejecuciones.
+
+Una respuesta HTTP 200 con cuerpo `false` no significa que el usuario haya sido verificado.
+
+El Gateway siempre debe consultar el estado real en Supabase.
+
+No confiar en un mensaje de éxito del workflow.
+
+El nombre y el usuario enviados por WhatsApp son informativos. La identidad que se utilizará es la registrada en el desafío original, no los datos editados manualmente dentro del mensaje.
+
+---
+
+## 14. Consulta del estado de autenticación
+
+El Gateway utilizará:
+
+```sql
+api.whatsapp_challenge_status(
+    p_id uuid,
+    p_browser_hash text
+)
+```
+
+La función puede devolver:
+
+- `pending`
+- `confirmed`
+- `expired`
+- `consumed`
+- `invalid`
+
+El frontend consultará el estado automáticamente cada pocos segundos, con un intervalo razonable y evitando solicitudes simultáneas.
+
+Cuando el usuario regrese de WhatsApp, se deberá consultar nuevamente el estado.
+
+Permite también una comprobación manual mediante el botón correspondiente.
+
+### Comportamiento
+
+`pending`:
+
+Mostrar que estamos esperando el mensaje.
+
+`confirmed`:
+
+Iniciar el proceso de generación de sesión real.
+
+`expired`:
+
+Permitir generar un nuevo desafío.
+
+`consumed`:
+
+Comprobar si el navegador ya tiene una sesión válida. No emitir automáticamente otra sesión reutilizando el desafío.
+
+`invalid`:
+
+Mostrar una solicitud inválida y permitir iniciar nuevamente.
+
+Si ocurre un problema de conexión, mostrar un error recuperable.
+
+Nunca convertir un error de conexión en una confirmación exitosa.
+
+---
+
+## 15. Creación de la sesión real de Supabase Auth
+
+Esta es una de las partes más importantes de la implementación.
+
+Una confirmación de WhatsApp no es una sesión de Supabase Auth.
+
+Debes completar la autenticación utilizando mecanismos soportados oficialmente por Supabase.
+
+La decisión aprobada es que AI Studio, mediante el Gateway, realizará este proceso.
+
+n8n únicamente confirma el desafío.
+
+### Alternativas técnicas
+
+Evalúa primero una autenticación telefónica nativa de Supabase mediante `signInWithOtp` y `verifyOtp`, aprovechando un Send SMS Hook que permita gestionar internamente el OTP sin enviar SMS ni mensajes salientes mediante Evolution.
+
+Esta alternativa evita depender de correos electrónicos ficticios para personas que solamente proporcionaron WhatsApp.
+
+Antes de implementarla, confirma que:
+
+- El proyecto Supabase tiene habilitada la autenticación telefónica.
+- El Send SMS Hook está disponible y puede configurarse.
+- No se interfieren otros sistemas que utilicen autenticación telefónica.
+- El hook puede autenticarse mediante el mecanismo de firma oficial de Supabase.
+- Los OTP pueden gestionarse de forma segura.
+- Es posible canjearlos por una sesión real mediante `verifyOtp`.
+- El mecanismo funciona tanto para usuarios nuevos como existentes.
+
+### Requisitos del puente de autenticación
+
+Si utilizas el Send SMS Hook:
+
+- Preferentemente solicita el OTP interno después de confirmar el desafío.
+- Vincula la operación al teléfono confirmado y al navegador original.
+- Utiliza almacenamiento temporal seguro y persistente cuando sea necesario.
+- No dependas exclusivamente de variables en memoria de una función serverless.
+- Nunca envíes el OTP por WhatsApp.
+- Nunca expongas el OTP en la interfaz, URLs o logs.
+- Impide que solicitudes directas y no autorizadas a Supabase Auth obtengan códigos mediante el hook.
+- Controla concurrencia, reintentos y expiración.
+- Consume los códigos de un solo uso.
+- Realiza el canje de manera segura, preferentemente desde el servidor.
+- No entregues una sesión de la aplicación hasta completar la vinculación del perfil.
+
+La sesión debe ser emitida por Supabase Auth, no inventada por el Gateway.
+
+Si encuentras una alternativa nativa más sencilla y segura, puedes utilizarla, siempre que cumpla todos los requisitos.
+
+No utilices correos técnicos ficticios ni contraseñas permanentes ocultas como atajo sin una evaluación explícita y aprobación del administrador.
+
+Si alguna configuración externa impide concluir la prueba, entrega el código funcional, identifica el bloqueo y mantén deshabilitada la autenticación incompleta hasta resolverlo.
+
+---
+
+## 16. Vinculación del usuario con Diezd10
+
+Después de obtener una identidad válida en Supabase Auth, utiliza la función existente:
+
+```sql
+api.complete_whatsapp_identity(
+    p_challenge uuid,
+    p_browser_hash text,
+    p_auth_user uuid
+)
+```
+
+La función existente comprueba:
+
+- Que el desafío es válido.
+- Que fue confirmado.
+- Que todavía no fue consumido.
+- Que la cuenta Auth posee el teléfono confirmado.
+- Que el teléfono coincide con el desafío.
+- Que la identidad no está vinculada incorrectamente a otra cuenta.
+
+También crea o vincula:
+
+- Perfil del usuario.
+- Configuración personal.
+- Espacio personal.
+- Organización técnica personal.
+- Plan gratuito personal, según la lógica existente.
+
+El UUID de Auth debe obtenerse de la identidad validada por el servidor, nunca de un UUID arbitrario proporcionado por el navegador.
+
+No modifiques directamente `auth.users` mediante SQL.
+
+No marques un teléfono como confirmado antes de contar con una prueba válida.
+
+Si la creación de sesión ocurre correctamente, pero la vinculación del perfil falla, no consideres completado el acceso a Diezd10.
+
+Gestiona la recuperación de la operación sin crear cuentas duplicadas.
+
+### Usuarios existentes
+
+Cuando un usuario vuelva a iniciar sesión:
+
+- Identifica su teléfono.
+- Realiza una nueva verificación cuando corresponda.
+- Recupera la identidad existente.
+- Conserva su UUID.
+- Conserva sus favoritos, preferencias y perfil.
+- No crees otro usuario.
+- No sobrescribas su nombre de usuario con datos nuevos de un formulario de inicio de sesión.
+
+Existe una RPC adicional:
+
+```sql
+api.resolve_verified_phone(p_phone text)
+```
+
+Puedes aprovecharla desde el servidor cuando sea apropiado.
+
+Evita revelar públicamente si un número pertenece a otra persona.
+
+---
+
+## 17. Registro mediante correo electrónico
+
+Implementa el método alternativo mediante Supabase Auth.
+
+Utiliza una solución nativa como correo y contraseña, OTP por correo o enlace mágico.
+
+No desarrolles un servicio de correo personalizado si no resulta indispensable.
+
+El usuario debe poder:
+
+- Registrarse.
+- Verificar su correo.
+- Crear un perfil.
+- Iniciar sesión.
+- Recuperar su acceso.
+- Cerrar sesión.
+- Restaurar su sesión.
+
+### Dependencia importante de la base de datos
+
+La actualización v1.2 contiene funciones sociales que requieren:
+
+- Perfil existente.
+- Nombre de usuario.
+- WhatsApp verificado.
+
+Por ejemplo, la creación de colecciones y comentarios utiliza validaciones asociadas con `content.comment_require_user()`.
+
+Además, la RPC antigua `api.register_consumer` ya no está habilitada para el rol authenticated.
+
+Por lo tanto, un registro exitoso por correo no garantiza que todas las funciones de Diezd10 estén disponibles.
+
+Revisa las definiciones SQL antes de integrar esta modalidad.
+
+Si se necesita una migración incremental para admitir usuarios con correo verificado como identidad válida, entrega el SQL por separado para revisión.
+
+Distingue entre:
+
+- Identidad autenticada.
+- Correo verificado.
+- WhatsApp verificado.
+- Perfil completo.
+- Permisos para funciones sociales.
+
+Nunca simules una verificación de WhatsApp para hacer funcionar una cuenta de correo.
+
+El correo electrónico debe ser una alternativa real, no un registro que termine bloqueando al usuario indefinidamente.
+
+---
+
+# PARTE III — SUPABASE Y SERVICIOS EXISTENTES
+
+## 18. Estructura de la base de datos
+
+La instalación v1.2 de Diezd10 contempla 97 tablas de aplicación, distribuidas en los esquemas:
+
+- api
+- core
+- geo
+- content
+- accessibility
+- private
+- knowledge
+- analytics
+- commerce
+
+También existen tablas heredadas de otros proyectos en el esquema public.
+
+No modifiques ni elimines esas tablas.
+
+La API de Supabase ya tiene expuesto el esquema `api`.
+
+También se ha habilitado el esquema `content` para determinadas operaciones administrativas.
+
+El acceso efectivo de cada rol está restringido mediante permisos y políticas de seguridad.
+
+No expongas todos los esquemas para resolver problemas de conexión.
+
+No deshabilites RLS.
+
+No vuelvas a ejecutar los scripts completos de instalación.
+
+---
+
+## 19. Inventario de servicios públicos y restringidos
+
+Este inventario procede de una consulta ejecutada directamente en la instancia de Supabase.
+
+Los siguientes objetos existen realmente.
+
+### Servicios de descubrimiento
+
+| Objeto                        | Tipo  | Acceso               |
+| ----------------------------- | ----- | -------------------- |
+| public_feed                   | Vista | service_role         |
+| public_places                 | Vista | service_role         |
+| public_categories             | Vista | anon y authenticated |
+| public_accessibility          | Vista | service_role         |
+| public_accessibility_coverage | Vista | service_role         |
+| public_criteria               | Vista | anon y authenticated |
+| public_evidence               | Vista | service_role         |
+| public_badges                 | Vista | service_role         |
+| public_comments               | Vista | service_role         |
+| public_captions               | Vista | service_role         |
+| public_audio_descriptions     | Vista | service_role         |
+| public_experiences            | Vista | service_role         |
+| nearby_places                 | RPC   | service_role         |
+| evaluate_compatibility        | RPC   | service_role         |
+| consume_visitor_content       | RPC   | service_role         |
+
+Todos pertenecen al esquema `api`.
+
+Aunque algunos tengan el prefijo `public_`, sus permisos actuales no permiten consultarlos directamente desde el navegador.
+
+Esta restricción es intencional.
+
+El Gateway debe gestionar el acceso a estos servicios.
+
+No concedas acceso directo a `anon` o `authenticated` sobre `public_feed` ni `public_places` para facilitar la integración.
+
+### Servicios personales
+
+| Objeto                 | Tipo  |
+| ---------------------- | ----- |
+| my_profile             | Vista |
+| my_social_profile      | Vista |
+| my_app_settings        | Vista |
+| my_experience_profiles | Vista |
+| my_requirements        | Vista |
+| my_collections         | Vista |
+| my_collection_items    | Vista |
+| my_comments            | Vista |
+| my_comment_reactions   | Vista |
+| my_personal_workspace  | Vista |
+| my_subscription        | Vista |
+| my_usage               | Vista |
+| my_organizations       | Vista |
+
+Estas vistas están habilitadas para usuarios autenticados.
+
+Deben utilizar la sesión real del usuario.
+
+No utilices indiscriminadamente `service_role` para consultar datos personales, porque muchas vistas utilizan `auth.uid()` para identificar al propietario.
+
+El cliente administrativo y el cliente autenticado deben permanecer separados.
+
+---
+
+## 20. Contratos mínimos del Gateway
+
+Los nombres siguientes son una propuesta de rutas HTTP para organizar la integración.
+
+Puedes adaptarlos a la estructura real del proyecto.
+
+### Autenticación
+
+- `POST /api/auth/whatsapp/start`
+- `GET /api/auth/whatsapp/status`
+- `POST /api/auth/whatsapp/complete`
+- `GET /api/auth/session`
+
+Utiliza también los mecanismos nativos de Supabase Auth necesarios para correo, restauración y cierre de sesión.
+
+### Descubrimiento
+
+- `GET /api/feed`
+- `GET /api/content/:id`
+- `GET /api/places/:id`
+- `GET /api/categories`
+- `GET /api/search`
+- `GET /api/places/:id/accessibility`
+- `POST /api/places/:id/compatibility`
+
+### Funciones personales
+
+- `GET /api/me`
+- `GET /api/me/preferences`
+- `PUT /api/me/preferences`
+- `GET /api/me/collections`
+- `POST /api/me/collections`
+- `POST /api/me/collections/items`
+- `DELETE /api/me/collections/items/:id`
+
+No es obligatorio crear rutas adicionales cuando una operación autenticada puede resolverse directamente mediante una RPC existente y la sesión del usuario.
+
+Evita duplicar la lógica de negocio.
+
+### Formato de respuestas
+
+Las respuestas deben ser consistentes y fáciles de interpretar.
+
+Ejemplo de operación exitosa:
+
+```json
+{
+  "ok": true,
+  "data": {}
+}
+```
+
+Ejemplo de error:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "REGISTRATION_REQUIRED",
+    "message": "Regístrate para continuar descubriendo lugares."
+  }
+}
+```
+
+Utiliza códigos HTTP coherentes con la operación.
+
+No devuelvas trazas internas ni errores SQL completos al usuario.
+
+---
+
+# PARTE IV — EXPERIENCIA PÚBLICA
+
+## 21. Control de tres visualizaciones sin registro
+
+La regla aprobada es:
+
+Un visitante puede descubrir hasta tres tarjetas o videos distintos antes de que se le solicite registrarse.
+
+No debe exigirse registro al abrir la aplicación por primera vez.
+
+Queremos que el usuario conozca el valor de Diezd10 antes de solicitarle una cuenta.
+
+La base de datos ya cuenta con:
+
+- `analytics.visitor_sessions`
+- `analytics.visitor_content_views`
+
+Y con la función:
+
+```sql
+api.consume_visitor_content(
+    p_session_hash text,
+    p_kind text,
+    p_target uuid
+)
+```
+
+Los tipos admitidos son:
+
+- `place`
+- `content`
+- `experience`
+
+La RPC devuelve información como:
+
+```json
+{
+  "allowed": true,
+  "used": 2,
+  "remaining": 1
+}
+```
+
+Cuando se alcanza el límite, puede devolver:
+
+```json
+{
+  "allowed": false,
+  "reason": "register",
+  "used": 3,
+  "remaining": 0
+}
+```
+
+La lógica existente no vuelve a contar contenido ya consultado y contempla que el perfil de un lugar asociado con un video previamente visto no consuma necesariamente otra visualización.
+
+Respeta el comportamiento real de la RPC.
+
+### Implementación
+
+- Generar una sesión anónima aleatoria desde el servidor.
+- Identificarla mediante una cookie segura.
+- Almacenar o transmitir únicamente su hash cuando corresponda.
+- No utilizar una IP como identidad del visitante.
+- No confiar únicamente en localStorage.
+- Reutilizar la sesión durante su vigencia.
+- Evitar contabilizar precargas de videos que todavía no se han mostrado.
+- No entregar el feed completo sin aplicar las restricciones.
+- Autorizar la entrega del contenido detallado antes de mostrarlo.
+- Evitar descontar varias visualizaciones por solicitudes concurrentes del mismo contenido.
+
+No pretendas que esta regla sea imposible de eludir mediante eliminación de cookies; es un mecanismo razonable de conversión para el MVP, no un sistema de protección DRM.
+
+### Interfaz al alcanzar el límite
+
+Mostrar una pantalla o modal coherente con el diseño existente.
+
+Título:
+
+**Sigue descubriendo Guanajuato**
+
+Texto:
+
+Crea tu cuenta gratuita para descubrir más lugares, guardar tus favoritos y personalizar tu experiencia.
+
+Botón principal:
+
+**Continuar con WhatsApp**
+
+Botón secundario:
+
+**Continuar con correo electrónico**
+
+Conserva el contenido que el usuario estaba consultando para regresar a él después de autenticarse.
+
+---
+
+## 22. Feed de videos reales
+
+El feed debe obtener sus datos desde:
+
+`api.public_feed`
+
+Esta vista devuelve, entre otros campos:
+
+- `content_id`
+- `place_id`
+- `title`
+- `description`
+- `language`
+- `published_at`
+- `asset_id`
+- `hosting_provider`
+- `playback_type`
+- `external_video_id`
+- `public_url`
+- `duration_seconds`
+- `width_px`
+- `height_px`
+- `last_availability_check`
+
+Utiliza estos campos para adaptar el modelo de datos existente del frontend.
+
+No inventes métricas, likes, visitas o estadísticas.
+
+Conserva:
+
+- Formato vertical 9:16.
+- Desplazamiento vertical.
+- Reproductor existente.
+- Control de sonido.
+- Navegación mediante gestos.
+- Botones de interacción.
+- Descripción del contenido.
+- Indicador D10.
+- Degradados.
+- Acceso al perfil público.
+- Navegación inferior.
+
+### Reproducción
+
+Utiliza YouTube IFrame Player API.
+
+El identificador del video se obtiene de:
+
+`external_video_id`
+
+No es necesario descargar el video.
+
+No subas nuevamente videos de YouTube a Supabase Storage.
+
+No almacenes copias locales de los videos.
+
+Detén el reproductor anterior cuando el usuario cambie de tarjeta.
+
+Evita reproducir múltiples videos simultáneamente.
+
+Gestiona correctamente autoplay, mute y cambios de visibilidad.
+
+Si un video es eliminado, privado o tiene restringida su reproducción, muestra un estado comprensible y permite continuar con el siguiente contenido.
+
+---
+
+## 23. Perfiles públicos
+
+Utiliza:
+
+`api.public_places`
+
+La vista contiene:
+
+- `id`
+- `name`
+- `description`
+- `address`
+- `postal_code`
+- `public_phone`
+- `public_website`
+- `public_whatsapp`
+- `public_hours`
+- `latitude`
+- `longitude`
+- `category_id`
+- `zone_id`
+- `area_id`
+- `country_code`
+
+Relaciona el `place_id` de cada video con el `id` del lugar correspondiente.
+
+Conserva el diseño aprobado de perfiles públicos.
+
+Los iconos circulares existentes deben utilizarse para mostrar información disponible:
+
+- Ubicación.
+- Horarios.
+- Contacto.
+- WhatsApp.
+- Sitio web.
+- Accesibilidad.
+- Contenido.
+- Evidencias.
+
+Cuando un dato no esté disponible, muestra un estado apropiado o deshabilita el icono correspondiente.
+
+No inventes teléfonos, horarios, direcciones ni coordenadas.
+
+No presentes un establecimiento como negocio verificado si no existe una reclamación comercial aprobada.
+
+Los lugares incorporados editorialmente por Diezd10 pueden existir independientemente de una organización comercial.
+
+---
+
+## 24. Buscador
+
+Utiliza el buscador existente en la parte superior de la aplicación.
+
+En esta fase, implementa búsquedas utilizando datos reales de Supabase.
+
+Debe permitir buscar:
+
+- Nombre del lugar.
+- Categoría.
+- Ubicación.
+- Palabras contenidas en las descripciones.
+- Características de accesibilidad cuando existan datos.
+
+Para búsquedas simples puedes consultar y filtrar `api.public_places` desde el Gateway.
+
+No necesitamos implementar todavía un buscador vectorial o RAG.
+
+Utiliza filtros parametrizados y limita la longitud de las consultas.
+
+Evita construir expresiones SQL mediante concatenación de texto introducido por el usuario.
+
+Implementa paginación, estados de carga y resultados vacíos.
+
+### Búsqueda geográfica
+
+Existe la RPC:
+
+```sql
+api.nearby_places(
+    p_lat double precision,
+    p_lon double precision,
+    p_radius_m integer,
+    p_limit integer
+)
+```
+
+Utilízala cuando existan coordenadas disponibles y el usuario autorice su ubicación.
+
+La geolocalización debe ser opcional.
+
+No impidas utilizar el buscador cuando el usuario rechace compartir su ubicación.
+
+---
+
+## 25. Accesibilidad y Distintivo D10
+
+La accesibilidad es una parte esencial de Diezd10.
+
+Utiliza las vistas:
+
+- `api.public_accessibility`
+- `api.public_criteria`
+- `api.public_accessibility_coverage`
+- `api.public_evidence`
+- `api.public_badges`
+
+La función existente:
+
+```sql
+api.evaluate_compatibility(
+    p_place uuid,
+    p_requirements jsonb
+)
+```
+
+Permite evaluar la compatibilidad de un lugar con determinadas necesidades.
+
+Antes de implementarla, confirma la estructura esperada del JSON y su respuesta real.
+
+No inventes una fórmula diferente si ya existe una lógica en Supabase.
+
+### Reglas del Distintivo D10
+
+- Conservar el diseño circular existente.
+- Conservar el halo de luz.
+- Reflejar la compatibilidad real del lugar con las preferencias.
+- Distinguir datos confirmados, reportados y desconocidos.
+- No inventar calificaciones.
+- No interpretar información desconocida como falta de accesibilidad.
+- No presentar una puntuación máxima cuando no hay información suficiente.
+- Mostrar un estado de información pendiente cuando corresponda.
+
+Los 15 lugares iniciales todavía no cuentan necesariamente con evidencias suficientes de accesibilidad.
+
+La plataforma debe gestionar esta situación con transparencia.
+
+Las preferencias de accesibilidad pueden contener información personal sensible.
+
+No las utilices para publicidad ni las compartas públicamente.
+
+---
+
+# PARTE V — CONTENIDO INICIAL
+
+## 26. Los 15 lugares cargados
+
+Ya están registrados en Supabase los siguientes lugares y videos:
+
+| Lugar                                | YouTube ID  |
+| ------------------------------------ | ----------- |
+| Amatxi Cocina Auténtica              | DBRVZoaBVkw |
+| Calle Subterránea Miguel Hidalgo     | uiSO_Tp2dNM |
+| Casa Mercedes                        | rQE1R1DkdRY |
+| Cerro de la Bufa                     | Jof_YYxpG4I |
+| Guanajuato Grill                     | Koo6uTAVX9M |
+| Mercado Hidalgo                      | VIao_MGbs6s |
+| Monumento al Pípila                  | jiv4wb5axBo |
+| Museo de las Momias de Guanajuato    | 5JMNmQv_oHA |
+| Museo Iconográfico del Quijote       | 751W7UmLnpc |
+| Presa de la Olla                     | tQlg3aSSCoM |
+| Santo Café                           | AtX1rvs2N4M |
+| Santuario de Cristo Rey del Cubilete | YrqwZPSooUw |
+| Teatro Juárez                        | vlSHaErSPRg |
+| Templo de la Compañía                | eVz7Pkd0hCI |
+| Vamos con Lalo                       | 3ljvLkql5bM |
+
+Cristo Rey del Cubilete pertenece al municipio de Silao.
+
+El resto corresponde al catálogo inicial de Guanajuato capital, sujeto a la información registrada.
+
+No vuelvas a insertar estos videos.
+
+No crees duplicados.
+
+Los registros se encuentran actualmente en las tablas:
+
+- `geo.places`
+- `geo.place_categories`
+- `geo.administrative_areas`
+- `content.content_items`
+- `content.media_assets`
+
+La URL de YouTube está almacenada en:
+
+`content.media_assets.external_url`
+
+El identificador de YouTube está almacenado en:
+
+`content.media_assets.external_video_id`
+
+### Estado actual
+
+Los 15 videos se cargaron correctamente.
+
+Actualmente tienen:
+
+- Estado: `draft`
+- Derechos: `pending`
+- Reproducción: `pending`
+
+Por esta razón todavía no deben aparecer en `api.public_feed`.
+
+Esto no representa un error de conexión ni una base de datos vacía.
+
+---
+
+## 27. Pantalla de revisión de videos
+
+Necesitamos verificar la reproducción de los 15 videos desde el dominio real de Vercel.
+
+Anteriormente se intentó comprobarlos mediante un archivo HTML local y todos mostraron error 153 de YouTube.
+
+Ese error puede estar relacionado con la ausencia de información HTTP Referer, por lo que la prueba local no permite determinar si los videos están realmente restringidos.
+
+### Instrucción
+
+Incorpora una herramienta temporal de revisión de contenido dentro del proyecto.
+
+Puede utilizarse el parámetro:
+
+`?test_videos=1`
+
+Pero el parámetro únicamente debe identificar la pantalla, nunca conceder permisos administrativos.
+
+La herramienta debe quedar protegida mediante autenticación administrativa real o restringida a un entorno privado de pruebas.
+
+No publiques una ruta que permita consultar todos los borradores utilizando únicamente un parámetro en la URL.
+
+Como alternativa, la pantalla privada puede utilizar la lista de los 15 identificadores proporcionados en este documento para realizar la prueba audiovisual sin exponer el acceso administrativo a Supabase.
+
+### Información visible por video
+
+- Nombre del lugar.
+- Identificador de YouTube.
+- Reproductor.
+- Estado.
+- Código de error.
+- Resultado de la reproducción.
+- Botón de revisión.
+- Indicador independiente de autorización editorial.
+
+Utiliza el reproductor existente de Diezd10.
+
+Comprueba que la política de referer sea compatible con YouTube IFrame.
+
+Si utilizas `enablejsapi`, configura correctamente el origen de la página.
+
+Distingue:
+
+- Video cargado.
+- Video reproduciéndose.
+- Reproducción restringida.
+- Video eliminado.
+- Error de configuración.
+- Revisión pendiente.
+
+No marques automáticamente como autorizado un video porque su reproducción funciona.
+
+La disponibilidad técnica y los derechos de reproducción son aspectos diferentes.
+
+---
+
+## 28. Publicación del contenido
+
+La vista `api.public_feed` requiere que el contenido cumpla las condiciones de publicación, visibilidad, derechos, procesamiento y reproducción.
+
+Después de comprobar un video y obtener la aprobación editorial correspondiente, deberán actualizarse los registros relacionados:
+
+### geo.places
+
+- `status = 'published'`
+
+### content.content_items
+
+- `status = 'published'`
+- `rights_status = 'authorized'`
+- `visibility = 'public'`
+- `published_at` con una fecha válida.
+
+### content.media_assets
+
+- `playback_status = 'available'`
+- `processing_status = 'ready'`
+- `visibility = 'public'`
+- `last_availability_check` con una fecha válida.
+
+### content.content_permissions
+
+Registrar el permiso de reproducción:
+
+- `purpose = 'playback'`
+- `granted = true`
+
+Incluir la evidencia o referencia de autorización que corresponda.
+
+La reproducción permitida mediante IFrame no concede automáticamente derechos de descarga, procesamiento, redistribución, extracción de contenido o uso comercial de datos.
+
+No concedas otros permisos por defecto.
+
+Si todavía no existe una función administrativa apropiada para publicar contenido, puedes entregar una consulta SQL incremental para que el administrador publique exclusivamente los videos aprobados.
+
+No publiques automáticamente los 15 registros.
+
+No modifiques estados de derechos sin revisión.
+
+Una vez publicados, verifica que aparezcan efectivamente en `api.public_feed`.
+
+---
+
+# PARTE VI — FUNCIONES DE USUARIOS REGISTRADOS
+
+## 29. Guardados y colecciones
+
+La base de datos ya contiene servicios funcionales para colecciones.
+
+### Vistas
+
+- `api.my_collections`
+- `api.my_collection_items`
+- `api.shared_collection_items`
+
+### Funciones RPC
+
+```sql
+api.create_collection(
+    p_title text,
+    p_visibility text
+)
+```
+
+```sql
+api.save_collection_card(
+    p_collection uuid,
+    p_place uuid,
+    p_content uuid,
+    p_experience uuid,
+    p_note text
+)
+```
+
+```sql
+api.remove_collection_card(
+    p_item uuid
+)
+```
+
+```sql
+api.delete_collection(
+    p_collection uuid
+)
+```
+
+```sql
+api.update_collection(
+    p_collection uuid,
+    p_title text,
+    p_visibility text,
+    p_description text
+)
+```
+
+```sql
+api.reorder_collection_card(
+    p_item uuid,
+    p_position integer
+)
+```
+
+Utiliza las interfaces de guardado existentes.
+
+Conserva el componente `SaveDestinationSheet` si permanece en el proyecto.
+
+### Comportamiento
+
+El usuario podrá:
+
+- Guardar un lugar.
+- Guardar un video.
+- Crear una colección.
+- Seleccionar la colección de destino.
+- Consultar sus guardados.
+- Eliminar elementos.
+- Organizar contenido.
+
+Utiliza una colección privada predeterminada denominada Favoritos, si resulta compatible con el modelo actual.
+
+Evita crear varias colecciones predeterminadas idénticas durante solicitudes concurrentes.
+
+Cada tarjeta guardada debe identificar su tipo real.
+
+Al guardar un lugar, utiliza `p_place`.
+
+Al guardar un video, utiliza `p_content`.
+
+No rellenes ambos campos simultáneamente si las restricciones existentes requieren un único destino.
+
+Conserva el identificador del elemento de colección para poder eliminarlo correctamente.
+
+Los favoritos deben persistir en Supabase y aparecer nuevamente después de cerrar sesión e iniciar sesión desde otro dispositivo.
+
+No utilizar localStorage como almacenamiento definitivo de los favoritos.
+
+---
+
+## 30. Preferencias personales
+
+Integra:
+
+- `api.my_app_settings`
+- `api.my_experience_profiles`
+- `api.my_requirements`
+
+Para guardar configuraciones:
+
+```sql
+api.save_app_settings(
+    p_language text,
+    p_autoplay boolean,
+    p_captions boolean,
+    p_audio_description boolean,
+    p_response text
+)
+```
+
+Para guardar perfiles de necesidades:
+
+```sql
+api.save_experience_profile(
+    p_id uuid,
+    p_name text,
+    p_requirements jsonb
+)
+```
+
+Revisa los valores válidos y la estructura esperada antes de realizar llamadas.
+
+Conserva las pantallas existentes de preferencias.
+
+Las preferencias pueden modificar:
+
+- Reproducción automática.
+- Subtítulos.
+- Audiodescripción.
+- Idioma.
+- Forma de presentar información.
+- Compatibilidad D10.
+- Necesidades de accesibilidad.
+- Experiencia de navegación.
+
+Si un visitante establece preferencias antes de registrarse, pueden almacenarse temporalmente de manera local.
+
+Después del registro, permite sincronizarlas de forma segura con su cuenta.
+
+No sobrescribas configuraciones existentes sin comprobar cuál debe conservarse.
+
+---
+
+## 31. Perfil del usuario
+
+Utiliza:
+
+- `api.my_profile`
+- `api.my_social_profile`
+- `api.my_personal_workspace`
+- `api.my_subscription`
+- `api.my_usage`
+
+El perfil debe mostrar información real.
+
+Incluye:
+
+- Nombre.
+- Nombre de usuario.
+- Estado de autenticación.
+- Métodos de contacto verificados.
+- Plan actual.
+- Guardados.
+- Preferencias.
+- Configuración de privacidad.
+- Cierre de sesión.
+
+Existe la RPC:
+
+```sql
+api.set_social_privacy(
+    p_discover boolean,
+    p_contact boolean
+)
+```
+
+Utilízala cuando corresponda.
+
+No muestres públicamente teléfonos, correos ni información privada sin autorización.
+
+El inventario actual no incluye una RPC general de actualización de todos los campos del perfil.
+
+No inventes una llamada que no existe.
+
+Si es necesario modificar el nombre u otros campos, entrega una migración incremental mínima, con validación de identidad, para aprobación.
+
+No permitas cambiar directamente el teléfono verificado o transferir una identidad a otra cuenta.
+
+---
+
+## 32. Likes, comentarios e interacciones
+
+El frontend existente diferencia entre:
+
+- Likes de lugares.
+- Likes de videos.
+- Guardados de lugares.
+- Guardados de videos.
+
+Mantén esa separación.
+
+No utilices el sistema de colecciones para simular likes.
+
+El inventario actual no contiene una RPC específica para likes de videos o lugares.
+
+Evalúa si esta funcionalidad es indispensable para el lanzamiento inicial.
+
+Si requiere nuevas tablas o migraciones, propón el cambio mínimo y entrégalo por separado para aprobación.
+
+Mientras no exista una implementación real, no muestres métricas falsas ni simules persistencia.
+
+### Comentarios
+
+Ya existen los servicios:
+
+- `api.public_comments`
+- `api.my_comments`
+- `api.my_comment_reactions`
+
+Funciones:
+
+```sql
+api.create_comment(
+    p_place uuid,
+    p_body text,
+    p_request_id uuid,
+    p_content uuid,
+    p_parent uuid,
+    p_input_method text,
+    p_as_merchant uuid
+)
+```
+
+```sql
+api.edit_comment(
+    p_comment uuid,
+    p_revision integer,
+    p_body text
+)
+```
+
+```sql
+api.delete_comment(p_comment uuid)
+```
+
+```sql
+api.set_comment_reaction(
+    p_comment uuid,
+    p_liked boolean
+)
+```
+
+También existen funciones de reporte y moderación.
+
+Los comentarios deben respetar el sistema de estados y moderación existente.
+
+Las RPC personales se ejecutarán con la sesión autenticada del usuario.
+
+No utilices `service_role` para realizar operaciones en nombre de un usuario sin respetar sus permisos.
+
+Si la moderación todavía no está operativa, los comentarios pueden quedar temporalmente fuera de la primera beta pública.
+
+---
+
+# PARTE VII — CONSERVACIÓN DEL DISEÑO
+
+## 33. Interfaz pública
+
+Conserva el trabajo realizado en el frontend.
+
+Especialmente:
+
+- Feed vertical de videos.
+- Diseño móvil.
+- Adaptación a escritorio.
+- Buscador superior único.
+- Menú inferior de iconos.
+- Campo central de interacción.
+- Pantalla de perfiles públicos.
+- Iconos circulares.
+- Degradados entre video y descripción.
+- Distintivo D10.
+- Halo de compatibilidad.
+- Pantalla de favoritos.
+- Evidencias.
+- Mi perfil.
+- Formularios existentes.
+- Navegación mediante gestos.
+
+No realices un rediseño general.
+
+La tarea consiste en conectar la interfaz existente con datos y servicios reales.
+
+Si es indispensable modificar alguna pantalla, conserva su identidad visual.
+
+---
+
+## 34. Datos simulados
+
+Identifica los archivos, componentes y servicios que contienen:
+
+- Establecimientos ficticios.
+- Usuarios ficticios.
+- Sesiones simuladas.
+- Estadísticas simuladas.
+- Favoritos locales.
+- Planes codificados manualmente.
+- Comentarios de demostración.
+- Respuestas ficticias de servicios.
+
+El archivo `diezd10Data.ts` y otros modelos existentes pueden contener parte de estos datos.
+
+Revisa el código real.
+
+Sustituye las fuentes simuladas por servicios de datos reales de manera progresiva.
+
+No elimines los tipos de TypeScript ni las interfaces que todavía sean útiles.
+
+Si conservas datos de demostración para desarrollo, deben quedar claramente separados y deshabilitados en producción.
+
+Nunca utilices datos simulados como respuesta silenciosa cuando Supabase falla.
+
+Una falla real debe mostrar un estado de error comprensible.
+
+---
+
+# PARTE VIII — D10 BUSINESS Y ADMIN
+
+## 35. D10 Business
+
+Conserva las pantallas desarrolladas.
+
+El sistema ya dispone de:
+
+- `api.my_organizations`
+- `api.my_business_locations`
+- `api.my_claims`
+- `api.my_content`
+- `api.my_media`
+- `api.my_scripts`
+- `api.my_processing_jobs`
+- `api.my_subscription`
+- `api.my_usage`
+
+Estas vistas pueden utilizarse posteriormente para integrar las funcionalidades comerciales.
+
+Si resulta sencillo conectar las operaciones de lectura, puedes aprovecharlas.
+
+No implementes todavía:
+
+- Cobros.
+- Stripe.
+- Automatización de campañas.
+- Recuperación de cartera.
+- Procesamiento avanzado de videos.
+- Publicaciones automáticas.
+- Compra de suscripciones.
+- Generación avanzada mediante IA.
+
+No permitas que usuarios sin autorización consulten datos de organizaciones ajenas.
+
+Conserva los roles comerciales existentes:
+
+- owner
+- publisher
+- lector
+
+Comprueba su correspondencia real con el backend antes de conceder permisos.
+
+---
+
+## 36. D10 Admin
+
+D10 Admin no debe ser accesible para usuarios públicos ni comerciantes sin permisos administrativos.
+
+Anteriormente se utilizó el parámetro:
+
+`?d10_dev_admin=1`
+
+Este parámetro sirve únicamente como herramienta de desarrollo o navegación.
+
+No constituye autenticación.
+
+En producción, cualquier pantalla o endpoint administrativo debe verificar permisos reales del lado del servidor.
+
+No permitas acceso administrativo solamente porque el usuario conoce una URL.
+
+Las prioridades administrativas del MVP son:
+
+- Revisar lugares.
+- Revisar videos.
+- Comprobar reproducción.
+- Aprobar contenido.
+- Consultar estados.
+- Detectar contenido no disponible.
+
+Si todavía no existe un mecanismo administrativo adecuado, mantén esta interfaz restringida a un entorno privado de desarrollo.
+
+La publicación manual mediante SQL revisado es aceptable para la primera beta.
+
+No construyas un sistema administrativo completo si no es necesario para lanzar.
+
+---
+
+# PARTE IX — SEGURIDAD Y CALIDAD
+
+## 37. Seguridad obligatoria
+
+La integración debe cumplir los siguientes requisitos:
+
+- Nunca exponer `service_role`.
+- Nunca deshabilitar RLS.
+- Nunca conceder permisos globales indiscriminados.
+- Nunca aceptar un UUID proporcionado por el usuario como prueba de identidad.
+- Validar la sesión desde el servidor.
+- Separar clientes administrativos de clientes autenticados.
+- Utilizar HTTPS en producción.
+- Proteger cookies de sesión.
+- Implementar las medidas necesarias contra CSRF cuando se utilicen cookies de autenticación.
+- Validar el origen de las solicitudes relevantes.
+- Validar todos los datos de entrada.
+- Limitar solicitudes abusivas.
+- Impedir reutilización de desafíos.
+- Proteger los OTP temporales.
+- Evitar enumeración de números telefónicos y correos.
+- No registrar tokens o secretos en logs.
+- No utilizar tokens ficticios.
+- No guardar contraseñas manualmente.
+- No confiar en valores de autorización almacenados únicamente en el navegador.
+- No permitir que un usuario consulte datos privados de otro.
+- No permitir que los errores del Gateway revelen información interna.
+
+Utiliza una estrategia coherente de sesiones mediante el SDK oficial de Supabase.
+
+La sesión debe restaurarse, renovarse y cerrarse correctamente.
+
+No almacenes manualmente los tokens en múltiples ubicaciones.
+
+No transmitas tokens de sesión en parámetros de URL.
+
+---
+
+## 38. Estados de carga y errores
+
+Todas las pantallas conectadas deben gestionar:
+
+- Cargando.
+- Sin resultados.
+- Error de conexión.
+- Servicio no disponible.
+- Sesión expirada.
+- Acceso no autorizado.
+- Contenido no disponible.
+- Datos incompletos.
+
+Conserva una experiencia fluida.
+
+No bloquees toda la aplicación porque una función secundaria falla.
+
+Cuando una operación no se completa, muestra un mensaje comprensible en español.
+
+Evita mostrar mensajes técnicos como:
+
+- PostgreSQL error.
+- Invalid schema.
+- Undefined.
+- Null.
+- HTTP 500.
+- Token hash.
+- Service role missing.
+
+Los detalles técnicos deben quedar en registros internos controlados y sin secretos.
+
+---
+
+# PARTE X — ORDEN DE IMPLEMENTACIÓN
+
+## 39. Fases de trabajo
+
+Trabaja dentro del proyecto existente en el siguiente orden.
+
+### Fase 1 — Revisión técnica
+
+- Revisar archivos existentes.
+- Identificar arquitectura y dependencias.
+- Identificar componentes de autenticación.
+- Identificar servicios de datos.
+- Identificar datos simulados.
+- Revisar configuración de Vercel.
+- Revisar migraciones SQL disponibles.
+- Confirmar requisitos del workflow receptor.
+
+No dediques esta fase a rediseñar la aplicación.
+
+### Fase 2 — Gateway y conexión
+
+- Configurar clientes de Supabase.
+- Implementar variables de entorno.
+- Crear rutas de servidor.
+- Validar conexión.
+- Comprobar el acceso al esquema api.
+- Comprobar permisos.
+- Integrar servicios de lectura.
+
+### Fase 3 — Autenticación
+
+- Conectar formulario existente.
+- Generar desafíos.
+- Generar enlace de WhatsApp.
+- Consultar confirmación.
+- Completar sesión real de Auth.
+- Vincular perfil.
+- Restaurar sesión.
+- Implementar inicio de sesión.
+- Implementar correo alternativo.
+
+### Fase 4 — Contenido
+
+- Incorporar herramienta de revisión de videos.
+- Comprobar reproducción.
+- Preparar publicación selectiva.
+- Conectar el feed real.
+- Conectar perfiles.
+- Conectar categorías.
+- Implementar buscador.
+
+### Fase 5 — Experiencia personal
+
+- Control de tres visualizaciones.
+- Favoritos.
+- Colecciones.
+- Preferencias.
+- Perfil.
+- Compatibilidad D10.
+- Accesibilidad.
+
+### Fase 6 — Consolidación
+
+- Deshabilitar funcionalidades incompletas.
+- Eliminar simulaciones de producción.
+- Corregir errores.
+- Ejecutar pruebas.
+- Comprobar compilación.
+- Preparar despliegue de Vercel.
+
+Trabaja de forma incremental.
+
+No dejes todo el código en un único archivo.
+
+No introduzcas dependencias innecesarias.
+
+No declares una fase terminada cuando solamente se hayan generado componentes visuales.
+
+---
+
+# PARTE XI — PRUEBAS DE ACEPTACIÓN
+
+## 40. Autenticación
+
+Comprueba los siguientes casos:
+
+1. Nuevo usuario mediante WhatsApp.
+2. Usuario existente mediante WhatsApp.
+3. Número telefónico internacional.
+4. Número mexicano con prefijo antiguo 521.
+5. Nombre de usuario duplicado.
+6. Token inválido.
+7. Desafío expirado.
+8. Mensaje enviado desde un número diferente.
+9. Evento repetido.
+10. Desafío ya consumido.
+11. Intento de completar la autenticación desde otro navegador.
+12. Error de comunicación con Supabase.
+13. Sesión real creada correctamente.
+14. Perfil vinculado correctamente.
+15. Restauración de sesión.
+16. Cierre de sesión.
+17. Registro mediante correo.
+18. Correo no verificado.
+19. Recuperación de acceso.
+20. Reintentos concurrentes sin duplicación de cuentas.
+
+Las pruebas deben distinguir la confirmación del mensaje de WhatsApp de la autenticación efectiva del usuario.
+
+## 41. Contenido y experiencia pública
+
+Comprueba:
+
+- Reproducción de videos mediante IFrame en Vercel.
+- Feed con contenido publicado.
+- Exclusión de borradores.
+- Exclusión de contenido no autorizado.
+- Perfiles de lugares.
+- Buscador.
+- Categorías.
+- Filtros.
+- Ausencia de datos ficticios.
+- Gestión de videos eliminados.
+- Navegación móvil.
+- Navegación en escritorio.
+- Sonido y autoplay.
+- Ausencia de reproducción simultánea.
+- Accesibilidad con datos incompletos.
+
+## 42. Límite de visitantes
+
+Comprueba:
+
+- Primera visualización permitida.
+- Segunda visualización permitida.
+- Tercera visualización permitida.
+- Cuarto contenido distinto bloqueado.
+- Visualización repetida sin duplicar el conteo.
+- Acceso al perfil asociado con un video según la lógica existente.
+- Restauración de la sesión anónima.
+- Registro después del límite.
+- Regreso al contenido después del registro.
+
+## 43. Funciones personales
+
+Comprueba:
+
+- Guardar lugar.
+- Guardar video.
+- Crear colección.
+- Consultar colección.
+- Eliminar guardado.
+- Evitar duplicados.
+- Guardar preferencias.
+- Restaurar preferencias.
+- Consultar perfil.
+- Persistencia en otro dispositivo.
+- Rechazo de acceso a datos de otros usuarios.
+
+## 44. Seguridad y despliegue
+
+Comprueba:
+
+- Ausencia de secretos en el bundle.
+- Ausencia de secretos en GitHub.
+- Rechazo de solicitudes administrativas no autorizadas.
+- Acceso a rutas de servidor desde Vercel.
+- Protección de sesiones.
+- Compatibilidad de rutas API con el enrutamiento del frontend.
+- Compilación correcta.
+- Tipos TypeScript.
+- Dependencias compatibles.
+- Manejo de errores.
+
+Si no tienes acceso a un servicio externo, identifica la prueba como pendiente de ejecución real.
+
+No simules resultados exitosos.
+
+---
+
+# PARTE XII — ENTREGABLES
+
+## 45. Código funcional
+
+Entrega dentro del proyecto existente:
+
+- Gateway API.
+- Clientes Supabase.
+- Servicios de autenticación.
+- Generación de enlaces de WhatsApp.
+- Pantallas conectadas.
+- Servicios de descubrimiento.
+- Buscador.
+- Servicios de favoritos.
+- Servicios de preferencias.
+- Herramienta de revisión de videos.
+- Gestión de sesiones.
+- Manejo de errores.
+
+No entregues solamente ejemplos de código.
+
+Implementa las modificaciones reales en los archivos correspondientes.
+
+## 46. SQL incremental
+
+Solo cuando sea estrictamente necesario.
+
+Si detectas servicios faltantes relacionados con:
+
+- Registro por correo.
+- Perfil.
+- Likes.
+- Gestión temporal de OTP.
+- Autorización administrativa.
+
+Entrega las migraciones por separado.
+
+Cada migración deberá:
+
+- Indicar su propósito.
+- Respetar la estructura existente.
+- No eliminar información.
+- No reinstalar la base de datos.
+- Mantener las restricciones de seguridad.
+- Incluir consultas de verificación.
+
+No ejecutes migraciones destructivas ni modificaciones de permisos sin aprobación.
+
+## 47. Configuración pendiente
+
+Entrega un apartado breve indicando exactamente:
+
+- Variables de entorno requeridas.
+- Dónde introducirlas.
+- Qué configuración debe realizarse en Supabase.
+- Si se necesita configurar un Send SMS Hook.
+- Qué configuración debe comprobarse en Evolution.
+- Qué cambios requiere Vercel.
+- Qué tareas requieren intervención del administrador.
+
+No inventes URLs ni credenciales.
+
+## 48. Informe final de implementación
+
+Al terminar, entrega un informe compacto con:
+
+1. Resumen del trabajo realizado.
+2. Archivos creados.
+3. Archivos modificados.
+4. Servicios API reutilizados.
+5. Servicios API nuevos.
+6. Migraciones necesarias.
+7. Pruebas realizadas.
+8. Resultados comprobados.
+9. Pruebas pendientes.
+10. Instrucciones de despliegue.
+11. Bloqueos restantes.
+12. Estado real de preparación del MVP.
+
+Distingue claramente:
+
+- Implementado.
+- Compilado.
+- Probado con simulación.
+- Probado contra Supabase real.
+- Probado contra Evolution real.
+- Probado en Vercel.
+- Pendiente de configuración.
+
+No utilices porcentajes arbitrarios de avance.
+
+---
+
+# PARTE XIII — FUERA DEL ALCANCE ACTUAL
+
+## 49. Funcionalidades que pueden esperar
+
+No desarrolles en esta fase:
+
+- WF26 importador automatizado.
+- Automatización de importación DENUE.
+- Extracción automática de información de YouTube.
+- Procesamiento audiovisual avanzado.
+- Generación de voz en off.
+- Speech completo.
+- RAG.
+- Asistente comercial.
+- Automatización de campañas.
+- Recuperación de cartera.
+- Stripe.
+- Cobros y suscripciones de pago.
+- Analítica avanzada.
+- Monetización de datos.
+- Grupos y círculos avanzados.
+- Experiencias colaborativas avanzadas.
+- Publicación automática en redes sociales.
+
+Conserva la estructura existente de estos módulos para integrarlos posteriormente.
+
+No permitas que estas funcionalidades retrasen la salida del MVP.
+
+---
+
+## 50. Definición de terminado
+
+El MVP estará listo para una beta funcional cuando una persona pueda:
+
+- Abrir Diezd10.
+- Descubrir lugares reales.
+- Reproducir contenido previamente aprobado.
+- Consultar perfiles.
+- Realizar búsquedas.
+- Consumir tres visualizaciones sin cuenta.
+- Registrarse.
+- Verificar su identidad.
+- Obtener una sesión real.
+- Continuar descubriendo contenido.
+- Guardar favoritos.
+- Gestionar preferencias.
+- Cerrar sesión.
+- Volver a iniciar sesión.
+- Recuperar sus datos personales.
+
+Todo utilizando la infraestructura existente.
+
+Sin datos ficticios en producción.
+
+Sin credenciales expuestas.
+
+Sin sistemas de autenticación simulados.
+
+Sin reconstruir el frontend.
+
+Sin incorporar complejidad innecesaria.
+
+## INSTRUCCIÓN FINAL
+
+Utiliza toda la información anterior para continuar el desarrollo del proyecto Diezd10 existente.
+
+No comiences una nueva etapa de planeación general.
+
+No entregues únicamente recomendaciones.
+
+Analiza el código actual, reutiliza los servicios existentes, implementa los cambios necesarios y prepara el proyecto para un despliegue funcional en Vercel.
+
+Cuando una configuración externa requiera intervención manual, continúa con las partes independientes y entrega instrucciones concretas para resolverla.
+
+La prioridad es obtener una plataforma funcional de extremo a extremo.
+
+**Construye el Gateway, completa la autenticación, conecta los datos reales y prepara el MVP de Diezd10 para usuarios reales.**

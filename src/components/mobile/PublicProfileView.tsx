@@ -4,18 +4,24 @@ import { YouTubePlayerLifecycleState } from '../../hooks/useYouTubePlayer';
 import {
   COMMENT_KIND_LABELS,
   COMMUNITY_PENDING_KINDS,
+  Comment,
   formatRelativeCommentDate,
   getComments,
 } from '../../services/commentsService';
 import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
+import { fetchPlaceCommentsCloud } from '../../services/discoveryApiService';
 import {
   getPopularVideosForPlace,
   PlacePopularVideoItem,
   ReactionsState,
 } from '../../services/reactionsService';
+import { isDemoPreviewMode } from '../../services/visitorAuthService';
 import { CompatibilityRing } from '../CompatibilityRing';
 import { D10MediaPlayer } from '../media/D10MediaPlayer';
 import { SmartImage } from '../SmartImage';
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface PublicProfileViewProps {
   place: DiscoveryPlace;
@@ -151,6 +157,59 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     }
   };
 
+  const [cloudComments, setCloudComments] = useState<Comment[] | null>(null);
+  const isCloudPlace = !isDemoPreviewMode() && UUID_REGEX.test(place.id);
+
+  useEffect(() => {
+    if (!isCloudPlace) {
+      setCloudComments(null);
+      return;
+    }
+    let cancelled = false;
+    fetchPlaceCommentsCloud(place.id).then((res) => {
+      if (cancelled || !res.ok || !res.data) return;
+      const mapped: Comment[] = [
+        ...(res.data.comments || []).map((c) => ({
+          id: c.id,
+          profileId: c.place_id,
+          contentId: c.content_id || undefined,
+          parentId: c.parent_id || undefined,
+          authorId: 'community',
+          authorName: c.author_label || 'Usuario',
+          kind: 'general' as const,
+          text: c.body,
+          status: 'published' as const,
+          mentionedUserIds: [],
+          helpfulByUserIds: Array.from({ length: c.reaction_count || 0 }, (_, idx) => `c-${idx}`),
+          reportedByUserIds: [],
+          createdAt: c.created_at,
+          updatedAt: c.edited_at || undefined,
+        })),
+        ...(res.data.myComments || [])
+          .filter((mc) => mc.place_id === place.id && mc.status !== 'published')
+          .map((mc) => ({
+            id: mc.id,
+            profileId: mc.place_id,
+            contentId: mc.content_id || undefined,
+            parentId: mc.parent_id || undefined,
+            authorId: 'me',
+            authorName: 'Tú (pendiente de moderación)',
+            kind: 'general' as const,
+            text: mc.body,
+            status: 'pending' as const,
+            mentionedUserIds: [],
+            helpfulByUserIds: [],
+            reportedByUserIds: [],
+            createdAt: mc.created_at,
+          })),
+      ];
+      setCloudComments(mapped);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudPlace, place.id, commentsVersion]);
+
   // Carrusel “Los videos más populares de este lugar” ordenado por corazones Diezd10
   const popularVideos = useMemo(
     () => getPopularVideosForPlace(place, reactions),
@@ -163,8 +222,11 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
 
   const placeComments = useMemo(() => {
     void commentsVersion;
+    if (isCloudPlace) {
+      return cloudComments || [];
+    }
     return getComments(place.id);
-  }, [place.id, commentsVersion]);
+  }, [isCloudPlace, cloudComments, place.id, commentsVersion]);
 
   const previewComments = useMemo(() => {
     return placeComments
@@ -818,7 +880,9 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                         >
                           <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
                         </svg>
-                        <span>{vid.totalHearts.toLocaleString('en-US')}</span>
+                        {(vid.isDemoMetric || vid.totalHearts > 0) && (
+                          <span>{vid.totalHearts.toLocaleString('en-US')}</span>
+                        )}
                       </button>
                       {vid.isDemoMetric && (
                         <span className="font-mono text-[9px] text-[#5E5E66]">Demo</span>

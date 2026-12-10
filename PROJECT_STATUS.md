@@ -1,37 +1,34 @@
 # PROJECT_STATUS — Diezd10
 
-Estado actual: **Bloque 02 completado (Consolidación final del frontend, D10 Business y suscripciones)**.
-Fecha de actualización: 2026-12-09.
+Estado actual: **Fase de Integración del Backend y Lanzamiento del MVP implementada en código (Gateway API + Supabase Auth + Descubrimiento real + Revisión `?test_videos=1`)**.
+Fecha de actualización: 2026-12-10.
 
-## Alcance consolidado (Bloques 01 y 02)
+## 1. Arquitectura implementada en esta iteración
 
-1. **Shell público de consumidores (`PublicAppLayout` + menú solo iconos)**:
-   - Contenedor común en `src/components/mobile/PublicAppLayout.tsx` con la barra inferior fija (`src/components/mobile/MobileBottomNav.tsx`) visible en feed, búsqueda, perfiles públicos, preferencias, guardados y mi perfil.
-   - El menú principal inferior renderiza **únicamente iconos** con `aria-label` accesibles y botón central D10 (toque corto texto, pulsación larga voz).
-   - Fondo inerte automático (`backgroundInert`) al abrir hojas modales y sincronización de ruta por hash (`#/?tab=...&place=...&screen=...`).
+1. **Gateway API y doble runtime (`server.ts` + `/api/index.ts` + `/vercel.json`)**:
+   - `server.ts` expone el Gateway Express y monta Vite en desarrollo sobre puerto `3000`.
+   - `api/index.ts` exporta `createGatewayApp()` para funciones serverless de Vercel bajo `/api/*` con reescrituras en `vercel.json` y `Referrer-Policy: strict-origin-when-cross-origin`.
+   - `server/gatewayApp.ts` implementa validación de `Origin`, limitación de tasa en memoria, cookies `HttpOnly; Secure; SameSite=None; Partitioned`, cifrado AES-256-GCM para el puente OTP, verificación Standard Webhooks y manejo limpio de errores en español.
 
-2. **Navegación del Feed y Reproductor Híbrido (`D10MediaPlayer`)**:
-   - Contenedor con CSS Scroll Snap (`snap-y snap-mandatory`), laterals táctiles izquierda/derecha para navegación bidireccional y ayuda visual inicial (~3 s) repetible desde Ayuda.
-   - `src/components/media/D10MediaPlayer.tsx` + `src/hooks/useYouTubePlayer.ts`: reproducción real en YouTube IFrame Player API con los 4 perfiles de Guanajuato (`rQE1R1DkdRY`, `3ljvLkql5bM`, `751W7UmLnpc`, `5JMNmQv_oHA`), más reproducción HTML5 local y métricas locales reales de reproducción (`src/services/playbackMetricsService.ts`).
+2. **Autenticación real (WhatsApp Opción A + Correo electrónico)**:
+   - **WhatsApp Opción A**: `POST /api/auth/whatsapp/start` -> `wa.me/524731000399?text=...` (`D10` + 64 hex) -> polling `GET /api/auth/whatsapp/status` -> `POST /api/auth/whatsapp/send-sms-hook` (sin mensajes salientes) -> `POST /api/auth/whatsapp/complete` -> sesión Supabase Auth real.
+   - **Correo electrónico**: `signUpWithEmail`, `signInWithEmail`, `resetPasswordWithEmail`, `resendEmailVerification` con Supabase Auth en `src/lib/supabaseClient.ts` y `POST /api/auth/email/sync-profile` separando honestamente cuentas de correo (`WhatsApp pendiente`) frente a identidad verificada por WhatsApp.
 
-3. **Reacciones separadas, Comentarios con `@usuario`, Guardados y Comunidad**:
-   - `src/services/reactionsService.ts` separa `likedPlaceIds`, `likedContentIds` y `savedPlaceIds`, alimentando el carrusel **Videos más populares** en `PublicProfileView` y métricas comerciales.
-   - `src/services/mentionsService.ts` + `src/components/common/MentionInput.tsx` habilitan autocompletado de `@usuario` en comentarios y círculos.
-   - `src/components/mobile/SaveDestinationSheet.tsx` permite guardar en *Mis guardados*, *Colecciones personales* y *Círculos*, recordando la acción si se dispara el registro por WhatsApp.
-   - `Guardados` ordena descendentemente por `savedAt` (`getSavedPlacesPage`) con paginación incremental y enlaces directos a *Colecciones*, *Círculos* y *Evidencias*.
+3. **Descubrimiento público, compatibilidad, guardados, búsqueda y comunidad**:
+   - `/api/feed`, `/api/places/:id`, `/api/search`, `/api/categories`, `/api/criteria`, `/api/places/:id/compatibility` conectados al frontend en `src/services/discoveryApiService.ts` y `src/App.tsx`.
+   - Gate real de 3 vistas (`api.consume_visitor_content` + cookie `d10_vs`) con reanudación del contenido tras registrarse.
+   - Rutas personales (`/api/me`, `/api/me/preferences`, `/api/me/collections*`, `/api/comments*`) ejecutadas exclusivamente con Bearer JWT del usuario.
+   - Sin fallback silencioso a fixtures locales en producción: si falta configuración o `api.public_feed` tiene 0 registros publicados, la interfaz muestra un estado claro de configuración o catálogo vacío con botón de reintento (`?demo=1` permanece aislado para demostración local).
 
-4. **D10 Business modular (`src/components/business/*`)**:
-   - Reemplazo del monolito anterior por 9 módulos: `Inicio`, `Mis perfiles`, `Videos`, `Speech`, `Asistente`, `Evidencias`, `Resultados`, `Mi plan` y `Configuración`.
-   - Roles implementados: `owner` (Propietario), `publisher` (Publicador) y `lector` (Lector), con selector de rol DEMO para validar permisos en interfaz.
-   - Separación estricta de cuotas entre espacio organizacional y espacio personal (`Personal Premium` con paridad exacta respecto a `Growth`).
-   - Eliminado todo acceso o botón visible hacia `D10 Admin` desde la app pública y desde `D10 Business` (`?d10_dev_admin=1` exclusivo de desarrollo; `src/components/admin/*` intacto).
+4. **Revisión técnica y editorial de videos (`?test_videos=1`)**:
+   - `src/components/review/VideoReviewView.tsx` + `GET /api/review-videos` prueban los 15 videos iniciales en borrador con YouTube IFrame Player API, registran códigos reales de error (`100`, `101`, `150`, `153`, etc.) y separan la aprobación editorial manual de la disponibilidad técnica sin publicar nada automáticamente.
 
-5. **Rendimiento y Lazy Loading**:
-   - `React.lazy` + `Suspense` en `src/App.tsx` para `BusinessDashboard`, `AdminDashboard`, `VideosStudioSheet`, `D10SpeechSheet`, `SaveDestinationSheet`, `CommunityHubSheet`, `PersonalResultsView`, `PrivateAssistantSheet` y `PlanComparisonSheet`.
+5. **Módulos intactos fuera de alcance**:
+   - `D10 Business` (`src/components/business/*`) y `D10 Admin` (`src/components/admin/*`, accesible solo con `?d10_dev_admin=1`) conservados intactos.
+   - Subsistemas fuera de alcance (WF26 DENUE, FFmpeg/R2 worker, TTS neuronal, asistentes RAG, Stripe, OAuth social) mantenidos sin cambios ni simulaciones ocultas.
 
-## Clasificación transparente de capacidades
+## 2. Migraciones y configuración pendientes de ejecución manual
 
-- **Datos reales en dispositivo (localStorage / IndexedDB)**: preferencias de interfaz y descubrimiento, perfiles de experiencia, sesión visitante/registro demo por WhatsApp, reacciones (`likedPlaceIds`, `likedContentIds`, `savedPlaceIds`), historial de timestamps en Guardados, comentarios, menciones, colecciones, círculos, evidencias y adjuntos, proyectos/SRT de D10 Videos, conversaciones/guiones de D10 Speech, configuración de asistentes privados, consumo de cuotas mensuales y organizaciones/perfiles comerciales.
-- **Datos DEMO simulados (identificados en UI)**: cifras base de catálogo (`views`, `compatibilityAvg`, `baseHearts`), gráfica de tendencia en `D10 Business -> Inicio`, respuestas generativas de D10 Speech y asistente privado, y cambio rápido de plan / rol sin backend ni Stripe.
-- **Integraciones intencionalmente pendientes de backend**: Supabase Auth + Postgres + RLS, Evolution API (WhatsApp OTP real y canal WhatsApp comercial), Cloudflare R2 + cola FFmpeg, LLM real y síntesis de voz neuronal (tope 30%), Stripe y OAuth de publicación/métricas para YouTube / Facebook / Instagram / TikTok.
-- **Verificación en dispositivos físicos pendiente**: pruebas manuales directas en Chrome Android y Safari iOS sobre scroll-snap táctil, Safe Area y teclado virtual en iOS.
+- `/supabase_pending/05_otp_bridge_y_registro_correo.sql` — listo para revisar y ejecutar en Supabase SQL Editor.
+- `/supabase_pending/06_publicar_videos_aprobados_template.sql` — plantilla parametrizada para publicar únicamente videos aprobados tras revisar `?test_videos=1`.
+- `/CONFIGURACION_PENDIENTE.md` — lista de variables de entorno en Vercel, Phone Auth + Send SMS Hook en Supabase y verificación de `WF22`.

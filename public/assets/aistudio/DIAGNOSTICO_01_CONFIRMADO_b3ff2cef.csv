@@ -1,0 +1,10 @@
+esquema,tablas_esperadas,vistas_esperadas,funciones_esperadas,esquema_creado,tablas_actuales,vistas_actuales,funciones_actuales,tablas_con_rls,estado
+accessibility,10,0,1,true,10,0,1,10,COINCIDE
+analytics,5,0,0,true,5,0,0,5,COINCIDE
+api,0,24,17,true,0,24,17,0,COINCIDE
+commerce,19,0,0,true,19,0,0,19,COINCIDE
+content,13,0,0,true,13,0,0,13,COINCIDE
+core,6,0,2,true,6,0,2,6,COINCIDE
+geo,9,0,0,true,9,0,0,9,COINCIDE
+knowledge,4,0,1,true,4,0,1,4,COINCIDE
+private,13,0,1,true,13,0,1,13,COINCIDE
