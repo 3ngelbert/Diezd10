@@ -1,42 +1,47 @@
 # DATA_CONTRACTS — Diezd10
 
-Todos los contratos descritos a continuación operan actualmente sobre `localStorage` e `IndexedDB` del navegador y están tipados para su posterior migración a Postgres / Supabase / Cloudflare R2.
+Diezd10 combina persistencia real en **Supabase (esquema `api` + `core` + `private`)** a través del **Gateway API** para identidad, descubrimiento y biblioteca personal, junto con almacenes locales del navegador para estado de visitante, preferencias locales y herramientas de estudio aún desacopladas (`?demo=1` o módulos locales).
 
-## 1. Claves de persistencia local (`localStorage` & `IndexedDB`)
+## 1. Contratos RPC y Vistas (Gateway <-> Supabase)
 
-| Clave | Servicio | Propósito | Estado / Límite |
+| Contrato | Esquema / Invocador | Propósito | Estado |
 | --- | --- | --- | --- |
-| `d10_visitor_auth_demo_v1` | `visitorAuthService.ts` | Estado de visitante (`viewedContentIds`), perfil demo registrado por WhatsApp (`fullName`, `username`, `whatsappNumber`, `avatarUrl`) | Demo local; límite 3 vistas gratuito |
-| `d10_reactions_v2` (+ espejo `d10_liked_ids` / `d10_saved_ids`) | `reactionsService.ts` | Separación de `likedPlaceIds`, `likedContentIds` y `savedPlaceIds` | Local real en sesión |
+| `api.begin_whatsapp_challenge` | `service_role` (`/api/auth/whatsapp/start`) | Crea reto `D10` con hash de token y hash de navegador (`10 min`) | Activo |
+| `api.confirm_whatsapp_challenge` | `WF22` (`service_role` n8n) | Confirma reto tras recibir mensaje en WhatsApp `524731000399` | Activo (intacto) |
+| `api.whatsapp_challenge_status` | `service_role` (`/status` y `/complete`) | Devuelve `pending`, `confirmed`, `consumed`, `expired` o `invalid` | Activo |
+| `api.issue_whatsapp_otp_ticket` | `service_role` (`/complete`) | Emite boleto de 120s por teléfono/desafío (serializado en migración `07`) | Activo (`05`) / Endurecido (`07`) |
+| `api.store_whatsapp_internal_otp` | `service_role` (`/send-sms-hook`) | Almacena OTP AES-256-GCM + `otp_hash` ligado al boleto activo | Activo (`05`) / Endurecido (`07`) |
+| `api.consume_whatsapp_internal_otp_for_challenge` | `service_role` (`/complete`) | Consume OTP de un solo uso ligado al `challenge_id` exacto (fallback a `consume_whatsapp_internal_otp`) | Migración `07` |
+| `api.complete_whatsapp_identity` | `service_role` (`/complete`) | Vincula `auth.users` con `core.profiles` y `personal_workspace` | Activo |
+| `api.log_whatsapp_auth_event` | `service_role` (`authTelemetry.ts`) | Registra eventos sanitizados sin PII/secretos en `private.whatsapp_auth_events` | Migración `07` |
+| `api.check_username_available` | `service_role` (`/username-available`) | Valida disponibilidad real de `@usuario` en `core.profiles` | Activo (`05`) |
+| `api.consume_visitor_content` | `service_role` (`/api/feed`, `/api/places/:id`) | Aplica gate de 3 contenidos distintos para visitantes (`d10_vs`) | Activo |
+| `api.my_profile`, `api.my_social_profile`, `api.my_personal_workspace` | `authenticated` (Bearer JWT) | Perfil verificado y workspace personal del usuario | Activo |
+
+## 2. Claves de persistencia en navegador (`localStorage` & `IndexedDB`)
+
+| Clave | Servicio | Propósito | Notas de seguridad |
+| --- | --- | --- | --- |
+| `d10_visitor_auth_v2` | `visitorAuthService.ts` | Estado de visitante (`viewedContentIds`), estado de flujo y metadatos no sensibles de reto pendiente (`challengeId`, `username`, `normalizedPhoneMasked`, `expiresAt`) | **Nunca** persiste el token `D10...` ni `whatsappUrl` real en `localStorage` |
+| `d10_reactions_v2` (+ espejo `d10_liked_ids` / `d10_saved_ids`) | `reactionsService.ts` | Separación de `likedPlaceIds`, `likedContentIds` y `savedPlaceIds` | Local + sincronización nube autenticada |
 | `d10_saved_places_meta_v2` | `collectionsCirclesService.ts` | Timestamps `savedAt` para ordenar descendentemente *Guardados recientemente* | Local real |
-| `d10_personal_collections_v1` | `collectionsCirclesService.ts` | Colecciones personales privadas y notas privadas por lugar | Local real |
-| `d10_discovery_circles_v1` | `collectionsCirclesService.ts` | Círculos, miembros `@usuario`, lugares compartidos y comentarios con respuestas | Local real + semilla demo |
+| `d10_personal_collections_v1` | `collectionsCirclesService.ts` | Colecciones personales privadas y notas privadas | Respaldado por `/api/me/collections` autenticado |
+| `d10_discovery_circles_v1` | `collectionsCirclesService.ts` | Círculos, miembros `@usuario`, lugares compartidos y comentarios | Local + semilla demo |
 | `d10_accessibility_evidences_v2` | `collectionsCirclesService.ts` | Evidencias aportadas por consumidores | Local real |
-| `d10_comments_v1` / `d10_comment_reports_v1` | `commentsService.ts` | Comentarios tipados, respuestas, votos útiles, menciones y reportes | Local real |
-| `d10_interface_preferences_v1` / `d10_discovery_preferences_v1` | `preferencesService.ts` | Preferencias de accesibilidad/interfaz (11) y descubrimiento (9 categorías) | Local real |
+| `d10_comments_v1` / `d10_comment_reports_v1` | `commentsService.ts` | Comentarios y reportes | Respaldado por `/api/comments` cuando aplica |
+| `d10_interface_preferences_v1` / `d10_discovery_preferences_v1` | `preferencesService.ts` | Preferencias de interfaz (11) y descubrimiento (9 categorías) | Sincronizado con `/api/me/preferences` |
 | `d10_experience_profiles_v1` (+ `sessionStorage`) | `experienceProfilesService.ts` | Perfiles de experiencia guardados o temporales | Local real |
-| `d10_permissions_quota_v1:<spaceId>` | `permissionsQuotaService.ts` | Consumo mensual idempotente (`counted*DraftIds`, `reserved*`) por `spaceId` | Local real con reinicio por mes |
-| `d10_studio_demo_preview_v1` | `permissionsQuotaService.ts` | Simulación DEMO de plan y asistentes compartidos | Solo DEMO |
-| `d10_videos_studio_v1:<spaceId>` + `IndexedDB: d10_studio_media_db_v1` | `videosStudioService.ts` | Proyectos de video, trim, mezcla, segmentos `.srt` y blobs binarios (videos/adjuntos) | Local real (hasta 120 MB por archivo en navegador) |
-| `d10_speech_studio_v1:<spaceId>` | `speechStudioService.ts` | Hilos de conversación, brief en 8 pasos, guiones y trabajos de voz en off | Hilos/guiones locales; LLM y audio pendientes de API |
-| `d10_private_assistants_v1` / `d10_private_assistant_conv_v1:*` | `privateAssistantsService.ts` | Catálogo de asistentes privados, documentos y accesos compartidos `@usuario` | Conocimiento local; LLM remoto pendiente |
-| `d10_business_workspace_v2` | `businessOrganizationsService.ts` | Organizaciones, perfiles comerciales, sucursales, colaboradores y evidencias B2B | Local real + semilla DEMO |
-| `d10_playback_metrics_v1` | `playbackMetricsService.ts` | Watch time, umbral efectivo, completados y tasa de salto por contenido | Local real |
+| `d10_permissions_quota_v1:<spaceId>` | `permissionsQuotaService.ts` | Consumo mensual idempotente por `spaceId` | Local real |
+| `d10_studio_demo_preview_v1` | `permissionsQuotaService.ts` | Simulación DEMO de plan y asistentes compartidos | Solo `?demo=1` |
+| `d10_videos_studio_v1:<spaceId>` + `IndexedDB: d10_studio_media_db_v1` | `videosStudioService.ts` | Proyectos de video locales, trim, `.srt` y blobs binarios | Local real (hasta 120 MB) |
+| `d10_speech_studio_v1:<spaceId>` | `speechStudioService.ts` | Hilos de conversación, brief en 8 pasos y guiones locales | LLM/audio remotos pendientes |
+| `d10_private_assistants_v1` / `d10_private_assistant_conv_v1:*` | `privateAssistantsService.ts` | Asistentes privados y documentos locales | LLM remoto pendiente |
+| `d10_business_workspace_v2` | `businessOrganizationsService.ts` | Organizaciones, perfiles comerciales y sucursales B2B | Local real + semilla DEMO |
+| `d10_playback_metrics_v1` | `playbackMetricsService.ts` | Watch time, umbral efectivo, completados y tasa de salto | Local real |
 
-## 2. Planes y cuotas (`permissionsQuotaService.ts`)
+## 3. Reglas invariantes de negocio y seguridad
 
-| Plan | Precio MXN/mes | Videos orig./mes | Máx. seg/video | Min totales/mes | Procesadas/mes | Guiones/mes | Voz en off (máx. 30%) | Asistentes privados / Bot | Retención |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| `free` | $0 | 2 | 60 s | 2 min | 2 | 2 | 0 (no incluido) | Solo compartidos autorizados | 1 mes |
-| `essential` | $350 | 8 | 180 s | 20 min | 16 | 16 | 2 (6 min) | Solo compartidos autorizados | 3 meses |
-| `business` | $600 | 16 | 180 s | 45 min | 32 | 32 | 4 (14 min) | Multiperfil + roles + Evidencias | 6 meses |
-| `growth` | $3,200 | 24 | 180 s | 90 min | 48 | 60 | 7 (27 min) | 3 asistentes · 200 cons./mes · 2,000 cont. · 500 camp. · 1,500 resp. | 6 meses |
-| `personal_premium` | $3,200 | 24 | 180 s | 90 min | 48 | 60 | 7 (27 min) | Paridad exacta con `growth` para espacio personal | 6 meses |
-
-## 3. Reglas invariantes de negocio implementadas
-
-1. **Idempotencia de cuotas**: Reabrir un borrador existente en `VIDEOS` o `SPEECH` no vuelve a consumir cuota (`countedOriginalDraftIds`, `countedProcessedDraftIds`, `countedScriptIds`, `countedVoiceoverScriptIds`).
-2. **Separación cuenta personal vs organización**: Cada espacio utiliza su propio `spaceId` (`personal-<userId>` vs `org-<orgId>`).
-3. **Destinos independientes al guardar**: Marcar o desmarcar una colección privada en `SaveDestinationSheet` no modifica los círculos, y viceversa.
-4. **Reclamo sin duplicación**: Reclamar un perfil del catálogo en `BusinessProfilesView` enlaza `linkedCatalogPlaceId` sobre el registro administrado sin duplicar identidad en catálogo.
-5. **Integraciones externas explícitamente desacopladas**: Ninguna clave privada ni llamada directa a Stripe, Evolution API, FFmpeg, LLM ni OAuth YouTube/Meta/TikTok se ejecuta desde el cliente.
+1. **Sin secretos en cliente**: Ninguna variable `VITE_*` contiene `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SEND_SMS_HOOK_SECRET` ni `D10_SESSION_SECRET`.
+2. **Idempotencia de autenticación**: Múltiples llamadas simultáneas a `POST /api/auth/whatsapp/complete` para el mismo `(challengeId, browserHash)` se deduplican tanto en cliente como en Gateway y se serializan en SQL (migración `07`).
+3. **Separación correo vs WhatsApp**: Las cuentas con correo sin confirmar WhatsApp nunca reciben `whatsapp_verified_at`.
+4. **Integraciones externas desacopladas**: Ninguna llamada directa a Stripe, Evolution API, FFmpeg o LLMs se ejecuta desde el cliente.

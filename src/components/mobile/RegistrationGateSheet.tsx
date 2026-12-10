@@ -5,6 +5,7 @@ import {
   checkUsernameAvailabilityRemote,
   completeWhatsAppAuth,
   createActivationReference,
+  getInMemoryWhatsAppUrl,
   isDemoPreviewMode,
   PendingWhatsAppRegistration,
   pollWhatsAppStatus,
@@ -43,12 +44,13 @@ interface RegistrationGateSheetProps {
 const STATE_LABELS: Record<WhatsAppAuthState, string> = {
   visitor: 'Acceso a Diezd10',
   initiated: 'Iniciando verificación',
-  'awaiting-whatsapp': 'Esperando confirmación en WhatsApp',
-  'identity-confirmed': 'Número confirmado',
-  'establishing-session': 'Iniciando sesión segura',
-  completed: 'Sesión activa',
-  expired: 'Enlace vencido',
-  error: 'Requiere atención',
+  'awaiting-whatsapp': 'Esperando mensaje de WhatsApp',
+  'identity-confirmed': 'WhatsApp confirmado',
+  'establishing-session': 'Completando autenticación',
+  'creating-profile': 'Creando perfil',
+  completed: 'Sesión iniciada',
+  expired: 'Verificación expirada',
+  error: 'Error de autenticación',
 };
 
 const COUNTRY_PREFIXES = [
@@ -122,29 +124,48 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
+  const [pollNotice, setPollNotice] = useState<string | null>(null);
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
   const completingChallengeRef = useRef<string | null>(null);
+  const isPollingRef = useRef(false);
+  const pollErrorCountRef = useRef(0);
 
-  const clearTimers = () => {
+  // Keep latest props in refs so polling & completion callbacks never tear down on parent re-renders
+  const sessionRef = useRef(session);
+  const onUpdateSessionRef = useRef(onUpdateSession);
+  const onCloseRef = useRef(onClose);
+  const onNotifyRef = useRef(onNotify);
+  sessionRef.current = session;
+  onUpdateSessionRef.current = onUpdateSession;
+  onCloseRef.current = onClose;
+  onNotifyRef.current = onNotify;
+
+  const clearTimers = useCallback(() => {
     transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
     transitionTimersRef.current = [];
-  };
+  }, []);
 
   useEffect(() => {
     if (!open) {
       clearTimers();
-      completingChallengeRef.current = null;
+      setPollNotice(null);
+      pollErrorCountRef.current = 0;
       return;
     }
     setFormError(null);
     setEmailNotice(null);
+    const pendingSnap = sessionRef.current.pending;
+    if (pendingSnap) {
+      if (pendingSnap.fullName) setFullName((prev) => prev || pendingSnap.fullName);
+      if (pendingSnap.username) setUsername((prev) => prev || pendingSnap.username);
+    }
     const t = window.setTimeout(() => closeBtnRef.current?.focus(), 20);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -152,11 +173,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       window.clearTimeout(t);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, clearTimers]);
 
   useEffect(() => {
     return () => clearTimers();
-  }, []);
+  }, [clearTimers]);
 
   const usernameCheck = useMemo(() => checkUsernameAvailability(username), [username]);
 
@@ -195,40 +216,60 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     async (challengeId: string, pendingSnapshot: PendingWhatsAppRegistration) => {
       if (completingChallengeRef.current === challengeId) return;
       completingChallengeRef.current = challengeId;
+      clearTimers();
+      setPollNotice(null);
 
-      onUpdateSession({
-        ...session,
+      onUpdateSessionRef.current({
+        ...sessionRef.current,
         authState: 'identity-confirmed',
         pending: pendingSnapshot,
         lastError: null,
       });
 
       const establishingTimer = window.setTimeout(() => {
-        onUpdateSession({
-          ...session,
+        if (completingChallengeRef.current !== challengeId) return;
+        onUpdateSessionRef.current({
+          ...sessionRef.current,
           authState: 'establishing-session',
           pending: pendingSnapshot,
           lastError: null,
         });
-      }, 300);
-      transitionTimersRef.current.push(establishingTimer);
+      }, 250);
+      const creatingProfileTimer = window.setTimeout(() => {
+        if (completingChallengeRef.current !== challengeId) return;
+        onUpdateSessionRef.current({
+          ...sessionRef.current,
+          authState: 'creating-profile',
+          pending: pendingSnapshot,
+          lastError: null,
+        });
+      }, 1500);
+      transitionTimersRef.current.push(establishingTimer, creatingProfileTimer);
 
       const res = await completeWhatsAppAuth(challengeId);
       window.clearTimeout(establishingTimer);
+      window.clearTimeout(creatingProfileTimer);
 
       if (!res.ok || !res.data) {
         completingChallengeRef.current = null;
         const msg =
           res.error?.message ||
           'No se pudo establecer la sesión en Supabase después de confirmar WhatsApp.';
-        onUpdateSession({
-          ...session,
+        onUpdateSessionRef.current({
+          ...sessionRef.current,
           authState: res.error?.code === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
           pending: pendingSnapshot,
           lastError: msg,
         });
         return;
       }
+
+      onUpdateSessionRef.current({
+        ...sessionRef.current,
+        authState: 'creating-profile',
+        pending: pendingSnapshot,
+        lastError: null,
+      });
 
       const hydrated = await restoreRealAuthSession();
       const user =
@@ -253,51 +294,100 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
           pendingSnapshot.fullName
         );
 
-      onUpdateSession({
-        viewedContentIds: session.viewedContentIds,
+      completingChallengeRef.current = null;
+      onUpdateSessionRef.current({
+        viewedContentIds: sessionRef.current.viewedContentIds,
         authState: 'completed',
         user,
         pending: null,
         lastError: null,
       });
-      onNotify?.(`Bienvenido @${user?.username || pendingSnapshot.username}. Sesión verificada por WhatsApp.`);
+      onNotifyRef.current?.(
+        `Bienvenido @${user?.username || pendingSnapshot.username}. Sesión verificada por WhatsApp.`
+      );
     },
-    [session, onUpdateSession, onNotify]
+    [clearTimers]
   );
 
   const checkPendingStatusOnce = useCallback(async () => {
-    const pending = session.pending;
-    if (demoMode || !pending?.challengeId || session.authState !== 'awaiting-whatsapp') return;
-
-    const statusRes = await pollWhatsAppStatus(pending.challengeId);
-    if (!statusRes.ok || !statusRes.data) return;
-
-    const st = statusRes.data.status;
-    if (st === 'confirmed') {
-      await finishRealWhatsAppSession(pending.challengeId, pending);
-    } else if (st === 'expired') {
-      onUpdateSession({
-        ...session,
-        authState: 'expired',
-        lastError: 'El código de verificación expiró (10 minutos). Genera un nuevo enlace.',
-      });
-    } else if (st === 'invalid' || st === 'consumed') {
-      onUpdateSession({
-        ...session,
-        authState: 'error',
-        lastError:
-          st === 'consumed'
-            ? 'Este enlace ya fue utilizado.'
-            : 'No pudimos validar esta solicitud desde este navegador. Inicia nuevamente.',
-      });
-    }
-  }, [demoMode, session, onUpdateSession, finishRealWhatsAppSession]);
-
-  // Automatic poll + instant re-check when returning from WhatsApp app (focus / visibilitychange)
-  useEffect(() => {
-    if (!open || demoMode || session.authState !== 'awaiting-whatsapp' || !session.pending?.challengeId) {
+    const activeSession = sessionRef.current;
+    const pending = activeSession.pending;
+    if (
+      demoMode ||
+      !pending?.challengeId ||
+      activeSession.authState !== 'awaiting-whatsapp' ||
+      isPollingRef.current ||
+      completingChallengeRef.current === pending.challengeId
+    ) {
       return;
     }
+
+    isPollingRef.current = true;
+    try {
+      const statusRes = await pollWhatsAppStatus(pending.challengeId);
+      if (!statusRes.ok || !statusRes.data) {
+        pollErrorCountRef.current += 1;
+        if (statusRes.status === 400 || statusRes.status === 403 || statusRes.status === 404) {
+          onUpdateSessionRef.current({
+            ...sessionRef.current,
+            authState: 'error',
+            lastError:
+              statusRes.error?.message ||
+              'No se pudo validar el estado de tu verificación en el servidor.',
+          });
+          return;
+        }
+        if (pollErrorCountRef.current >= 2) {
+          setPollNotice(
+            statusRes.error?.message ||
+              'Conexión intermitente al comprobar WhatsApp. Seguimos reintentando automáticamente…'
+          );
+        }
+        return;
+      }
+
+      pollErrorCountRef.current = 0;
+      setPollNotice(null);
+
+      const st = statusRes.data.status;
+      if (st === 'confirmed') {
+        await finishRealWhatsAppSession(pending.challengeId, pending);
+      } else if (st === 'expired') {
+        onUpdateSessionRef.current({
+          ...sessionRef.current,
+          authState: 'expired',
+          lastError: 'El código de verificación expiró (10 minutos). Genera un nuevo enlace.',
+        });
+      } else if (st === 'invalid' || st === 'consumed') {
+        const message =
+          st === 'consumed'
+            ? 'Este enlace ya fue utilizado.'
+            : statusRes.data.reason === 'BROWSER_COOKIE_MISSING'
+              ? 'No se conservó la cookie de verificación en este navegador (posible bloqueo de cookies o pestaña privada). Genera un nuevo enlace para continuar.'
+              : 'No pudimos validar esta solicitud desde este navegador. Inicia nuevamente.';
+        onUpdateSessionRef.current({
+          ...sessionRef.current,
+          authState: 'error',
+          lastError: message,
+        });
+      }
+    } finally {
+      isPollingRef.current = false;
+    }
+  }, [demoMode, finishRealWhatsAppSession]);
+
+  // Automatic poll + instant re-check when returning from WhatsApp app (focus / visibilitychange / pageshow)
+  useEffect(() => {
+    if (
+      !open ||
+      demoMode ||
+      session.authState !== 'awaiting-whatsapp' ||
+      !session.pending?.challengeId
+    ) {
+      return;
+    }
+
+    void checkPendingStatusOnce();
 
     const intervalId = window.setInterval(() => {
       void checkPendingStatusOnce();
@@ -310,10 +400,12 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     };
 
     window.addEventListener('focus', onReturnFocus);
+    window.addEventListener('pageshow', onReturnFocus);
     document.addEventListener('visibilitychange', onReturnFocus);
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener('focus', onReturnFocus);
+      window.removeEventListener('pageshow', onReturnFocus);
       document.removeEventListener('visibilitychange', onReturnFocus);
     };
   }, [open, demoMode, session.authState, session.pending?.challengeId, checkPendingStatusOnce]);
@@ -462,6 +554,14 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     await checkPendingStatusOnce();
     setBusy(false);
   };
+
+  const handleRetryCompleteSession = async () => {
+    if (!pending?.challengeId) return;
+    await finishRealWhatsAppSession(pending.challengeId, pending);
+  };
+
+  const effectiveWhatsappUrl =
+    pending?.whatsappUrl || getInMemoryWhatsAppUrl(pending?.challengeId) || '';
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -715,7 +815,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
               {currentState === 'error' && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/30 p-3 space-y-1.5"
+                  className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/30 p-3 space-y-2"
                 >
                   <p className="font-headline text-[13.5px] font-bold text-[#991B1B]">
                     No se pudo completar la verificación
@@ -724,6 +824,18 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                     {session.lastError ||
                       'Revisa tus datos o configuración e inténtalo de nuevo.'}
                   </p>
+                  {pending?.challengeId &&
+                    !session.lastError?.includes('utilizado') &&
+                    !session.lastError?.includes('cookie') &&
+                    !session.lastError?.includes('mismo navegador') && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryCompleteSession()}
+                        className="px-3 py-1.5 rounded-lg bg-[#991B1B] text-white text-[12px] font-semibold hover:bg-[#7F1D1D]"
+                      >
+                        Reintentar iniciar sesión
+                      </button>
+                    )}
                 </div>
               )}
 
@@ -846,28 +958,45 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                   <div className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-headline text-[14px] font-bold text-[#121214]">
-                        Envía el mensaje en WhatsApp
+                        {effectiveWhatsappUrl
+                          ? 'Envía el mensaje en WhatsApp'
+                          : 'Verificación pendiente en curso'}
                       </span>
                       <span className="font-mono text-[11px] font-semibold text-[#065F46] bg-[#ECFDF5] px-2 py-0.5 rounded">
                         @{pending.username}
                       </span>
                     </div>
-                    <p className="font-body text-[12.5px] text-[#5E5E66]">
-                      Toca el botón verde para abrir WhatsApp desde tu número{' '}
-                      <strong>{pending.normalizedPhoneMasked || pending.whatsappNumber}</strong> y envía el mensaje preparado sin modificar el código.
-                    </p>
+                    {effectiveWhatsappUrl ? (
+                      <>
+                        <p className="font-body text-[12.5px] text-[#5E5E66]">
+                          Toca el botón verde para abrir WhatsApp desde tu número{' '}
+                          <strong>{pending.normalizedPhoneMasked || pending.whatsappNumber}</strong> y envía el mensaje preparado sin modificar el código.
+                        </p>
 
-                    <a
-                      href={pending.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-3 px-4 rounded-xl bg-[#128C7E] text-white font-body text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0F766E]"
-                    >
-                      <span>Abrir WhatsApp y enviar mensaje</span>
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        open_in_new
-                      </span>
-                    </a>
+                        <a
+                          href={effectiveWhatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-3 px-4 rounded-xl bg-[#128C7E] text-white font-body text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0F766E]"
+                        >
+                          <span>Abrir WhatsApp y enviar mensaje</span>
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                        </a>
+                      </>
+                    ) : (
+                      <p className="font-body text-[12.5px] text-[#5E5E66]">
+                        Recuperamos tu verificación pendiente para{' '}
+                        <strong>{pending.normalizedPhoneMasked || `@${pending.username}`}</strong>. Si ya enviaste el mensaje en WhatsApp, espera unos segundos o toca «Comprobar verificación». Si aún no lo envías, genera un enlace nuevo.
+                      </p>
+                    )}
+
+                    {pollNotice && (
+                      <p className="font-body text-[11.5px] font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#F59E0B]/30 rounded-lg px-2.5 py-1.5">
+                        {pollNotice}
+                      </p>
+                    )}
 
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <button
@@ -883,7 +1012,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                         onClick={handleRetryFromForm}
                         className="py-2.5 px-3 rounded-xl text-[12px] font-semibold text-[#52525B] hover:bg-white"
                       >
-                        Editar datos
+                        {effectiveWhatsappUrl ? 'Editar datos' : 'Nuevo enlace'}
                       </button>
                     </div>
                   </div>
@@ -906,7 +1035,8 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
               )}
 
               {(currentState === 'identity-confirmed' ||
-                currentState === 'establishing-session') && (
+                currentState === 'establishing-session' ||
+                currentState === 'creating-profile') && (
                 <div className="rounded-2xl border border-[#ECFDF5] bg-[#ECFDF5] p-4 text-center space-y-1.5">
                   <p className="font-headline text-[15px] font-bold text-[#065F46]">
                     {STATE_LABELS[currentState]}
@@ -914,7 +1044,9 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                   <p className="font-body text-[12.5px] text-[#065F46]">
                     {currentState === 'identity-confirmed'
                       ? 'Confirmación recibida. Preparando tu sesión en Supabase…'
-                      : 'Completando inicio de sesión y vinculando tu perfil Diezd10…'}
+                      : currentState === 'establishing-session'
+                        ? 'Completando autenticación segura con Supabase Auth…'
+                        : 'Creando y verificando tu perfil Diezd10…'}
                   </p>
                 </div>
               )}

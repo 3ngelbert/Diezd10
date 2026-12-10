@@ -63,10 +63,12 @@ import {
   toNavigationDiscoveryPreferences,
 } from './services/preferencesService';
 import {
+  completeWhatsAppAuth,
   evaluateContentAccess,
   isDemoPreviewMode,
   isVisitorRegistered,
   loadVisitorSession,
+  pollWhatsAppStatus,
   restoreRealAuthSession,
   saveVisitorSession,
   serverSessionToRegisteredUser,
@@ -409,6 +411,7 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const prefsSyncTimerRef = useRef<number | null>(null);
   const hydratingCloudRef = useRef(false);
+  const hydratePromiseRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     saveInterfacePreferences(interfacePrefs);
@@ -525,70 +528,80 @@ export default function App() {
 
   const hydrateCloudAccountState = useCallback(async () => {
     if (demoMode) return;
-    hydratingCloudRef.current = true;
-    try {
-      const [{ me, preferences, collections }, criteriaCatalog] = await Promise.all([
-        loadPersonalCloudState(),
-        fetchCriteriaCloud(),
-      ]);
+    if (hydratePromiseRef.current) {
+      return hydratePromiseRef.current;
+    }
 
-      if (me) {
-        setPersonalWorkspacePlanLabel(formatPlanLabel(me.personalWorkspace?.plan_code));
-        if (me.socialProfile) {
-          setSocialPrivacy({
-            discoverByPhone: Boolean(me.socialProfile.discover_by_phone),
-            allowWhatsAppContact: Boolean(me.socialProfile.allow_whatsapp_contact),
-          });
+    const run = async () => {
+      hydratingCloudRef.current = true;
+      try {
+        const [{ me, preferences, collections }, criteriaCatalog] = await Promise.all([
+          loadPersonalCloudState(),
+          fetchCriteriaCloud(),
+        ]);
+
+        if (me) {
+          setPersonalWorkspacePlanLabel(formatPlanLabel(me.personalWorkspace?.plan_code));
+          if (me.socialProfile) {
+            setSocialPrivacy({
+              discoverByPhone: Boolean(me.socialProfile.discover_by_phone),
+              allowWhatsAppContact: Boolean(me.socialProfile.allow_whatsapp_contact),
+            });
+          }
         }
-      }
 
-      if (preferences?.appSettings) {
-        const s = preferences.appSettings;
-        setInterfacePrefs((prev) => ({
-          ...prev,
-          autoplay: s.autoplay,
-          subtitles: s.captions,
-          audioDescription: s.audio_description,
-          assistantOutputMode: s.preferred_response,
-        }));
-      }
-
-      if (preferences?.requirements && criteriaCatalog.length > 0) {
-        const patch = mapDbRequirementsToFrontendPrefs(preferences.requirements, criteriaCatalog);
-        const cleanEntries = Object.entries(patch).filter(
-          (entry): entry is [string, PreferenceLevel] => entry[1] !== undefined
-        );
-        if (cleanEntries.length > 0) {
-          setPersonalDiscoveryPrefs((prev) => ({
+        if (preferences?.appSettings) {
+          const s = preferences.appSettings;
+          setInterfacePrefs((prev) => ({
             ...prev,
-            ...Object.fromEntries(cleanEntries),
+            autoplay: s.autoplay,
+            subtitles: s.captions,
+            audioDescription: s.audio_description,
+            assistantOutputMode: s.preferred_response,
           }));
         }
-      }
 
-      if (collections) {
-        const cols = collections.collections || [];
-        const items = collections.items || [];
-        setCloudCollections(cols);
-        setCloudItems(items);
-        const savedPlaceIds = Array.from(
-          new Set(items.map((i) => i.place_id).filter((id): id is string => Boolean(id)))
-        );
-        setReactions((prev) => {
-          const nextState: ReactionsState = {
-            ...prev,
-            savedPlaceIds,
-            updatedAt: new Date().toISOString(),
-          };
-          saveReactionsState(nextState);
-          return nextState;
-        });
+        if (preferences?.requirements && criteriaCatalog.length > 0) {
+          const patch = mapDbRequirementsToFrontendPrefs(preferences.requirements, criteriaCatalog);
+          const cleanEntries = Object.entries(patch).filter(
+            (entry): entry is [string, PreferenceLevel] => entry[1] !== undefined
+          );
+          if (cleanEntries.length > 0) {
+            setPersonalDiscoveryPrefs((prev) => ({
+              ...prev,
+              ...Object.fromEntries(cleanEntries),
+            }));
+          }
+        }
+
+        if (collections) {
+          const cols = collections.collections || [];
+          const items = collections.items || [];
+          setCloudCollections(cols);
+          setCloudItems(items);
+          const savedPlaceIds = Array.from(
+            new Set(items.map((i) => i.place_id).filter((id): id is string => Boolean(id)))
+          );
+          setReactions((prev) => {
+            const nextState: ReactionsState = {
+              ...prev,
+              savedPlaceIds,
+              updatedAt: new Date().toISOString(),
+            };
+            saveReactionsState(nextState);
+            return nextState;
+          });
+        }
+      } finally {
+        window.setTimeout(() => {
+          hydratingCloudRef.current = false;
+        }, 100);
+        hydratePromiseRef.current = null;
       }
-    } finally {
-      window.setTimeout(() => {
-        hydratingCloudRef.current = false;
-      }, 100);
-    }
+    };
+
+    hydratePromiseRef.current = run();
+    return hydratePromiseRef.current;
   }, [demoMode]);
 
   const loadRealFeedAtCursor = useCallback(
@@ -662,7 +675,7 @@ export default function App() {
     [demoMode, mergeRealPlaces, showToast]
   );
 
-  // Initial Real Backend Bootstrap: Auth session restore + real Feed load + Auth listener
+  // Initial Real Backend Bootstrap: Auth session restore + pending WhatsApp recovery + real Feed load + Auth listener
   useEffect(() => {
     if (demoMode || videoReviewActive) return;
     let active = true;
@@ -671,6 +684,7 @@ export default function App() {
       try {
         const restored = await restoreRealAuthSession();
         if (!active) return;
+
         if (restored.user) {
           setVisitorSession((prev) => ({
             ...prev,
@@ -680,7 +694,106 @@ export default function App() {
             lastError: null,
           }));
           await hydrateCloudAccountState();
+        } else {
+          // Recover active WhatsApp verification after mobile app switch / tab reload
+          const savedVisitor = loadVisitorSession();
+          const pendingChallengeId = savedVisitor.pending?.challengeId;
+          if (pendingChallengeId && savedVisitor.authState === 'awaiting-whatsapp') {
+            const statusRes = await pollWhatsAppStatus(pendingChallengeId);
+            if (!active) return;
+
+            if (statusRes.ok && statusRes.data?.status === 'confirmed') {
+              setVisitorSession((prev) => ({
+                ...prev,
+                authState: 'establishing-session',
+                pending: savedVisitor.pending,
+                lastError: null,
+              }));
+              const compRes = await completeWhatsAppAuth(pendingChallengeId);
+              if (!active) return;
+
+              if (compRes.ok && compRes.data) {
+                const hydrated = await restoreRealAuthSession();
+                if (!active) return;
+                const recoveredUser =
+                  hydrated.user ||
+                  serverSessionToRegisteredUser(
+                    {
+                      authenticated: true,
+                      userId: compRes.data.session.user.id,
+                      email: null,
+                      emailVerified: false,
+                      whatsappVerified: true,
+                      profile: compRes.data.profile,
+                      socialProfile: compRes.data.socialProfile,
+                      personalWorkspace: compRes.data.personalWorkspaceId
+                        ? {
+                            workspace_id: compRes.data.personalWorkspaceId,
+                            plan_code: 'personal_free',
+                            status: 'active',
+                          }
+                        : null,
+                    },
+                    savedVisitor.pending?.fullName
+                  );
+                setVisitorSession((prev) => ({
+                  ...prev,
+                  authState: 'completed',
+                  user: recoveredUser,
+                  pending: null,
+                  lastError: null,
+                }));
+                setRegistrationGate((prev) => ({ ...prev, open: false }));
+                await hydrateCloudAccountState();
+                showToast(
+                  `Bienvenido @${recoveredUser?.username || savedVisitor.pending?.username || 'diezd10'}. Sesión verificada por WhatsApp.`
+                );
+              } else {
+                setVisitorSession((prev) => ({
+                  ...prev,
+                  authState: compRes.error?.code === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
+                  pending: savedVisitor.pending,
+                  lastError:
+                    compRes.error?.message ||
+                    'No se pudo completar tu sesión después de confirmar WhatsApp.',
+                }));
+                setRegistrationGate({ open: true, reason: 'manual' });
+              }
+            } else if (statusRes.ok && statusRes.data?.status === 'pending') {
+              setRegistrationGate({ open: true, reason: 'manual' });
+            } else if (statusRes.ok && statusRes.data?.status === 'expired') {
+              setVisitorSession((prev) => ({
+                ...prev,
+                authState: 'expired',
+                pending: savedVisitor.pending,
+                lastError: 'El código de verificación expiró (10 minutos). Genera un nuevo enlace.',
+              }));
+              setRegistrationGate({ open: true, reason: 'manual' });
+            } else if (
+              statusRes.ok &&
+              (statusRes.data?.status === 'invalid' || statusRes.data?.status === 'consumed')
+            ) {
+              if (statusRes.data.reason === 'BROWSER_COOKIE_MISSING') {
+                setVisitorSession((prev) => ({
+                  ...prev,
+                  authState: 'error',
+                  pending: savedVisitor.pending,
+                  lastError:
+                    'No se conservó la cookie de verificación en este navegador (posible bloqueo de cookies o pestaña privada). Genera un nuevo enlace para continuar.',
+                }));
+                setRegistrationGate({ open: true, reason: 'manual' });
+              } else {
+                setVisitorSession((prev) => ({
+                  ...prev,
+                  authState: 'visitor',
+                  pending: null,
+                  lastError: null,
+                }));
+              }
+            }
+          }
         }
+
         await loadRealFeedAtCursor(0, { replaceNav: true });
       } catch (err) {
         if (!active) return;
@@ -714,13 +827,21 @@ export default function App() {
             setCloudCollections([]);
             setCloudItems([]);
             setPersonalWorkspacePlanLabel(undefined);
-            setVisitorSession((prev) => ({
-              ...prev,
-              authState: 'visitor',
-              user: null,
-              pending: null,
-              lastError: null,
-            }));
+            setVisitorSession((prev) => {
+              if (prev.authState === 'error' || prev.authState === 'awaiting-whatsapp') {
+                return {
+                  ...prev,
+                  user: null,
+                };
+              }
+              return {
+                ...prev,
+                authState: 'visitor',
+                user: null,
+                pending: null,
+                lastError: null,
+              };
+            });
           }
         })
       : { data: { subscription: null } };
@@ -729,7 +850,7 @@ export default function App() {
       active = false;
       subscription?.subscription?.unsubscribe();
     };
-  }, [demoMode, videoReviewActive, hydrateCloudAccountState, loadRealFeedAtCursor]);
+  }, [demoMode, videoReviewActive, hydrateCloudAccountState, loadRealFeedAtCursor, showToast]);
 
   const activeExperienceProfile = useMemo(
     () =>
@@ -1309,6 +1430,18 @@ export default function App() {
     [pendingAuthAction, demoMode, hydrateCloudAccountState, loadRealFeedAtCursor, mergeRealPlaces]
   );
 
+  const handleVisitorSessionPropChange = useCallback(
+    (next: VisitorSessionSnapshot) => {
+      void handleUpdateVisitorSession(next);
+    },
+    [handleUpdateVisitorSession]
+  );
+
+  const handleCloseRegistrationGate = useCallback(() => {
+    setRegistrationGate((prev) => ({ ...prev, open: false }));
+    setPendingAuthAction(null);
+  }, []);
+
   const handleSignOutReal = useCallback(async () => {
     await signOutRealAuth();
     setCloudCollections([]);
@@ -1652,13 +1785,8 @@ export default function App() {
                   open={registrationGate.open}
                   reason={registrationGate.reason}
                   session={visitorSession}
-                  onUpdateSession={(next) => {
-                    void handleUpdateVisitorSession(next);
-                  }}
-                  onClose={() => {
-                    setRegistrationGate((prev) => ({ ...prev, open: false }));
-                    setPendingAuthAction(null);
-                  }}
+                  onUpdateSession={handleVisitorSessionPropChange}
+                  onClose={handleCloseRegistrationGate}
                   onNotify={showToast}
                 />
 

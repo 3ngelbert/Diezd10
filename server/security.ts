@@ -160,6 +160,14 @@ export function isHttpsRequest(req: Request): boolean {
   return typeof origin === 'string' && origin.startsWith('https://');
 }
 
+export function isCrossSiteIframeRequest(req: Request): boolean {
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+  if (fetchSite === 'cross-site' || fetchDest === 'iframe') return true;
+  return host.endsWith('.run.app') || host.endsWith('.googleusercontent.com');
+}
+
 export function appendSetCookie(
   res: Response,
   name: string,
@@ -167,6 +175,7 @@ export function appendSetCookie(
   options: {
     maxAgeSeconds: number;
     secure: boolean;
+    crossSiteIframe?: boolean;
   }
 ): void {
   const parts = [
@@ -176,7 +185,12 @@ export function appendSetCookie(
     'HttpOnly',
   ];
   if (options.secure) {
-    parts.push('Secure', 'SameSite=None', 'Partitioned');
+    parts.push('Secure');
+    if (options.crossSiteIframe) {
+      parts.push('SameSite=None', 'Partitioned');
+    } else {
+      parts.push('SameSite=Lax');
+    }
   } else {
     parts.push('SameSite=Lax');
   }
@@ -223,9 +237,16 @@ export function decryptOtpFromDb(payload: string, secret: string): string | null
   }
 }
 
+export function constantTimeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 /**
  * Verifies Standard Webhooks signature emitted by Supabase Auth Send SMS Hook.
- * Supports `v1,whsec_<base64>` and plain `<secret>` formats safely.
+ * Supports `v1,whsec_<base64>`, `whsec_<base64>`, and raw `<secret>` formats safely.
  */
 export function verifyStandardWebhookSignature(params: {
   rawBody: string;
@@ -260,11 +281,11 @@ export function verifyStandardWebhookSignature(params: {
     .filter(Boolean);
 
   for (const candidate of candidates) {
-    const [, sigValue] = candidate.includes(',') ? candidate.split(',', 2) : ['v1', candidate];
-    if (!sigValue) continue;
-    const a = Buffer.from(sigValue, 'utf8');
-    const b = Buffer.from(expectedSig, 'utf8');
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+    const [version, sigValue] = candidate.includes(',')
+      ? candidate.split(',', 2)
+      : ['v1', candidate];
+    if (version !== 'v1' || !sigValue) continue;
+    if (constantTimeStringEqual(sigValue, expectedSig)) {
       return true;
     }
   }

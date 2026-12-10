@@ -7,6 +7,7 @@ export type WhatsAppAuthState =
   | 'awaiting-whatsapp'
   | 'identity-confirmed'
   | 'establishing-session'
+  | 'creating-profile'
   | 'completed'
   | 'expired'
   | 'error';
@@ -86,6 +87,16 @@ export const FREE_VISITOR_CONTENT_LIMIT = 3;
 
 const VISITOR_STORAGE_KEY = 'd10_visitor_auth_v2';
 const DEMO_WHATSAPP_RECEIVER = '524731000399';
+const inMemoryWhatsappUrls = new Map<string, string>();
+const inFlightCompleteRequests = new Map<
+  string,
+  ReturnType<typeof executeCompleteWhatsAppAuth>
+>();
+
+export function getInMemoryWhatsAppUrl(challengeId?: string): string | null {
+  if (!challengeId) return null;
+  return inMemoryWhatsappUrls.get(challengeId) || null;
+}
 
 const RESERVED_USERNAMES = new Set([
   'admin',
@@ -252,23 +263,37 @@ export function loadVisitorSession(): VisitorSessionSnapshot {
     const raw = localStorage.getItem(VISITOR_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<VisitorSessionSnapshot>;
-      // Only restore pending challenge metadata safely if it hasn't expired
       const pending =
         parsed.pending &&
         parsed.pending.expiresAt &&
         Date.parse(parsed.pending.expiresAt) > Date.now()
-          ? parsed.pending
+          ? {
+              ...parsed.pending,
+              whatsappUrl: parsed.pending.challengeId
+                ? inMemoryWhatsappUrls.get(parsed.pending.challengeId) || ''
+                : parsed.pending.whatsappUrl || '',
+            }
           : null;
+      const resumablePendingStates: WhatsAppAuthState[] = [
+        'awaiting-whatsapp',
+        'identity-confirmed',
+        'establishing-session',
+        'creating-profile',
+      ];
+      const isResumablePending =
+        Boolean(pending) &&
+        Boolean(parsed.authState && resumablePendingStates.includes(parsed.authState));
       return {
         viewedContentIds: Array.isArray(parsed.viewedContentIds)
           ? parsed.viewedContentIds
           : [],
-        authState:
-          parsed.authState === 'awaiting-whatsapp' && pending
-            ? 'awaiting-whatsapp'
-            : parsed.authState === 'completed' && parsed.user?.authMode === 'demo-decoupled' && isDemoPreviewMode()
-              ? 'completed'
-              : 'visitor',
+        authState: isResumablePending
+          ? 'awaiting-whatsapp'
+          : parsed.authState === 'completed' &&
+              parsed.user?.authMode === 'demo-decoupled' &&
+              isDemoPreviewMode()
+            ? 'completed'
+            : 'visitor',
         user:
           parsed.user?.authMode === 'demo-decoupled' && isDemoPreviewMode()
             ? parsed.user
@@ -291,7 +316,29 @@ export function loadVisitorSession(): VisitorSessionSnapshot {
 
 export function saveVisitorSession(snapshot: VisitorSessionSnapshot): void {
   try {
-    localStorage.setItem(VISITOR_STORAGE_KEY, JSON.stringify(snapshot));
+    // Never persist the raw verification token / wa.me URL in localStorage for real challenges
+    const sanitizedPending: PendingWhatsAppRegistration | null = snapshot.pending
+      ? snapshot.pending.challengeId
+        ? {
+            challengeId: snapshot.pending.challengeId,
+            fullName: snapshot.pending.fullName,
+            whatsappNumber: snapshot.pending.normalizedPhoneMasked || '',
+            normalizedPhoneMasked: snapshot.pending.normalizedPhoneMasked,
+            username: snapshot.pending.username,
+            startedAt: snapshot.pending.startedAt,
+            expiresAt: snapshot.pending.expiresAt,
+            whatsappUrl: '',
+          }
+        : snapshot.pending
+      : null;
+
+    localStorage.setItem(
+      VISITOR_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        pending: sanitizedPending,
+      })
+    );
   } catch {
     // ignore storage errors
   }
@@ -348,7 +395,7 @@ export async function startWhatsAppAuth(params: {
   phone: string;
   username: string;
 }) {
-  return gatewayRequest<{
+  const res = await gatewayRequest<{
     challengeId: string;
     expiresAt: string;
     whatsappUrl: string;
@@ -363,18 +410,25 @@ export async function startWhatsAppAuth(params: {
       username: params.username,
     },
   });
+
+  if (res.ok && res.data?.challengeId && res.data?.whatsappUrl) {
+    inMemoryWhatsappUrls.set(res.data.challengeId, res.data.whatsappUrl);
+  }
+
+  return res;
 }
 
 export async function pollWhatsAppStatus(challengeId: string) {
   return gatewayRequest<{
     challengeId: string;
     status: 'pending' | 'confirmed' | 'consumed' | 'expired' | 'invalid';
+    reason?: string;
   }>(`/api/auth/whatsapp/status?challengeId=${encodeURIComponent(challengeId)}`, {
     skipAuth: true,
   });
 }
 
-export async function completeWhatsAppAuth(challengeId: string) {
+async function executeCompleteWhatsAppAuth(challengeId: string) {
   const res = await gatewayRequest<{
     session: {
       access_token: string;
@@ -385,6 +439,7 @@ export async function completeWhatsAppAuth(challengeId: string) {
     socialProfile: ServerSessionPayload['socialProfile'];
     personalWorkspaceId: string | null;
     whatsappVerified: boolean;
+    correlationId?: string;
   }>('/api/auth/whatsapp/complete', {
     method: 'POST',
     skipAuth: true,
@@ -392,17 +447,87 @@ export async function completeWhatsAppAuth(challengeId: string) {
     body: { challengeId },
   });
 
-  if (res.ok && res.data?.session?.access_token && res.data?.session?.refresh_token) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.auth.setSession({
-        access_token: res.data.session.access_token,
-        refresh_token: res.data.session.refresh_token,
-      });
-    }
+  if (!res.ok || !res.data) {
+    return res;
   }
 
+  const accessToken = res.data.session?.access_token;
+  const refreshToken = res.data.session?.refresh_token;
+  const client = getSupabaseClient();
+
+  if (!client || !accessToken || !refreshToken) {
+    return {
+      ...res,
+      ok: false,
+      status: 500,
+      error: {
+        code: 'CLIENT_SESSION_UNAVAILABLE',
+        message: 'No se pudo configurar la sesión local de Supabase en este navegador.',
+      },
+    };
+  }
+
+  const { error: setSessionErr } = await client.auth.setSession({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+  });
+
+  if (setSessionErr) {
+    return {
+      ...res,
+      ok: false,
+      status: 500,
+      error: {
+        code: 'SET_SESSION_FAILED',
+        message: 'No se pudo activar tu sesión en Supabase Auth.',
+      },
+    };
+  }
+
+  // Verify real session and created profile in Gateway before reporting authenticated
+  const [sessionCheck, meCheck] = await Promise.all([
+    gatewayRequest<ServerSessionPayload>('/api/auth/session'),
+    gatewayRequest<{
+      profile: ServerSessionPayload['profile'];
+      socialProfile: ServerSessionPayload['socialProfile'];
+      whatsappVerified: boolean;
+    }>('/api/me'),
+  ]);
+
+  if (
+    !sessionCheck.ok ||
+    !sessionCheck.data?.authenticated ||
+    !sessionCheck.data.whatsappVerified ||
+    !meCheck.ok ||
+    !meCheck.data?.profile
+  ) {
+    await client.auth.signOut().catch(() => {});
+    return {
+      ...res,
+      ok: false,
+      status: 500,
+      error: {
+        code: 'SESSION_VERIFICATION_FAILED',
+        message:
+          'Se confirmó tu número, pero no se pudo verificar tu perfil activo en el servidor. Intenta nuevamente.',
+      },
+    };
+  }
+
+  inMemoryWhatsappUrls.delete(challengeId);
   return res;
+}
+
+export async function completeWhatsAppAuth(challengeId: string) {
+  const existing = inFlightCompleteRequests.get(challengeId);
+  if (existing) {
+    return existing;
+  }
+  const promise = executeCompleteWhatsAppAuth(challengeId).finally(() => {
+    inFlightCompleteRequests.delete(challengeId);
+  });
+  inFlightCompleteRequests.set(challengeId, promise);
+  return promise;
 }
 
 export async function signUpWithEmail(params: {
