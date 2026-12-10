@@ -5,10 +5,12 @@ Fecha de actualización: 2026-12-10.
 
 ## 1. Arquitectura implementada en esta iteración
 
-1. **Gateway API y doble runtime (`server.ts` + `/api/index.ts` + `/vercel.json`)**:
-   - `server.ts` expone el Gateway Express y monta Vite en desarrollo sobre puerto `3000`.
-   - `api/index.ts` exporta `createGatewayApp()` para funciones serverless de Vercel bajo `/api/*` con reescrituras en `vercel.json` y `Referrer-Policy: strict-origin-when-cross-origin`.
-   - `server/gatewayApp.ts` implementa validación de `Origin`, limitación de tasa en memoria, cookies `HttpOnly; Secure; SameSite=None; Partitioned`, cifrado AES-256-GCM para el puente OTP, verificación Standard Webhooks y manejo limpio de errores en español.
+1. **Gateway API y doble runtime (`server.ts` + `/api/index.ts` + `/vercel.json`) — actualizado en MVP-002**:
+   - `server.ts` expone el Gateway Express y monta Vite en desarrollo sobre puerto `3000` (con fallback SPA compatible con Express 5).
+   - `api/index.ts` usa importaciones ESM explícitas (`.js`), inicialización perezosa tolerante a errores, normalización de rutas reescritas por Vercel (`__d10_path`) y respuesta JSON estructurada ante fallos inesperados sin provocar `FUNCTION_INVOCATION_FAILED`.
+   - `vercel.json` declara explícitamente `functions["api/index.ts"].includeFiles = "server/**"` y preserva la subruta de `/api/(.*)` hacia `/api/index`.
+   - `package.json` + `package-lock.json` unificados bajo `npm` (Node.js `22.x` fijado en `engines.node` y `.nvmrc`, eliminando `bun.lock` en conflicto).
+   - `server/gatewayApp.ts`, `server/config.ts` y `server/supabaseAdmin.ts` validan URLs de Supabase antes de instanciar clientes, registran diagnóstico inicial sin secretos y cuentan con middleware global de errores Express 5 en JSON.
 
 2. **Autenticación real (WhatsApp Opción A + Correo electrónico)**:
    - **WhatsApp Opción A**: `POST /api/auth/whatsapp/start` -> `wa.me/524731000399?text=...` (`D10` + 64 hex) -> polling `GET /api/auth/whatsapp/status` -> `POST /api/auth/whatsapp/send-sms-hook` (sin mensajes salientes) -> `POST /api/auth/whatsapp/complete` -> sesión Supabase Auth real.

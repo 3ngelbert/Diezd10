@@ -1,5 +1,6 @@
+import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { getServerConfig, getServiceReadiness } from './config';
+import { getSafeRuntimeDiagnostics, getServerConfig, getServiceReadiness } from './config.js';
 import {
   INITIAL_REVIEW_VIDEO_CATALOG,
   mapPlaceAndMediaToDto,
@@ -10,7 +11,7 @@ import {
   type PublicEvidenceRow,
   type PublicFeedRow,
   type PublicPlaceRow,
-} from './mappers';
+} from './mappers.js';
 import {
   appendSetCookie,
   checkRateLimit,
@@ -29,12 +30,12 @@ import {
   verifyStandardWebhookSignature,
   VISITOR_SESSION_COOKIE,
   WA_BROWSER_COOKIE,
-} from './security';
+} from './security.js';
 import {
   createUserSupabaseClient,
   getSupabaseAdmin,
   mapSupabaseError,
-} from './supabaseAdmin';
+} from './supabaseAdmin.js';
 
 type RawBodyRequest = Request & { rawBody?: string };
 
@@ -84,24 +85,29 @@ async function resolveAuthenticatedUser(req: Request): Promise<{
   const userClient = createUserSupabaseClient(token);
   if (!userClient) return null;
 
-  const { data, error } = await userClient.auth.getUser(token);
-  if (error || !data?.user) return null;
+  try {
+    const { data, error } = await userClient.auth.getUser(token);
+    if (error || !data?.user) return null;
 
-  const { data: socialRow } = await userClient
-    .from('my_social_profile')
-    .select('id, whatsapp_verified_at, username')
-    .maybeSingle();
+    const { data: socialRow } = await userClient
+      .from('my_social_profile')
+      .select('id, whatsapp_verified_at, username')
+      .maybeSingle();
 
-  return {
-    token,
-    userId: data.user.id,
-    email: data.user.email || null,
-    emailConfirmedAt: data.user.email_confirmed_at || null,
-    phone: data.user.phone || null,
-    phoneConfirmedAt: data.user.phone_confirmed_at || null,
-    userClient,
-    whatsappVerified: Boolean(socialRow?.whatsapp_verified_at && socialRow?.username),
-  };
+    return {
+      token,
+      userId: data.user.id,
+      email: data.user.email || null,
+      emailConfirmedAt: data.user.email_confirmed_at || null,
+      phone: data.user.phone || null,
+      phoneConfirmedAt: data.user.phone_confirmed_at || null,
+      userClient,
+      whatsappVerified: Boolean(socialRow?.whatsapp_verified_at && socialRow?.username),
+    };
+  } catch (err) {
+    console.error('[d10-gateway] resolveAuthenticatedUser failed:', err instanceof Error ? err.message : 'unknown_error');
+    return null;
+  }
 }
 
 function getOrCreateVisitorSessionHash(req: Request, res: Response): string {
@@ -174,9 +180,16 @@ function buildPlaceEnrichmentQueries(
   }));
 }
 
+let loggedInitDiagnostics = false;
+
 export function createGatewayApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
+
+  if (!loggedInitDiagnostics) {
+    loggedInitDiagnostics = true;
+    console.info('[d10-gateway] initialized', JSON.stringify(getSafeRuntimeDiagnostics()));
+  }
 
   app.use(
     express.json({
@@ -1970,15 +1983,19 @@ export function createGatewayApp(): express.Express {
     const publishedSet = new Set<string>();
 
     if (admin) {
-      const { data: pubRows } = await admin
-        .from('public_feed')
-        .select('external_video_id')
-        .in(
-          'external_video_id',
-          INITIAL_REVIEW_VIDEO_CATALOG.map((item) => item.youtubeId)
-        );
-      for (const row of pubRows || []) {
-        if (row.external_video_id) publishedSet.add(String(row.external_video_id));
+      try {
+        const { data: pubRows } = await admin
+          .from('public_feed')
+          .select('external_video_id')
+          .in(
+            'external_video_id',
+            INITIAL_REVIEW_VIDEO_CATALOG.map((item) => item.youtubeId)
+          );
+        for (const row of pubRows || []) {
+          if (row.external_video_id) publishedSet.add(String(row.external_video_id));
+        }
+      } catch (err) {
+        console.warn('[d10-gateway] review-videos public_feed lookup skipped:', err instanceof Error ? err.message : 'unknown_error');
       }
     }
 
@@ -1993,6 +2010,33 @@ export function createGatewayApp(): express.Express {
   // Catch unknown /api routes cleanly as JSON (never fall through to HTML index)
   app.use('/api', (_req, res) => {
     sendError(res, 404, 'ENDPOINT_NOT_FOUND', 'Ruta del Gateway no encontrada.');
+  });
+
+  // Global Express 5 JSON error handler (prevents uncaught async rejections from crashing serverless runtime)
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (res.headersSent) {
+      return;
+    }
+
+    const errObj = err as { status?: number; type?: string; name?: string; message?: string } | null;
+    if (errObj?.type === 'entity.parse.failed' || (err instanceof SyntaxError && errObj?.status === 400)) {
+      sendError(res, 400, 'INVALID_JSON', 'El cuerpo JSON de la solicitud es inválido.');
+      return;
+    }
+
+    console.error('[d10-gateway] Unhandled route error:', {
+      method: req.method,
+      path: req.path,
+      errorName: errObj?.name || 'Error',
+      message: errObj?.message || 'Unexpected error',
+    });
+
+    sendError(
+      res,
+      500,
+      'INTERNAL_ERROR',
+      'Ocurrió un error interno al procesar la solicitud en el Gateway.'
+    );
   });
 
   return app;

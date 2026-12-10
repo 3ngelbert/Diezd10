@@ -61,9 +61,20 @@ export function getServerConfig(): ServerConfig {
   };
 }
 
+export function isValidHttpUrl(raw: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function getServiceReadiness(cfg = getServerConfig()) {
-  const supabasePublicReady = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey);
-  const supabaseAdminReady = Boolean(cfg.supabaseUrl && cfg.supabaseServiceRoleKey);
+  const validUrl = isValidHttpUrl(cfg.supabaseUrl);
+  const supabasePublicReady = Boolean(validUrl && cfg.supabaseAnonKey);
+  const supabaseAdminReady = Boolean(validUrl && cfg.supabaseServiceRoleKey);
   const sendSmsHookConfigured = Boolean(cfg.sendSmsHookSecret);
   const sessionSecretConfigured = Boolean(process.env.D10_SESSION_SECRET?.trim());
 
@@ -75,5 +86,15 @@ export function getServiceReadiness(cfg = getServerConfig()) {
     sendSmsHookConfigured,
     sessionSecretConfigured,
     whatsappReceiver: cfg.whatsappReceiver,
+  };
+}
+
+export function getSafeRuntimeDiagnostics(cfg = getServerConfig()) {
+  return {
+    nodeVersion: process.version,
+    nodeEnv: process.env.NODE_ENV || 'development',
+    vercel: Boolean(process.env.VERCEL),
+    vercelEnv: process.env.VERCEL_ENV || null,
+    readiness: getServiceReadiness(cfg),
   };
 }

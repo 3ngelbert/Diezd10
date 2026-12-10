@@ -8,20 +8,26 @@ Lista operativa de pasos manuales necesarios en **Vercel**, **Supabase** y **n8n
 
 Configurar en **Vercel -> Project Settings -> Environment Variables** (sin exponer secretos en `VITE_*`):
 
-### Variables públicas (Frontend / Vite)
+### Variables públicas (Frontend / Vite — incluidas en el bundle del navegador)
 - `VITE_SUPABASE_URL` — URL del proyecto Supabase (ej. `https://<project-ref>.supabase.co`).
 - `VITE_SUPABASE_ANON_KEY` — Clave pública `anon` de Supabase.
 - `VITE_API_BASE_URL` — Opcional si el Gateway corre en el mismo dominio Vercel; dejar vacío para usar rutas relativas `/api/*`.
 
-### Variables privadas (Solo servidor / Gateway API)
+### Secretos y configuración exclusiva del servidor (Gateway API / Vercel Functions — NUNCA usar prefijo `VITE_`)
 - `SUPABASE_URL` — URL del proyecto Supabase.
 - `SUPABASE_ANON_KEY` — Clave pública `anon` para instanciar clientes por usuario / Auth OTP.
-- `SUPABASE_SERVICE_ROLE_KEY` — Clave `service_role` (obligatoria para `api.public_feed`, `api.consume_visitor_content`, `api.begin_whatsapp_challenge` y puente Send SMS Hook).
+- `SUPABASE_SERVICE_ROLE_KEY` — Clave privada `service_role` (obligatoria para `api.public_feed`, `api.consume_visitor_content`, `api.begin_whatsapp_challenge` y puente Send SMS Hook).
 - `SUPABASE_SEND_SMS_HOOK_SECRET` — Secreto generado por Supabase Auth en el Send SMS Hook (formato `v1,whsec_<base64>`).
 - `D10_SESSION_SECRET` — Secreto aleatorio largo (>= 32 bytes hex/base64) usado para cifrar OTPs temporales con AES-256-GCM.
 - `D10_WHATSAPP_RECEIVER` — Número oficial de WhatsApp receptor sin `+` (por defecto `524731000399`).
 - `D10_ALLOWED_ORIGIN` — Origen permitido adicional separado por coma si aplica (ej. `https://diezd10.vercel.app`).
 - `D10_REVIEW_ACCESS_KEY` — Opcional: clave privada para proteger `/?test_videos=1` (`GET /api/review-videos?key=...`).
+
+### Configuración recomendada en Vercel Build & Runtime
+- **Node.js Version**: `22.x` (fijado en `package.json` `engines.node` y `.nvmrc`).
+- **Package Manager / Lockfile**: `npm` con `package-lock.json` único (`bun.lock` eliminado para evitar desincronización).
+- **Install Command**: dejar predeterminado (`npm install` / `npm ci`).
+- **Redespliegue tras MVP-002**: en Vercel -> **Deployments -> Redeploy**, marcar **Clear Build Cache** si existía caché previo del lockfile desactualizado.
 
 ---
 

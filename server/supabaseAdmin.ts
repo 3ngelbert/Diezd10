@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { getServerConfig } from './config';
+import { getServerConfig, isValidHttpUrl } from './config.js';
 
 let cachedAdminKey = '';
 let cachedAdminUrl = '';
@@ -11,7 +11,7 @@ let cachedAdminClient: SupabaseClient<any, 'api', any> | null = null;
  */
 export function getSupabaseAdmin(): SupabaseClient<any, 'api', any> | null {
   const cfg = getServerConfig();
-  if (!cfg.supabaseUrl || !cfg.supabaseServiceRoleKey) {
+  if (!isValidHttpUrl(cfg.supabaseUrl) || !cfg.supabaseServiceRoleKey) {
     return null;
   }
   if (
@@ -22,17 +22,23 @@ export function getSupabaseAdmin(): SupabaseClient<any, 'api', any> | null {
     return cachedAdminClient;
   }
 
-  cachedAdminUrl = cfg.supabaseUrl;
-  cachedAdminKey = cfg.supabaseServiceRoleKey;
-  cachedAdminClient = createClient(cfg.supabaseUrl, cfg.supabaseServiceRoleKey, {
-    db: { schema: 'api' },
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
-  return cachedAdminClient;
+  try {
+    cachedAdminUrl = cfg.supabaseUrl;
+    cachedAdminKey = cfg.supabaseServiceRoleKey;
+    cachedAdminClient = createClient(cfg.supabaseUrl, cfg.supabaseServiceRoleKey, {
+      db: { schema: 'api' },
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    return cachedAdminClient;
+  } catch (err) {
+    console.error('[d10-gateway] Failed to initialize Supabase admin client:', err instanceof Error ? err.message : 'unknown_error');
+    cachedAdminClient = null;
+    return null;
+  }
 }
 
 /**
@@ -43,25 +49,30 @@ export function createUserSupabaseClient(
   accessToken?: string
 ): SupabaseClient<any, 'api', any> | null {
   const cfg = getServerConfig();
-  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+  if (!isValidHttpUrl(cfg.supabaseUrl) || !cfg.supabaseAnonKey) {
     return null;
   }
 
-  return createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-    db: { schema: 'api' },
-    global: accessToken
-      ? {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      : undefined,
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
+  try {
+    return createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      db: { schema: 'api' },
+      global: accessToken
+        ? {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        : undefined,
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+  } catch (err) {
+    console.error('[d10-gateway] Failed to initialize Supabase user client:', err instanceof Error ? err.message : 'unknown_error');
+    return null;
+  }
 }
 
 export interface ApiMappedError {
