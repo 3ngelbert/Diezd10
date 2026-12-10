@@ -605,7 +605,7 @@ export default function App() {
       const res = await fetchFeedPage(cursor);
       setFeedLoading(false);
 
-      if (!res.ok) {
+      if (!res.ok || !res.data) {
         if (res.error?.code === 'REGISTRATION_REQUIRED') {
           setPendingAuthAction({ type: 'feed-cursor', cursor });
           setRegistrationGate({ open: true, reason: 'content-limit' });
@@ -620,8 +620,8 @@ export default function App() {
         return { ok: false, items: [] };
       }
 
-      const data = res.data!;
-      const incoming = data.items || [];
+      const data = res.data;
+      const incoming = Array.isArray(data.items) ? data.items : [];
       setFeedTotal(data.total || incoming.length);
       setFeedNextCursor(data.nextCursor ?? null);
 
@@ -668,19 +668,29 @@ export default function App() {
     let active = true;
 
     const bootstrap = async () => {
-      const restored = await restoreRealAuthSession();
-      if (!active) return;
-      if (restored.user) {
-        setVisitorSession((prev) => ({
-          ...prev,
-          authState: 'completed',
-          user: restored.user,
-          pending: null,
-          lastError: null,
-        }));
-        await hydrateCloudAccountState();
+      try {
+        const restored = await restoreRealAuthSession();
+        if (!active) return;
+        if (restored.user) {
+          setVisitorSession((prev) => ({
+            ...prev,
+            authState: 'completed',
+            user: restored.user,
+            pending: null,
+            lastError: null,
+          }));
+          await hydrateCloudAccountState();
+        }
+        await loadRealFeedAtCursor(0, { replaceNav: true });
+      } catch (err) {
+        if (!active) return;
+        setFeedLoading(false);
+        setFeedError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'No se pudo inicializar el descubrimiento en este momento.'
+        );
       }
-      await loadRealFeedAtCursor(0, { replaceNav: true });
     };
 
     void bootstrap();

@@ -70,19 +70,37 @@ export async function gatewayRequest<T>(
       }
     }
 
-    if (!response.ok || parsed?.ok === false) {
+    if (!response.ok || !parsed || typeof parsed !== 'object' || parsed.ok === false) {
+      const isInvalidPayload = response.ok && (!parsed || typeof parsed !== 'object');
       return {
         ok: false,
-        status: response.status,
+        status: isInvalidPayload ? 502 : response.status,
         error: {
-          status: response.status,
-          code: parsed?.error?.code || (response.status === 503 ? 'SERVICE_UNAVAILABLE' : 'GATEWAY_ERROR'),
+          status: isInvalidPayload ? 502 : response.status,
+          code: isInvalidPayload
+            ? 'INVALID_GATEWAY_RESPONSE'
+            : parsed?.error?.code || (response.status === 503 ? 'SERVICE_UNAVAILABLE' : 'GATEWAY_ERROR'),
           message:
             parsed?.error?.message ||
-            (response.status >= 500
-              ? 'No fue posible comunicarse con el servidor de Diezd10 en este momento.'
-              : 'No se pudo completar la solicitud.'),
+            (isInvalidPayload
+              ? 'El Gateway de Diezd10 no devolvió una respuesta JSON válida.'
+              : response.status >= 500
+                ? 'No fue posible comunicarse con el servidor de Diezd10 en este momento.'
+                : 'No se pudo completar la solicitud.'),
           gate: (parsed?.error as { gate?: Record<string, unknown> } | undefined)?.gate,
+        },
+      };
+    }
+
+    const payload = parsed.data !== undefined ? parsed.data : (parsed as unknown as T);
+    if (payload === null || payload === undefined) {
+      return {
+        ok: false,
+        status: 502,
+        error: {
+          status: 502,
+          code: 'INVALID_GATEWAY_RESPONSE',
+          message: 'La respuesta del Gateway de Diezd10 llegó vacía.',
         },
       };
     }
@@ -90,7 +108,7 @@ export async function gatewayRequest<T>(
     return {
       ok: true,
       status: response.status,
-      data: (parsed?.data !== undefined ? parsed.data : (parsed as unknown as T)) as T,
+      data: payload as T,
     };
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
