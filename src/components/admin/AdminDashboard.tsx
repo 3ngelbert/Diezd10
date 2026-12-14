@@ -5,6 +5,7 @@ import {
   INITIAL_MODERATION_QUEUE,
 } from '../../data/diezd10Data';
 import { SmartImage } from '../SmartImage';
+import { AdminShortsImportPanel } from './AdminShortsImportPanel';
 
 const AI_CONSUMPTION_DATA = [
   { name: 'Asistente Diezd10', ops: '18,420 ops', cost: '$8,940 MXN', delta: '+18%', pctCost: 92, pctOps: 95 },
@@ -85,6 +86,7 @@ export const AdminDashboard: React.FC = () => {
   const [period, setPeriod] = useState('Últimos 30 días');
   const [regionFilter, setRegionFilter] = useState('Todas las regiones');
   const [finPeriod, setFinPeriod] = useState('Últimos 6 meses');
+  const [adminSection, setAdminSection] = useState<'resumen' | 'importacion'>('resumen');
   const [subView, setSubView] = useState<'general' | 'plan'>('general');
   const [aiMode, setAiMode] = useState<'cost' | 'ops'>('cost');
   const [coverageLayer, setCoverageLayer] = useState('Perfiles registrados');
@@ -245,6 +247,24 @@ export const AdminDashboard: React.FC = () => {
               </p>
             )}
             <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminSection('importacion');
+                  setMobileSidebarOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors ${
+                  adminSection === 'importacion'
+                    ? 'bg-[#FF4D5A] text-white'
+                    : 'text-white/85 hover:text-white hover:bg-[#1B1B1F]'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[#FF4D5A] shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">Importación Shorts</span>}
+                </span>
+              </button>
+
               {[
                 { key: 'usuarios', label: 'Usuarios', items: ['Usuarios registrados', 'Usuarios activos', 'Creadores', 'Administradores'] },
                 { key: 'org', label: 'Organizaciones', items: ['Organizaciones registradas', 'Miembros', 'Sucursales', 'Reclamaciones de perfiles'] },
@@ -258,7 +278,10 @@ export const AdminDashboard: React.FC = () => {
                     type="button"
                     onClick={() => {
                       if (group.key === 'moderacion') setModerationOpen(true);
-                      else toggleSubmenu(group.key);
+                      else {
+                        setAdminSection('resumen');
+                        toggleSubmenu(group.key);
+                      }
                     }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-[#1B1B1F]"
                   >
@@ -395,11 +418,34 @@ export const AdminDashboard: React.FC = () => {
             </button>
             <div className="flex items-center gap-2.5">
               <h1 className="text-[18px] font-bold tracking-tight text-[#202024]">
-                Panel de administración
+                {adminSection === 'importacion'
+                  ? 'Importación y revisión editorial'
+                  : 'Panel de administración'}
               </h1>
-              <span className="px-2 py-0.5 rounded-md bg-[#F7F7F8] border border-[#E8E8EC] text-[10.5px] font-semibold text-[#72727A] uppercase tracking-wide">
-                DEMO
-              </span>
+              <div className="flex items-center gap-1 bg-[#F7F7F8] p-0.5 rounded-lg border border-[#E8E8EC]">
+                <button
+                  type="button"
+                  onClick={() => setAdminSection('resumen')}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors ${
+                    adminSection === 'resumen'
+                      ? 'bg-white text-[#202024] shadow-sm'
+                      : 'text-[#72727A]'
+                  }`}
+                >
+                  Resumen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminSection('importacion')}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors ${
+                    adminSection === 'importacion'
+                      ? 'bg-[#FF4D5A] text-white shadow-sm'
+                      : 'text-[#72727A]'
+                  }`}
+                >
+                  Importación Shorts
+                </button>
+              </div>
             </div>
           </div>
 
@@ -513,6 +559,16 @@ export const AdminDashboard: React.FC = () => {
 
         {/* Main Dashboard Content */}
         <main id="admin-resumen" className="flex-1 px-6 py-5">
+          {adminSection === 'importacion' ? (
+            <div className="max-w-[1400px] mx-auto">
+              <AdminShortsImportPanel
+                onAuditNotice={(msg) => {
+                  setAuditToast(msg);
+                  window.setTimeout(() => setAuditToast(null), 3600);
+                }}
+              />
+            </div>
+          ) : (
           <div className="max-w-[1400px] mx-auto flex flex-col gap-5">
             {/* 6 Executive KPI Cards */}
             <section
@@ -1497,6 +1553,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </section>
           </div>
+          )}
         </main>
       </div>
 

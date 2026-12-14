@@ -9,6 +9,7 @@ export interface FeedGateInfo {
   reason?: string;
   used: number;
   remaining: number | null;
+  limit?: number;
   blockedCursor?: number;
   blockedContentId?: string;
   blockedPlaceId?: string;
@@ -118,6 +119,9 @@ export interface CloudMePayload {
     full_name: string;
     whatsapp_e164: string | null;
     email: string | null;
+    username?: string | null;
+    whatsapp_verified_at?: string | null;
+    avatar_path?: string | null;
   } | null;
   socialProfile: {
     id: string;

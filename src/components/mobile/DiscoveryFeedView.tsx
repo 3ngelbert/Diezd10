@@ -33,6 +33,8 @@ interface DiscoveryFeedViewProps {
   pausedByOverlay?: boolean;
   showNavigationControls: boolean;
   visualIntroActive: boolean;
+  visitorRemaining?: number | null;
+  visitorLimit?: number;
   onDismissVisualIntro: () => void;
   onSwipeUp: () => void;
   onSwipeDown: () => void;
@@ -76,6 +78,8 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
   pausedByOverlay = false,
   showNavigationControls,
   visualIntroActive,
+  visitorRemaining = null,
+  visitorLimit = 10,
   onDismissVisualIntro,
   onSwipeUp,
   onSwipeDown,
@@ -866,6 +870,21 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {visitorRemaining !== null &&
+                visitorRemaining !== undefined &&
+                visitorRemaining <= 3 && (
+                  <p
+                    role="status"
+                    className="font-mono text-[10.5px] text-white/75 pt-0.5 flex items-center justify-between gap-2"
+                  >
+                    <span>
+                      {visitorRemaining === 0
+                        ? `Límite de ${visitorLimit} contenidos gratuitos alcanzado`
+                        : `Te ${visitorRemaining === 1 ? 'queda' : 'quedan'} ${visitorRemaining} de ${visitorLimit} contenidos gratuitos`}
+                    </span>
+                  </p>
+                )}
             </section>
           </div>
         </div>

@@ -91,6 +91,17 @@ export const BusinessSidebar: React.FC<BusinessSidebarProps> = ({
       ),
     },
     {
+      id: 'publicaciones',
+      label: 'Publicaciones',
+      visible: true,
+      icon: (
+        <svg className="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+          <path d="m22 2-7 20-4-9-9-4Z" />
+          <path d="M22 2 11 13" />
+        </svg>
+      ),
+    },
+    {
       id: 'speech',
       label: 'Speech',
       visible: true,

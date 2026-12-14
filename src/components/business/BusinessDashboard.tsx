@@ -27,6 +27,7 @@ import { BusinessResultsView } from './BusinessResultsView';
 import { BusinessSettingsView } from './BusinessSettingsView';
 import { BusinessSpeechView } from './BusinessSpeechView';
 import { BusinessNavSection } from './businessTypes';
+import { BusinessPublicationsView } from './BusinessPublicationsView';
 import { BusinessVideosView } from './BusinessVideosView';
 
 interface BusinessDashboardProps {
@@ -382,6 +383,18 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
             permissions={permissions}
             roleCapabilities={roleCapabilities}
             onQuotaUpdated={() => setQuotaVersion((v) => v + 1)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeNav === 'publicaciones' && (
+          <BusinessPublicationsView
+            organization={activeOrganization}
+            profiles={orgProfiles}
+            activeProfile={activeProfile}
+            permissions={permissions}
+            roleCapabilities={roleCapabilities}
+            onNavigateToVideos={() => setActiveNav('videos')}
             onNotify={notify}
           />
         )}

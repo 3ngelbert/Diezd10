@@ -65,6 +65,7 @@ import {
 import {
   completeWhatsAppAuth,
   evaluateContentAccess,
+  FREE_VISITOR_CONTENT_LIMIT,
   isDemoPreviewMode,
   isVisitorRegistered,
   loadVisitorSession,
@@ -72,6 +73,7 @@ import {
   restoreRealAuthSession,
   saveVisitorSession,
   serverSessionToRegisteredUser,
+  SessionConnectionState,
   signOutRealAuth,
   VisitorSessionSnapshot,
 } from './services/visitorAuthService';
@@ -102,11 +104,13 @@ import { AssistantSheet } from './components/mobile/AssistantSheet';
 import { CommentsSheet } from './components/mobile/CommentsSheet';
 import { NavigationTutorialOverlay } from './components/mobile/NavigationTutorialOverlay';
 import {
+  AuthModeTab,
   RegistrationGateReason,
   RegistrationGateSheet,
 } from './components/mobile/RegistrationGateSheet';
 import { ExperienceProfilesSheet } from './components/mobile/ExperienceProfilesModal';
 import {
+  EvidencesTabView,
   PreferencesView,
   SavedPlacesView,
   UserProfileTabView,
@@ -220,7 +224,7 @@ function parseRouteHash(): {
   const rawScreen = params.get('screen');
   const place = params.get('place') || undefined;
 
-  const validTabs: MobileTab[] = ['inicio', 'preferencias', 'guardados', 'perfil'];
+  const validTabs: MobileTab[] = ['inicio', 'guardados', 'evidencias', 'perfil', 'preferencias'];
   const validScreens: MobileScreen[] = ['feed', 'search', 'profile'];
 
   return {
@@ -266,6 +270,8 @@ export default function App() {
   const [feedEmpty, setFeedEmpty] = useState<boolean>(false);
   const [feedNextCursor, setFeedNextCursor] = useState<number | null>(null);
   const [feedTotal, setFeedTotal] = useState<number>(0);
+  const [visitorRemainingCount, setVisitorRemainingCount] = useState<number | null>(null);
+  const [visitorLimitCount, setVisitorLimitCount] = useState<number>(FREE_VISITOR_CONTENT_LIMIT);
 
   // Cloud Search State
   const [realSearchResults, setRealSearchResults] = useState<DiscoveryPlace[]>([]);
@@ -351,10 +357,13 @@ export default function App() {
     return loaded;
   });
 
+  const [authConnectionState, setAuthConnectionState] = useState<SessionConnectionState>(() =>
+    demoMode ? 'visitor' : 'restoring'
+  );
   const [registrationGate, setRegistrationGate] = useState<{
     open: boolean;
     reason: RegistrationGateReason;
-    mode?: 'login' | 'register';
+    mode?: AuthModeTab;
   }>({ open: false, reason: 'manual', mode: 'login' });
   const [pendingAuthAction, setPendingAuthAction] = useState<PendingAuthAction>(null);
 
@@ -635,6 +644,17 @@ export default function App() {
       }
 
       const data = res.data;
+      if (data.gate && !data.gate.registered) {
+        if (typeof data.gate.remaining === 'number') {
+          setVisitorRemainingCount(data.gate.remaining);
+        }
+        if (typeof data.gate.limit === 'number') {
+          setVisitorLimitCount(data.gate.limit);
+        }
+      } else if (data.gate?.registered) {
+        setVisitorRemainingCount(null);
+      }
+
       const incoming = Array.isArray(data.items) ? data.items : [];
       setFeedTotal(data.total || incoming.length);
       setFeedNextCursor(data.nextCursor ?? null);
@@ -683,10 +703,12 @@ export default function App() {
 
     const bootstrap = async () => {
       try {
+        setAuthConnectionState('restoring');
         const restored = await restoreRealAuthSession();
         if (!active) return;
 
         if (restored.user) {
+          setAuthConnectionState(restored.status);
           setVisitorSession((prev) => ({
             ...prev,
             authState: 'completed',
@@ -694,8 +716,11 @@ export default function App() {
             pending: null,
             lastError: null,
           }));
-          await hydrateCloudAccountState();
+          if (restored.status === 'authenticated') {
+            await hydrateCloudAccountState();
+          }
         } else {
+          setAuthConnectionState(restored.status);
           // Recover active WhatsApp verification after mobile app switch / tab reload
           const savedVisitor = loadVisitorSession();
           const pendingChallengeId = savedVisitor.pending?.challengeId;
@@ -737,6 +762,7 @@ export default function App() {
                     },
                     savedVisitor.pending?.fullName
                   );
+                setAuthConnectionState('authenticated');
                 setVisitorSession((prev) => ({
                   ...prev,
                   authState: 'completed',
@@ -744,7 +770,18 @@ export default function App() {
                   pending: null,
                   lastError: null,
                 }));
-                setRegistrationGate((prev) => ({ ...prev, open: false }));
+                if (
+                  savedVisitor.pending?.authIntent === 'signup' ||
+                  savedVisitor.pending?.authIntent === 'recovery'
+                ) {
+                  setRegistrationGate({
+                    open: true,
+                    reason: 'manual',
+                    mode: 'set-password',
+                  });
+                } else {
+                  setRegistrationGate((prev) => ({ ...prev, open: false }));
+                }
                 await hydrateCloudAccountState();
                 showToast(
                   recoveredUser?.username || savedVisitor.pending?.username
@@ -764,7 +801,12 @@ export default function App() {
                 setRegistrationGate({
                   open: true,
                   reason: 'manual',
-                  mode: savedVisitor.pending?.authIntent === 'login' ? 'login' : 'register',
+                  mode:
+                    savedVisitor.pending?.authIntent === 'recovery'
+                      ? 'recovery'
+                      : savedVisitor.pending?.authIntent === 'login'
+                        ? 'login'
+                        : 'register',
                 });
               }
             } else if (statusRes.ok && statusRes.data?.status === 'pending') {
@@ -820,18 +862,43 @@ export default function App() {
     const { data: subscription } = sb
       ? sb.auth.onAuthStateChange(async (event, session) => {
           if (!active) return;
-          if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
+          if (event === 'PASSWORD_RECOVERY') {
             const refreshed = await restoreRealAuthSession();
-            if (!active || !refreshed.user) return;
-            setVisitorSession((prev) => ({
-              ...prev,
-              authState: 'completed',
-              user: refreshed.user,
-              pending: null,
-              lastError: null,
-            }));
-            await hydrateCloudAccountState();
+            if (!active) return;
+            if (refreshed.user) {
+              setAuthConnectionState(refreshed.status);
+              setVisitorSession((prev) => ({
+                ...prev,
+                authState: 'completed',
+                user: refreshed.user,
+                pending: null,
+                lastError: null,
+              }));
+            }
+            setRegistrationGate({ open: true, reason: 'manual', mode: 'set-password' });
+            return;
+          }
+          if (
+            (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') &&
+            session
+          ) {
+            const refreshed = await restoreRealAuthSession();
+            if (!active) return;
+            if (refreshed.user) {
+              setAuthConnectionState(refreshed.status);
+              setVisitorSession((prev) => ({
+                ...prev,
+                authState: 'completed',
+                user: refreshed.user,
+                pending: null,
+                lastError: null,
+              }));
+              if (refreshed.status === 'authenticated') {
+                await hydrateCloudAccountState();
+              }
+            }
           } else if (event === 'SIGNED_OUT') {
+            setAuthConnectionState('signed-out');
             setCloudCollections([]);
             setCloudItems([]);
             setPersonalWorkspacePlanLabel(undefined);
@@ -848,6 +915,7 @@ export default function App() {
                 user: null,
                 pending: null,
                 lastError: null,
+                offlineDegraded: false,
               };
             });
           }
@@ -1399,19 +1467,8 @@ export default function App() {
     setSpeechSheetOpen(true);
   };
 
-  const handleUpdateVisitorSession = useCallback(
-    async (next: VisitorSessionSnapshot) => {
-      setVisitorSession(next);
-      if (!isVisitorRegistered(next)) return;
-
-      if (!demoMode) {
-        await hydrateCloudAccountState();
-      }
-
-      const pending = pendingAuthAction;
-      setPendingAuthAction(null);
-      setRegistrationGate((prev) => ({ ...prev, open: false }));
-
+  const executePendingAuthAction = useCallback(
+    async (pending: PendingAuthAction) => {
       if (!demoMode) {
         await loadRealFeedAtCursor(pending?.type === 'feed-cursor' ? pending.cursor : 0, {
           replaceNav: pending?.type !== 'feed-cursor',
@@ -1435,23 +1492,75 @@ export default function App() {
         }
       }
     },
-    [pendingAuthAction, demoMode, hydrateCloudAccountState, loadRealFeedAtCursor, mergeRealPlaces]
+    [demoMode, loadRealFeedAtCursor, mergeRealPlaces]
+  );
+
+  const handleUpdateVisitorSession = useCallback(
+    async (next: VisitorSessionSnapshot, options?: { keepGateOpen?: boolean }) => {
+      setVisitorSession(next);
+      if (!isVisitorRegistered(next)) return;
+
+      if (!demoMode) {
+        setAuthConnectionState(next.user?.offlineDegraded ? 'offline-degraded' : 'authenticated');
+        setVisitorRemainingCount(null);
+        await hydrateCloudAccountState();
+      }
+
+      if (options?.keepGateOpen) {
+        return;
+      }
+
+      const pending = pendingAuthAction;
+      setPendingAuthAction(null);
+      setRegistrationGate((prev) => ({ ...prev, open: false }));
+      await executePendingAuthAction(pending);
+    },
+    [pendingAuthAction, demoMode, hydrateCloudAccountState, executePendingAuthAction]
   );
 
   const handleVisitorSessionPropChange = useCallback(
-    (next: VisitorSessionSnapshot) => {
-      void handleUpdateVisitorSession(next);
+    (next: VisitorSessionSnapshot, options?: { keepGateOpen?: boolean }) => {
+      void handleUpdateVisitorSession(next, options);
     },
     [handleUpdateVisitorSession]
   );
+
+  const handleFinishAuthFlow = useCallback(() => {
+    const pending = pendingAuthAction;
+    setPendingAuthAction(null);
+    setRegistrationGate((prev) => ({ ...prev, open: false }));
+    void executePendingAuthAction(pending);
+  }, [pendingAuthAction, executePendingAuthAction]);
 
   const handleCloseRegistrationGate = useCallback(() => {
     setRegistrationGate((prev) => ({ ...prev, open: false }));
     setPendingAuthAction(null);
   }, []);
 
+  const handleRetrySessionSync = useCallback(async () => {
+    if (demoMode) return;
+    setAuthConnectionState('restoring');
+    const restored = await restoreRealAuthSession();
+    setAuthConnectionState(restored.status);
+    if (restored.user) {
+      setVisitorSession((prev) => ({
+        ...prev,
+        authState: 'completed',
+        user: restored.user,
+        lastError: null,
+      }));
+      if (restored.status === 'authenticated') {
+        await hydrateCloudAccountState();
+        showToast('Sesión sincronizada correctamente.');
+      } else {
+        showToast('No pudimos conectar con el servidor; tu sesión local sigue activa.');
+      }
+    }
+  }, [demoMode, hydrateCloudAccountState, showToast]);
+
   const handleSignOutReal = useCallback(async () => {
     await signOutRealAuth();
+    setAuthConnectionState('signed-out');
     setCloudCollections([]);
     setCloudItems([]);
     setPersonalWorkspacePlanLabel(undefined);
@@ -1732,11 +1841,14 @@ export default function App() {
             activeTab={mobileTab}
             savedCount={savedIds.length}
             buttonState={d10ButtonState}
+            interfacePrefs={interfacePrefs}
             backgroundInert={isFeedPausedByOverlay}
             hasDesktopTopBar={true}
             onSelectTab={handleSelectBottomTab}
             onShortTapAssistant={() => setAssistantSheet({ open: true, mode: 'text' })}
             onLongPressAssistant={() => setAssistantSheet({ open: true, mode: 'voice' })}
+            onOpenSearch={() => openSearch('', true)}
+            onOpenPreferences={() => setMobileTab('preferencias')}
             onButtonStateChange={setD10ButtonState}
             overlays={
               <>
@@ -1796,6 +1908,7 @@ export default function App() {
                   initialMode={registrationGate.mode}
                   session={visitorSession}
                   onUpdateSession={handleVisitorSessionPropChange}
+                  onFinishAuthFlow={handleFinishAuthFlow}
                   onClose={handleCloseRegistrationGate}
                   onNotify={showToast}
                 />
@@ -2051,6 +2164,17 @@ export default function App() {
                   pausedByOverlay={isFeedPausedByOverlay}
                   showNavigationControls={interfacePrefs.accessibleNavigation}
                   visualIntroActive={visualIntroActive && isFeedActive && !isFeedPausedByOverlay}
+                  visitorRemaining={
+                    visitorRegistered
+                      ? null
+                      : demoMode
+                        ? Math.max(
+                            0,
+                            FREE_VISITOR_CONTENT_LIMIT - visitorSession.viewedContentIds.length
+                          )
+                        : visitorRemainingCount
+                  }
+                  visitorLimit={visitorLimitCount}
                   onDismissVisualIntro={handleDismissVisualIntro}
                   onSwipeUp={() => {
                     void handleSwipeUp();
@@ -2208,9 +2332,26 @@ export default function App() {
               />
             )}
 
+            {mobileTab === 'evidencias' && (
+              <EvidencesTabView
+                savedIds={savedIds}
+                isRegistered={visitorRegistered}
+                onRequireRegistration={(reason) =>
+                  setRegistrationGate({ open: true, reason })
+                }
+                onExploreToSave={() => {
+                  setMobileTab('inicio');
+                  setMobileScreen('feed');
+                }}
+                onDataChanged={() => setCommunityVersion((v) => v + 1)}
+                onNotify={showToast}
+              />
+            )}
+
             {mobileTab === 'perfil' && (
               <UserProfileTabView
                 visitorSession={visitorSession}
+                authConnectionState={authConnectionState}
                 activeProfile={activeExperienceProfile}
                 permissions={personalPermissions}
                 authorizedAssistants={authorizedAssistants}
@@ -2247,9 +2388,55 @@ export default function App() {
                 onOpenRegistration={() =>
                   setRegistrationGate({ open: true, reason: 'manual', mode: 'register' })
                 }
+                onOpenRecoveryPassword={() =>
+                  setRegistrationGate({ open: true, reason: 'manual', mode: 'recovery' })
+                }
                 onOpenWhatsAppVerification={() =>
                   setRegistrationGate({ open: true, reason: 'manual', mode: 'register' })
                 }
+                onRetrySessionSync={() => {
+                  void handleRetrySessionSync();
+                }}
+                onAvatarUpdated={({ avatarUrl, avatarPath }) => {
+                  setVisitorSession((prev) =>
+                    prev.user
+                      ? {
+                          ...prev,
+                          user: {
+                            ...prev.user,
+                            avatarUrl,
+                            avatarPath: avatarPath ?? undefined,
+                          },
+                        }
+                      : prev
+                  );
+                }}
+                onDisplayNameUpdated={(fullName) => {
+                  setVisitorSession((prev) =>
+                    prev.user
+                      ? {
+                          ...prev,
+                          user: {
+                            ...prev.user,
+                            fullName,
+                          },
+                        }
+                      : prev
+                  );
+                }}
+                onEmailUpdated={(email) => {
+                  setVisitorSession((prev) =>
+                    prev.user
+                      ? {
+                          ...prev,
+                          user: {
+                            ...prev.user,
+                            email,
+                          },
+                        }
+                      : prev
+                  );
+                }}
                 onUpdateDemoUserProfile={handleUpdateDemoUserProfile}
                 onResetDemoSession={() => {
                   setVisitorSession((prev) => ({
@@ -2280,6 +2467,7 @@ export default function App() {
                 onReplayVisualIntro={handleReplayVisualIntro}
                 onOpenTutorial={handleOpenTutorialFromHelp}
                 onSwitchWorkspace={setWorkspace}
+                onNotify={showToast}
               />
             )}
           </PublicAppLayout>

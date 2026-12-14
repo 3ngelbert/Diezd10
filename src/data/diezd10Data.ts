@@ -34,6 +34,21 @@ export interface RelatedVideo {
   video?: VideoSource;
 }
 
+export interface PlaceAccessibilityObservation {
+  observation_id: string;
+  place_id?: string;
+  criterion_id?: string;
+  code: string;
+  label: string;
+  value_type: string;
+  unit: string | null;
+  observed_value: unknown;
+  verification_status: string;
+  observed_at?: string | null;
+  valid_until?: string | null;
+  public_summary: string | null;
+}
+
 export interface DiscoveryPlace {
   id: string;
   title: string;
@@ -49,6 +64,7 @@ export interface DiscoveryPlace {
   creatorCaption: string;
   duration: string;
   score: number;
+  hasConfirmedCompatibilityScore?: boolean;
   likes: number;
   likesDisplay: string;
   isDemoMetrics?: boolean;
@@ -70,8 +86,10 @@ export interface DiscoveryPlace {
     terrain: string;
     accessibility: string;
     phone?: string | null;
+    website?: string | null;
     priceRange?: string | null;
   };
+  accessibilityDetails?: PlaceAccessibilityObservation[];
   relatedVideos: RelatedVideo[];
 }
 

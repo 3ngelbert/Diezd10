@@ -89,7 +89,9 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
                 id="sheet-d10-title"
                 className="font-headline text-[18px] font-bold text-[#121214] leading-tight"
               >
-                Compatibilidad personal · {score}%
+                {status === 'insufficient'
+                  ? 'Compatibilidad pendiente de confirmar'
+                  : `Compatibilidad personal · ${score}%`}
               </h2>
               <p className="font-body text-[12px] text-[#5E5E66]">
                 {place.title} · Perfil activo: <strong>{activeProfileName}</strong>

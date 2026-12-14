@@ -14,7 +14,8 @@ import {
   restoreRealAuthSession,
   sanitizeUsername,
   serverSessionToRegisteredUser,
-  signInWithEmail,
+  setAccountPassword,
+  signInWithIdentifierPassword,
   signUpWithEmail,
   startWhatsAppAuth,
   validateWhatsAppNumber,
@@ -29,31 +30,21 @@ export type RegistrationGateReason =
   | 'collaborate'
   | 'manual';
 
-export type AuthModeTab = 'login' | 'register';
-type AuthChannelTab = 'whatsapp' | 'email';
-type EmailSubMode = 'login' | 'signup' | 'forgot' | 'verify-pending';
+export type AuthModeTab = 'login' | 'register' | 'recovery' | 'set-password';
 
 interface RegistrationGateSheetProps {
   open: boolean;
   reason: RegistrationGateReason;
   initialMode?: AuthModeTab;
   session: VisitorSessionSnapshot;
-  onUpdateSession: (next: VisitorSessionSnapshot) => void;
+  onUpdateSession: (
+    next: VisitorSessionSnapshot,
+    options?: { keepGateOpen?: boolean }
+  ) => void;
+  onFinishAuthFlow?: () => void;
   onClose: () => void;
   onNotify?: (msg: string) => void;
 }
-
-const STATE_LABELS: Record<WhatsAppAuthState, string> = {
-  visitor: 'Acceso a Diezd10',
-  initiated: 'Iniciando verificación',
-  'awaiting-whatsapp': 'Esperando mensaje de WhatsApp',
-  'identity-confirmed': 'WhatsApp confirmado',
-  'establishing-session': 'Completando autenticación',
-  'creating-profile': 'Creando perfil',
-  completed: 'Sesión iniciada',
-  expired: 'Verificación expirada',
-  error: 'Error de autenticación',
-};
 
 const COUNTRY_PREFIXES = [
   { code: '+52', label: 'México (+52)' },
@@ -72,7 +63,7 @@ const REASON_COPY: Record<
   'content-limit': {
     title: 'Continúa descubriendo Diezd10',
     subtitle:
-      'Confirma tu cuenta gratuita por WhatsApp o inicia sesión con correo para seguir explorando, guardar favoritos y usar tus preferencias.',
+      'Crea tu cuenta gratuita o inicia sesión para explorar sin límites y guardar tus lugares favoritos.',
   },
   save: {
     title: 'Inicia sesión para guardar lugares',
@@ -88,7 +79,28 @@ const REASON_COPY: Record<
   },
   manual: {
     title: 'Tu cuenta Diezd10',
-    subtitle: 'Accede con WhatsApp (verificación completa) o con correo electrónico.',
+    subtitle: 'Inicia sesión con tu teléfono o correo, o crea tu cuenta en segundos.',
+  },
+};
+
+const STATE_PROGRESS_COPY: Partial<
+  Record<WhatsAppAuthState, { title: string; subtitle: string }>
+> = {
+  initiated: {
+    title: 'Preparando verificación…',
+    subtitle: 'Generando tu enlace seguro de WhatsApp.',
+  },
+  'identity-confirmed': {
+    title: 'WhatsApp confirmado',
+    subtitle: 'Confirmación recibida. Preparando tu sesión…',
+  },
+  'establishing-session': {
+    title: 'Completando autenticación',
+    subtitle: 'Estableciendo tu sesión segura en Diezd10…',
+  },
+  'creating-profile': {
+    title: 'Verificando tu cuenta',
+    subtitle: 'Cargando tu perfil Diezd10…',
   },
 };
 
@@ -98,16 +110,24 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   initialMode,
   session,
   onUpdateSession,
+  onFinishAuthFlow,
   onClose,
   onNotify,
 }) => {
   const demoMode = isDemoPreviewMode();
   const [authMode, setAuthMode] = useState<AuthModeTab>(
-    initialMode || (session.pending?.authIntent === 'login' ? 'login' : 'register')
+    initialMode || (session.pending?.authIntent === 'login' ? 'login' : 'login')
   );
-  const [authTab, setAuthTab] = useState<AuthChannelTab>('whatsapp');
 
-  // WhatsApp form state
+  // Login state (Phone OR Email + Password, or optional WhatsApp OTP login)
+  const [loginMethod, setLoginMethod] = useState<'password' | 'whatsapp'>('password');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginCountryPrefix, setLoginCountryPrefix] = useState('+52');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+
+  // Register state (WhatsApp primary or Email secondary)
+  const [registerMethod, setRegisterMethod] = useState<'whatsapp' | 'email'>('whatsapp');
   const [fullName, setFullName] = useState(session.pending?.fullName || '');
   const [countryPrefix, setCountryPrefix] = useState('+52');
   const [whatsappNumber, setWhatsappNumber] = useState(
@@ -120,40 +140,60 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     message: string;
   } | null>(null);
 
-  // Email form state
-  const [emailSubMode, setEmailSubMode] = useState<EmailSubMode>(
-    (initialMode || 'register') === 'login' ? 'login' : 'signup'
-  );
+  // Email signup / pending confirmation
   const [emailFullName, setEmailFullName] = useState('');
   const [emailUsername, setEmailUsername] = useState('');
   const [emailAddress, setEmailAddress] = useState('');
   const [emailPassword, setEmailPassword] = useState('');
+  const [emailVerifyPending, setEmailVerifyPending] = useState(false);
+
+  // Recovery state (Email or WhatsApp)
+  const [recoveryMethod, setRecoveryMethod] = useState<'email' | 'whatsapp'>('whatsapp');
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryPrefix, setRecoveryPrefix] = useState('+52');
+  const [recoveryPhone, setRecoveryPhone] = useState('');
+
+  // Post-verification Password setup state (Signup optional / Recovery required)
+  const [passwordStepOrigin, setPasswordStepOrigin] = useState<'signup' | 'recovery' | null>(
+    null
+  );
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
-  const [emailNotice, setEmailNotice] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [pollNotice, setPollNotice] = useState<string | null>(null);
+  const [emailUnconfirmedPrompt, setEmailUnconfirmedPrompt] = useState<string | null>(null);
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
   const completingChallengeRef = useRef<string | null>(null);
   const isPollingRef = useRef(false);
   const pollErrorCountRef = useRef(0);
+  const pollDelayRef = useRef(3500);
+  const pollTimeoutRef = useRef<number | null>(null);
 
-  // Keep latest props in refs so polling & completion callbacks never tear down on parent re-renders
   const sessionRef = useRef(session);
   const onUpdateSessionRef = useRef(onUpdateSession);
+  const onFinishAuthFlowRef = useRef(onFinishAuthFlow);
   const onCloseRef = useRef(onClose);
   const onNotifyRef = useRef(onNotify);
   sessionRef.current = session;
   onUpdateSessionRef.current = onUpdateSession;
+  onFinishAuthFlowRef.current = onFinishAuthFlow;
   onCloseRef.current = onClose;
   onNotifyRef.current = onNotify;
 
   const clearTimers = useCallback(() => {
     transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
     transitionTimersRef.current = [];
+    if (pollTimeoutRef.current !== null) {
+      window.clearTimeout(pollTimeoutRef.current);
+      pollTimeoutRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
@@ -161,25 +201,38 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       clearTimers();
       setPollNotice(null);
       pollErrorCountRef.current = 0;
+      pollDelayRef.current = 3500;
       return;
     }
     setFormError(null);
-    setEmailNotice(null);
+    setInfoNotice(null);
+    setEmailUnconfirmedPrompt(null);
+
     const pendingSnap = sessionRef.current.pending;
     if (pendingSnap) {
       if (pendingSnap.fullName) setFullName((prev) => prev || pendingSnap.fullName);
       if (pendingSnap.username) setUsername((prev) => prev || pendingSnap.username);
-      if (pendingSnap.authIntent === 'login') {
+      if (pendingSnap.authIntent === 'recovery') {
+        setAuthMode('recovery');
+        setRecoveryMethod('whatsapp');
+      } else if (pendingSnap.authIntent === 'login') {
         setAuthMode('login');
-        setEmailSubMode('login');
-      } else if (pendingSnap.authIntent === 'signup') {
+        setLoginMethod('whatsapp');
+      } else {
         setAuthMode('register');
-        setEmailSubMode('signup');
+        setRegisterMethod('whatsapp');
       }
     } else if (initialMode) {
       setAuthMode(initialMode);
-      setEmailSubMode(initialMode === 'login' ? 'login' : 'signup');
+      if (initialMode === 'set-password') {
+        setPasswordStepOrigin('recovery');
+      } else {
+        setPasswordStepOrigin(null);
+      }
+    } else {
+      setPasswordStepOrigin(null);
     }
+
     const t = window.setTimeout(() => closeBtnRef.current?.focus(), 20);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -202,7 +255,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
 
   // Debounced server check for username availability when signup form is shown
   useEffect(() => {
-    if (!open || demoMode || authTab !== 'whatsapp' || authMode !== 'register') return;
+    if (!open || demoMode || authMode !== 'register' || registerMethod !== 'whatsapp') return;
     if (!usernameCheck.valid || !usernameCheck.available) {
       setRemoteUserStatus(null);
       return;
@@ -229,7 +282,15 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, demoMode, authTab, usernameCheck.normalized, usernameCheck.valid, usernameCheck.available]);
+  }, [
+    open,
+    demoMode,
+    authMode,
+    registerMethod,
+    usernameCheck.normalized,
+    usernameCheck.valid,
+    usernameCheck.available,
+  ]);
 
   const finishRealWhatsAppSession = useCallback(
     async (challengeId: string, pendingSnapshot: PendingWhatsAppRegistration) => {
@@ -275,7 +336,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
         setLastErrorCode(errCode);
         const msg =
           res.error?.message ||
-          'No se pudo establecer la sesión en Supabase después de confirmar WhatsApp.';
+          'No se pudo establecer la sesión después de confirmar WhatsApp.';
         onUpdateSessionRef.current({
           ...sessionRef.current,
           authState: errCode === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
@@ -286,13 +347,6 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       }
 
       setLastErrorCode(null);
-      onUpdateSessionRef.current({
-        ...sessionRef.current,
-        authState: 'creating-profile',
-        pending: pendingSnapshot,
-        lastError: null,
-      });
-
       const hydrated = await restoreRealAuthSession();
       const user =
         hydrated.user ||
@@ -317,6 +371,33 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
         );
 
       completingChallengeRef.current = null;
+
+      // For signup or recovery, invite user to set password right away while keeping gate open
+      if (pendingSnapshot.authIntent === 'signup' || pendingSnapshot.authIntent === 'recovery') {
+        setPasswordStepOrigin(pendingSnapshot.authIntent);
+        setAuthMode('set-password');
+        setNewPassword('');
+        setConfirmPassword('');
+        onUpdateSessionRef.current(
+          {
+            viewedContentIds: sessionRef.current.viewedContentIds,
+            authState: 'completed',
+            user,
+            pending: null,
+            lastError: null,
+          },
+          { keepGateOpen: true }
+        );
+        onNotifyRef.current?.(
+          pendingSnapshot.authIntent === 'recovery'
+            ? 'Identidad verificada. Establece tu nueva contraseña.'
+            : user?.username
+              ? `Bienvenido @${user.username}. WhatsApp verificado.`
+              : 'WhatsApp verificado.'
+        );
+        return;
+      }
+
       onUpdateSessionRef.current({
         viewedContentIds: sessionRef.current.viewedContentIds,
         authState: 'completed',
@@ -326,14 +407,14 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       });
       onNotifyRef.current?.(
         user?.username
-          ? `Bienvenido @${user.username}. Sesión verificada por WhatsApp.`
-          : 'Sesión verificada por WhatsApp.'
+          ? `Bienvenido @${user.username}. Sesión iniciada.`
+          : 'Sesión iniciada correctamente.'
       );
     },
     [clearTimers]
   );
 
-  const checkPendingStatusOnce = useCallback(async () => {
+  const checkPendingStatusOnce = useCallback(async (): Promise<'stop' | 'continue'> => {
     const activeSession = sessionRef.current;
     const pending = activeSession.pending;
     if (
@@ -343,7 +424,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       isPollingRef.current ||
       completingChallengeRef.current === pending.challengeId
     ) {
-      return;
+      return 'stop';
     }
 
     isPollingRef.current = true;
@@ -351,6 +432,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       const statusRes = await pollWhatsAppStatus(pending.challengeId);
       if (!statusRes.ok || !statusRes.data) {
         pollErrorCountRef.current += 1;
+        if (statusRes.status === 429) {
+          pollDelayRef.current = Math.min(20_000, pollDelayRef.current * 2);
+          setPollNotice('Comprobando con menor frecuencia para respetar el límite de consultas…');
+          return 'continue';
+        }
         if (statusRes.status === 400 || statusRes.status === 403 || statusRes.status === 404) {
           onUpdateSessionRef.current({
             ...sessionRef.current,
@@ -359,48 +445,54 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
               statusRes.error?.message ||
               'No se pudo validar el estado de tu verificación en el servidor.',
           });
-          return;
+          return 'stop';
         }
+        pollDelayRef.current = Math.min(12_000, pollDelayRef.current + 2500);
         if (pollErrorCountRef.current >= 2) {
           setPollNotice(
             statusRes.error?.message ||
-              'Conexión intermitente al comprobar WhatsApp. Seguimos reintentando automáticamente…'
+              'Conexión intermitente al comprobar WhatsApp. Reintentando…'
           );
         }
-        return;
+        return 'continue';
       }
 
       pollErrorCountRef.current = 0;
+      pollDelayRef.current = 3500;
       setPollNotice(null);
 
       const st = statusRes.data.status;
       if (st === 'confirmed') {
         await finishRealWhatsAppSession(pending.challengeId, pending);
+        return 'stop';
       } else if (st === 'expired') {
         onUpdateSessionRef.current({
           ...sessionRef.current,
           authState: 'expired',
-          lastError: 'El código de verificación expiró (10 minutos). Genera un nuevo enlace.',
+          lastError: 'El enlace de verificación expiró (10 minutos). Genera un nuevo enlace.',
         });
+        return 'stop';
       } else if (st === 'invalid' || st === 'consumed') {
         const message =
           st === 'consumed'
             ? 'Este enlace ya fue utilizado.'
             : statusRes.data.reason === 'BROWSER_COOKIE_MISSING'
-              ? 'No se conservó la cookie de verificación en este navegador (posible bloqueo de cookies o pestaña privada). Genera un nuevo enlace para continuar.'
-              : 'No pudimos validar esta solicitud desde este navegador. Inicia nuevamente.';
+              ? 'No se conservó la cookie de verificación en este navegador. Genera un nuevo enlace para continuar.'
+              : 'No pudimos validar esta solicitud desde este navegador. Intenta nuevamente.';
         onUpdateSessionRef.current({
           ...sessionRef.current,
           authState: 'error',
           lastError: message,
         });
+        return 'stop';
       }
+      return 'continue';
     } finally {
       isPollingRef.current = false;
     }
   }, [demoMode, finishRealWhatsAppSession]);
 
-  // Automatic poll + instant re-check when returning from WhatsApp app (focus / visibilitychange / pageshow)
+  // Rate-limit-aware polling + instant check on return from WhatsApp
   useEffect(() => {
     if (
       !open ||
@@ -411,11 +503,23 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       return;
     }
 
-    void checkPendingStatusOnce();
+    let active = true;
+    pollDelayRef.current = 3500;
 
-    const intervalId = window.setInterval(() => {
-      void checkPendingStatusOnce();
-    }, 3000);
+    const scheduleNext = () => {
+      if (!active) return;
+      pollTimeoutRef.current = window.setTimeout(async () => {
+        if (!active) return;
+        const nextAction = await checkPendingStatusOnce();
+        if (active && nextAction === 'continue') {
+          scheduleNext();
+        }
+      }, pollDelayRef.current);
+    };
+
+    void checkPendingStatusOnce().then((res) => {
+      if (active && res === 'continue') scheduleNext();
+    });
 
     const onReturnFocus = () => {
       if (document.visibilityState === 'visible') {
@@ -427,7 +531,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     window.addEventListener('pageshow', onReturnFocus);
     document.addEventListener('visibilitychange', onReturnFocus);
     return () => {
-      window.clearInterval(intervalId);
+      active = false;
+      if (pollTimeoutRef.current !== null) {
+        window.clearTimeout(pollTimeoutRef.current);
+        pollTimeoutRef.current = null;
+      }
       window.removeEventListener('focus', onReturnFocus);
       window.removeEventListener('pageshow', onReturnFocus);
       document.removeEventListener('visibilitychange', onReturnFocus);
@@ -439,26 +547,28 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const reasonText = REASON_COPY[reason];
   const currentState = session.authState;
   const pending = session.pending;
+  const effectiveWhatsappUrl =
+    pending?.whatsappUrl || getInMemoryWhatsAppUrl(pending?.challengeId) || '';
+
+  const isMinimalWhatsAppWait = currentState === 'awaiting-whatsapp' && Boolean(pending);
+  const isTransitionState =
+    currentState === 'initiated' ||
+    currentState === 'identity-confirmed' ||
+    currentState === 'establishing-session' ||
+    currentState === 'creating-profile';
+  const isPasswordSetupStep =
+    authMode === 'set-password' && Boolean(passwordStepOrigin) && currentState === 'completed';
 
   const handleSwitchAuthMode = (nextMode: AuthModeTab) => {
-    const busyTransition =
-      currentState === 'initiated' ||
-      currentState === 'identity-confirmed' ||
-      currentState === 'establishing-session' ||
-      currentState === 'creating-profile';
-    if (busyTransition) return;
-
+    if (isTransitionState) return;
     setAuthMode(nextMode);
-    setEmailSubMode(nextMode === 'login' ? 'login' : 'signup');
     setFormError(null);
-    setEmailNotice(null);
+    setInfoNotice(null);
+    setEmailUnconfirmedPrompt(null);
+    setEmailVerifyPending(false);
     setLastErrorCode(null);
 
-    if (
-      currentState === 'awaiting-whatsapp' ||
-      currentState === 'error' ||
-      currentState === 'expired'
-    ) {
+    if (currentState === 'awaiting-whatsapp' || currentState === 'error' || currentState === 'expired') {
       clearTimers();
       completingChallengeRef.current = null;
       onUpdateSession({
@@ -470,28 +580,31 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     }
   };
 
-  const handleStartActivation = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStartWhatsAppFlow = async (params: {
+    intent: 'login' | 'signup' | 'recovery';
+    prefix: string;
+    rawPhone: string;
+  }) => {
     setFormError(null);
+    setInfoNotice(null);
     setLastErrorCode(null);
 
-    const isLoginIntent = authMode === 'login';
-
-    if (!isLoginIntent && fullName.trim().length < 2) {
+    const isSignup = params.intent === 'signup';
+    if (isSignup && fullName.trim().length < 2) {
       setFormError('Ingresa tu nombre completo.');
       return;
     }
 
-    const combinedNumber = whatsappNumber.trim().startsWith('+')
-      ? whatsappNumber.trim()
-      : `${countryPrefix}${whatsappNumber.replace(/\D/g, '')}`;
+    const combinedNumber = params.rawPhone.trim().startsWith('+')
+      ? params.rawPhone.trim()
+      : `${params.prefix}${params.rawPhone.replace(/\D/g, '')}`;
     const phoneValidation = validateWhatsAppNumber(combinedNumber);
     if (!phoneValidation.valid) {
       setFormError(phoneValidation.message || 'Número de WhatsApp inválido.');
       return;
     }
 
-    if (!isLoginIntent) {
+    if (isSignup) {
       if (!usernameCheck.valid || !usernameCheck.available) {
         setFormError(usernameCheck.message);
         return;
@@ -503,8 +616,8 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     }
 
     if (demoMode) {
-      const demoUser = isLoginIntent ? 'explorador.demo' : usernameCheck.normalized;
-      const demoName = isLoginIntent ? 'Explorador Demo' : fullName.trim();
+      const demoUser = isSignup ? usernameCheck.normalized : 'explorador.demo';
+      const demoName = isSignup ? fullName.trim() : 'Explorador Demo';
       const referenceCode = createActivationReference();
       const { prefilledMessage, whatsappUrl } = buildWhatsAppActivationPayload({
         fullName: demoName,
@@ -512,28 +625,25 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
         referenceCode,
       });
 
-      const nextPending: PendingWhatsAppRegistration = {
-        authIntent: isLoginIntent ? 'login' : 'signup',
-        fullName: demoName,
-        whatsappNumber: phoneValidation.cleaned,
-        username: demoUser,
-        referenceCode,
-        startedAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-        whatsappUrl,
-        prefilledMessage,
-      };
-
       onUpdateSession({
         ...session,
         authState: 'awaiting-whatsapp',
-        pending: nextPending,
+        pending: {
+          authIntent: params.intent,
+          fullName: demoName,
+          whatsappNumber: phoneValidation.cleaned,
+          username: demoUser,
+          referenceCode,
+          startedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+          whatsappUrl,
+          prefilledMessage,
+        },
         lastError: null,
       });
       return;
     }
 
-    // Real WhatsApp Option A flow via /api/auth/whatsapp/start
     setBusy(true);
     onUpdateSession({
       ...session,
@@ -542,16 +652,16 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     });
 
     const startRes = await startWhatsAppAuth(
-      isLoginIntent
+      isSignup
         ? {
-            intent: 'login',
-            phone: phoneValidation.cleaned,
-          }
-        : {
             intent: 'signup',
             fullName: fullName.trim(),
             phone: phoneValidation.cleaned,
             username: usernameCheck.normalized,
+          }
+        : {
+            intent: params.intent,
+            phone: phoneValidation.cleaned,
           }
     );
     setBusy(false);
@@ -562,30 +672,164 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
         ...session,
         authState: 'error',
         lastError:
-          startRes.error?.message ||
-          'No se pudo iniciar la verificación por WhatsApp.',
+          startRes.error?.message || 'No se pudo iniciar la verificación por WhatsApp.',
       });
       return;
     }
 
-    const nextPending: PendingWhatsAppRegistration = {
-      challengeId: startRes.data.challengeId,
-      authIntent: startRes.data.intent || (isLoginIntent ? 'login' : 'signup'),
-      fullName: isLoginIntent ? '' : fullName.trim(),
-      whatsappNumber: phoneValidation.cleaned,
-      normalizedPhoneMasked: startRes.data.normalizedPhoneMasked,
-      username: startRes.data.username || '',
-      startedAt: new Date().toISOString(),
-      expiresAt: startRes.data.expiresAt,
-      whatsappUrl: startRes.data.whatsappUrl,
-    };
-
     onUpdateSession({
       ...session,
       authState: 'awaiting-whatsapp',
-      pending: nextPending,
+      pending: {
+        challengeId: startRes.data.challengeId,
+        authIntent: params.intent,
+        fullName: isSignup ? fullName.trim() : '',
+        whatsappNumber: phoneValidation.cleaned,
+        normalizedPhoneMasked: startRes.data.normalizedPhoneMasked,
+        username: startRes.data.username || '',
+        startedAt: new Date().toISOString(),
+        expiresAt: startRes.data.expiresAt,
+        whatsappUrl: startRes.data.whatsappUrl,
+      },
       lastError: null,
     });
+  };
+
+  const handlePasswordLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setInfoNotice(null);
+    setEmailUnconfirmedPrompt(null);
+
+    if (!loginIdentifier.trim() || !loginPassword) {
+      setFormError('Ingresa tu teléfono o correo y tu contraseña.');
+      return;
+    }
+
+    setBusy(true);
+    const res = await signInWithIdentifierPassword({
+      identifier: loginIdentifier,
+      countryPrefix: loginCountryPrefix,
+      password: loginPassword,
+    });
+    setBusy(false);
+
+    if (!res.ok) {
+      setFormError(res.message);
+      if (res.emailUnconfirmed && loginIdentifier.includes('@')) {
+        setEmailUnconfirmedPrompt(loginIdentifier.trim());
+      }
+      return;
+    }
+
+    const hydrated = await restoreRealAuthSession();
+    if (hydrated.user) {
+      onUpdateSession({
+        viewedContentIds: session.viewedContentIds,
+        authState: 'completed',
+        user: hydrated.user,
+        pending: null,
+        lastError: null,
+      });
+      onNotify?.('Sesión iniciada correctamente.');
+    }
+  };
+
+  const handleEmailSignUpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setInfoNotice(null);
+
+    if (emailFullName.trim().length < 2) {
+      setFormError('Ingresa tu nombre completo.');
+      return;
+    }
+    if (!emailAddress.trim().includes('@')) {
+      setFormError('Ingresa un correo electrónico válido.');
+      return;
+    }
+    if (emailPassword.length < 8) {
+      setFormError('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+
+    setBusy(true);
+    const res = await signUpWithEmail({
+      fullName: emailFullName,
+      email: emailAddress,
+      password: emailPassword,
+      username: emailUsername,
+    });
+    setBusy(false);
+
+    if (!res.ok) {
+      setFormError(res.message);
+      return;
+    }
+    if (res.needsEmailVerification) {
+      setEmailVerifyPending(true);
+      setInfoNotice(res.message);
+      return;
+    }
+
+    const hydrated = await restoreRealAuthSession();
+    if (hydrated.user) {
+      onUpdateSession({
+        viewedContentIds: session.viewedContentIds,
+        authState: 'completed',
+        user: hydrated.user,
+        pending: null,
+        lastError: null,
+      });
+      onNotify?.('Cuenta creada con correo electrónico.');
+    }
+  };
+
+  const handleRecoveryEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setInfoNotice(null);
+    if (!recoveryEmail.trim().includes('@')) {
+      setFormError('Ingresa un correo electrónico válido.');
+      return;
+    }
+    setBusy(true);
+    const res = await resetPasswordWithEmail(recoveryEmail);
+    setBusy(false);
+    if (!res.ok) {
+      setFormError(res.message);
+      return;
+    }
+    setInfoNotice(res.message);
+  };
+
+  const handleSaveNewPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setInfoNotice(null);
+    if (newPassword.length < 8) {
+      setFormError('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFormError('Las contraseñas no coinciden.');
+      return;
+    }
+
+    setBusy(true);
+    const res = await setAccountPassword(newPassword);
+    setBusy(false);
+    if (!res.ok) {
+      setFormError(res.message);
+      return;
+    }
+    setPasswordStepOrigin(null);
+    onNotify?.('Contraseña guardada correctamente.');
+    if (onFinishAuthFlow) {
+      onFinishAuthFlow();
+    } else {
+      onClose();
+    }
   };
 
   const handleConfirmWhatsAppDemo = () => {
@@ -609,10 +853,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     onNotify?.(`Bienvenido @${pending.username}. Modo demo activo.`);
   };
 
-  const handleRetryFromForm = () => {
+  const handleChangePhoneFromWait = () => {
     clearTimers();
     completingChallengeRef.current = null;
     setLastErrorCode(null);
+    setPollNotice(null);
     onUpdateSession({
       ...session,
       authState: 'visitor',
@@ -621,119 +866,13 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     });
   };
 
-  const handleManualCheckWhatsApp = async () => {
-    if (!pending?.challengeId) return;
+  const handleResendEmailConfirm = async (targetEmail: string) => {
+    if (!targetEmail.trim()) return;
     setBusy(true);
-    await checkPendingStatusOnce();
-    setBusy(false);
-  };
-
-  const handleRetryCompleteSession = async () => {
-    if (!pending?.challengeId) return;
-    await finishRealWhatsAppSession(pending.challengeId, pending);
-  };
-
-  const effectiveWhatsappUrl =
-    pending?.whatsappUrl || getInMemoryWhatsAppUrl(pending?.challengeId) || '';
-
-  const handleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    setEmailNotice(null);
-
-    if (!emailAddress.trim().includes('@')) {
-      setFormError('Ingresa un correo electrónico válido.');
-      return;
-    }
-
-    if (emailSubMode === 'forgot') {
-      setBusy(true);
-      const res = await resetPasswordWithEmail(emailAddress);
-      setBusy(false);
-      if (!res.ok) {
-        setFormError(res.message);
-        return;
-      }
-      setEmailNotice(res.message);
-      return;
-    }
-
-    if (emailPassword.length < 6) {
-      setFormError('La contraseña debe tener al menos 6 caracteres.');
-      return;
-    }
-
-    if (emailSubMode === 'signup') {
-      if (emailFullName.trim().length < 2) {
-        setFormError('Ingresa tu nombre completo.');
-        return;
-      }
-      setBusy(true);
-      const res = await signUpWithEmail({
-        fullName: emailFullName,
-        email: emailAddress,
-        password: emailPassword,
-        username: emailUsername,
-      });
-      setBusy(false);
-      if (!res.ok) {
-        setFormError(res.message);
-        return;
-      }
-      if (res.needsEmailVerification) {
-        setEmailSubMode('verify-pending');
-        setEmailNotice(res.message);
-        return;
-      }
-      const hydrated = await restoreRealAuthSession();
-      if (hydrated.user) {
-        onUpdateSession({
-          viewedContentIds: session.viewedContentIds,
-          authState: 'completed',
-          user: hydrated.user,
-          pending: null,
-          lastError: null,
-        });
-        onNotify?.('Sesión con correo electrónico iniciada.');
-      }
-      return;
-    }
-
-    // Login mode
-    setBusy(true);
-    const res = await signInWithEmail({
-      email: emailAddress,
-      password: emailPassword,
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setFormError(res.message);
-      if (res.emailUnconfirmed) {
-        setEmailSubMode('verify-pending');
-      }
-      return;
-    }
-
-    const hydrated = await restoreRealAuthSession();
-    if (hydrated.user) {
-      onUpdateSession({
-        viewedContentIds: session.viewedContentIds,
-        authState: 'completed',
-        user: hydrated.user,
-        pending: null,
-        lastError: null,
-      });
-      onNotify?.('Sesión iniciada correctamente.');
-    }
-  };
-
-  const handleResendEmail = async () => {
-    if (!emailAddress.trim()) return;
-    setBusy(true);
-    const res = await resendEmailVerification(emailAddress);
+    const res = await resendEmailVerification(targetEmail);
     setBusy(false);
     if (res.ok) {
-      setEmailNotice(res.message);
+      setInfoNotice(res.message);
       setFormError(null);
     } else {
       setFormError(res.message);
@@ -743,16 +882,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const handleCheckConfirmedEmail = async () => {
     setFormError(null);
     setBusy(true);
-    if (emailPassword.length >= 6) {
-      const loginRes = await signInWithEmail({
-        email: emailAddress,
+    if (emailPassword.length >= 6 && emailAddress.trim()) {
+      await signInWithIdentifierPassword({
+        identifier: emailAddress,
         password: emailPassword,
       });
-      if (!loginRes.ok) {
-        setBusy(false);
-        setFormError(loginRes.message);
-        return;
-      }
     }
     const hydrated = await restoreRealAuthSession();
     setBusy(false);
@@ -766,16 +900,12 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       });
       onNotify?.('Correo verificado. Sesión activa.');
     } else {
-      setFormError(
-        'Aún no detectamos tu correo confirmado. Haz clic en el enlace enviado a tu correo o inicia sesión aquí.'
-      );
+      setFormError('Aún no detectamos tu correo confirmado. Haz clic en el enlace enviado a tu bandeja.');
     }
   };
 
-  const showWhatsAppForm =
-    currentState === 'visitor' ||
-    currentState === 'expired' ||
-    currentState === 'error';
+  const showFormControls =
+    !isMinimalWhatsAppWait && !isTransitionState && !isPasswordSetupStep && currentState !== 'completed';
 
   return (
     <div
@@ -785,137 +915,323 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       data-no-gesture="true"
       className="fixed inset-0 z-50 flex items-end justify-center bg-[#121214]/70"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) {
+          if (isPasswordSetupStep && onFinishAuthFlow) {
+            setPasswordStepOrigin(null);
+            onFinishAuthFlow();
+          } else {
+            onClose();
+          }
+        }
       }}
     >
       <div
         className="w-full max-w-[460px] bg-white text-[#121214] rounded-t-[24px] border-t border-[#E4E4E7] shadow-2xl flex flex-col max-h-[90dvh]"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <header className="px-4 pt-4 pb-3 border-b border-[#E4E4E7] flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <p className="font-mono text-[11px] font-semibold text-[#BE1F23]">
-              {STATE_LABELS[currentState]}
-            </p>
-            <h2
-              id="d10-registration-title"
-              className="font-headline text-[18px] font-extrabold text-[#121214] leading-tight mt-0.5"
+        {/* Minimal header during WhatsApp verification wait — zero duplicate headers/tabs */}
+        {isMinimalWhatsAppWait ? (
+          <div className="px-4 pt-4 pb-1 flex items-center justify-end shrink-0">
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar verificación"
+              className="w-11 h-11 rounded-full bg-[#F7F7F8] text-[#121214] hover:bg-[#E4E4E7] inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
             >
-              {reasonText.title}
-            </h2>
-            <p className="font-body text-[12.5px] text-[#5E5E66] mt-1">
-              {reasonText.subtitle}
-            </p>
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                close
+              </span>
+            </button>
           </div>
-          <button
-            ref={closeBtnRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar registro"
-            className="w-9 h-9 rounded-full bg-[#F7F7F8] text-[#121214] hover:bg-[#E4E4E7] inline-flex items-center justify-center shrink-0"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
+        ) : (
+          <header className="px-4 pt-4 pb-3 border-b border-[#E4E4E7] flex items-start justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              <h2
+                id="d10-registration-title"
+                className="font-headline text-[18px] font-extrabold text-[#121214] leading-tight"
+              >
+                {isPasswordSetupStep
+                  ? passwordStepOrigin === 'recovery'
+                    ? 'Establece tu nueva contraseña'
+                    : 'Protege tu cuenta con contraseña'
+                  : authMode === 'login'
+                    ? 'Iniciar sesión'
+                    : authMode === 'recovery'
+                      ? 'Recuperar contraseña'
+                      : reasonText.title}
+              </h2>
+              <p className="font-body text-[12.5px] text-[#5E5E66] mt-1">
+                {isPasswordSetupStep
+                  ? passwordStepOrigin === 'recovery'
+                    ? 'Tu identidad fue confirmada. Elige una contraseña segura para tu cuenta.'
+                    : 'Crea una contraseña para iniciar sesión rápido después con tu teléfono o correo.'
+                  : authMode === 'login'
+                    ? 'Accede con tu teléfono o correo electrónico y tu contraseña.'
+                    : authMode === 'recovery'
+                      ? 'Recupera tu acceso sin crear otra cuenta.'
+                      : reasonText.subtitle}
+              </p>
+            </div>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={() => {
+                if (isPasswordSetupStep && onFinishAuthFlow) {
+                  setPasswordStepOrigin(null);
+                  onFinishAuthFlow();
+                } else {
+                  onClose();
+                }
+              }}
+              aria-label="Cerrar ventana"
+              className="w-11 h-11 rounded-full bg-[#F7F7F8] text-[#121214] hover:bg-[#E4E4E7] inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </header>
+        )}
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-          {demoMode && (
+          {demoMode && !isMinimalWhatsAppWait && (
             <div className="rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 px-3 py-2 text-[11.5px] text-[#92400E]">
               Modo DEMO local activo (?demo=1). Las sesiones generadas aquí son locales.
             </div>
           )}
 
-          {currentState !== 'completed' && (
-            <div className="space-y-2.5">
-              <div
-                role="tablist"
-                aria-label="Modo de acceso"
-                className="grid grid-cols-2 gap-1.5 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === 'login'}
-                  onClick={() => handleSwitchAuthMode('login')}
-                  className={`py-2 px-2 rounded-lg text-[13px] font-bold transition-colors ${
-                    authMode === 'login'
-                      ? 'bg-[#FF4D5A] text-white shadow-xs'
-                      : 'text-[#52525B] hover:bg-white'
-                  }`}
-                >
-                  Iniciar sesión
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === 'register'}
-                  onClick={() => handleSwitchAuthMode('register')}
-                  className={`py-2 px-2 rounded-lg text-[13px] font-bold transition-colors ${
-                    authMode === 'register'
-                      ? 'bg-[#FF4D5A] text-white shadow-xs'
-                      : 'text-[#52525B] hover:bg-white'
-                  }`}
-                >
-                  Registrarse
-                </button>
+          {/* DEDICATED MINIMAL WHATSAPP VERIFICATION SCREEN */}
+          {isMinimalWhatsAppWait && pending && (
+            <div className="py-2 px-1 flex flex-col items-center text-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#ECFDF5] text-[#128C7E] flex items-center justify-center">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12.03 2C6.5 2 2 6.48 2 12c0 1.94.55 3.76 1.52 5.31L2 22l4.84-1.46A9.97 9.97 0 0 0 12.03 22C17.55 22 22 17.52 22 12S17.55 2 12.03 2Zm5.8 14.12c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.9-4.27-5.05-4.47-.15-.2-1.2-1.6-1.2-3.05 0-1.45.76-2.16 1.03-2.46.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.65-.08.18-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.72.81 2.01.96.3.15.49.22.56.34.08.13.08.73-.17 1.41Z" />
+                </svg>
               </div>
 
-              <div
-                role="tablist"
-                aria-label="Método de acceso"
-                className="grid grid-cols-2 gap-1.5 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authTab === 'whatsapp'}
-                  onClick={() => {
-                    setAuthTab('whatsapp');
-                    setFormError(null);
-                  }}
-                  className={`py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
-                    authTab === 'whatsapp'
-                      ? 'bg-[#128C7E] text-white'
-                      : 'text-[#52525B] hover:bg-white'
-                  }`}
+              <div className="space-y-1.5 max-w-[340px]">
+                <h2
+                  id="d10-registration-title"
+                  className="font-headline text-[20px] font-extrabold text-[#121214]"
                 >
-                  Continuar con WhatsApp
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authTab === 'email'}
-                  onClick={() => {
-                    setAuthTab('email');
-                    setFormError(null);
-                  }}
-                  className={`py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
-                    authTab === 'email'
-                      ? 'bg-[#121214] text-white'
-                      : 'text-[#52525B] hover:bg-white'
-                  }`}
-                >
-                  Correo electrónico
-                </button>
+                  Envía el mensaje en WhatsApp
+                </h2>
+                <p className="font-body text-[13.5px] text-[#5E5E66] leading-relaxed">
+                  Abre WhatsApp y envía el mensaje preparado para verificar tu número.
+                </p>
               </div>
+
+              {effectiveWhatsappUrl ? (
+                <a
+                  href={effectiveWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[48px] py-3.5 px-4 rounded-xl bg-[#128C7E] text-white font-body text-[15px] font-bold inline-flex items-center justify-center gap-2.5 hover:bg-[#0F766E] transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#128C7E] focus-visible:ring-offset-2"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12.03 2C6.5 2 2 6.48 2 12c0 1.94.55 3.76 1.52 5.31L2 22l4.84-1.46A9.97 9.97 0 0 0 12.03 22C17.55 22 22 17.52 22 12S17.55 2 12.03 2Zm5.8 14.12c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.9-4.27-5.05-4.47-.15-.2-1.2-1.6-1.2-3.05 0-1.45.76-2.16 1.03-2.46.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.65-.08.18-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.72.81 2.01.96.3.15.49.22.56.34.08.13.08.73-.17 1.41Z" />
+                  </svg>
+                  <span>Abrir WhatsApp y enviar mensaje</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleChangePhoneFromWait}
+                  className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-[#128C7E] text-white font-body text-[14.5px] font-bold hover:bg-[#0F766E] transition-colors"
+                >
+                  Generar nuevo enlace
+                </button>
+              )}
+
+              <div className="flex items-center justify-center gap-2 text-[#52525B] pt-1">
+                <span
+                  className="w-4 h-4 rounded-full border-2 border-[#D4D4D8] border-t-[#128C7E] animate-spin shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="font-body text-[13px] font-medium">Esperando tu mensaje…</span>
+              </div>
+
+              {pollNotice && (
+                <p className="font-body text-[11.5px] text-[#92400E] bg-[#FEF3C7] rounded-lg px-3 py-1.5">
+                  {pollNotice}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={handleChangePhoneFromWait}
+                className="min-h-[44px] px-4 py-2 rounded-xl text-[13px] font-semibold text-[#52525B] hover:text-[#121214] hover:bg-[#F7F7F8] transition-colors"
+              >
+                Cambiar número
+              </button>
+
+              {demoMode && (
+                <button
+                  type="button"
+                  onClick={handleConfirmWhatsAppDemo}
+                  className="mt-1 px-3 py-2 rounded-lg bg-[#121214] text-white text-[12px] font-semibold"
+                >
+                  Simular confirmación local (?demo=1)
+                </button>
+              )}
             </div>
           )}
 
-          {authTab === 'whatsapp' && currentState !== 'completed' && (
+          {/* TRANSITION STATES */}
+          {isTransitionState && (
+            <div className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-5 text-center space-y-2.5">
+              <div className="flex justify-center">
+                <span className="w-7 h-7 rounded-full border-2 border-[#D4D4D8] border-t-[#128C7E] animate-spin" />
+              </div>
+              <p className="font-headline text-[15px] font-bold text-[#121214]">
+                {STATE_PROGRESS_COPY[currentState]?.title || 'Procesando…'}
+              </p>
+              <p className="font-body text-[12.5px] text-[#5E5E66]">
+                {STATE_PROGRESS_COPY[currentState]?.subtitle || 'Espera un momento…'}
+              </p>
+            </div>
+          )}
+
+          {/* POST-VERIFICATION PASSWORD SETUP / RECOVERY RESET */}
+          {isPasswordSetupStep && (
+            <form onSubmit={handleSaveNewPasswordSubmit} className="space-y-3.5">
+              <div className="rounded-xl bg-[#ECFDF5] border border-[#065F46]/20 px-3.5 py-2.5 text-[12.5px] text-[#065F46]">
+                {passwordStepOrigin === 'recovery'
+                  ? 'Identidad confirmada. Elige una nueva contraseña de al menos 8 caracteres.'
+                  : 'Tu cuenta ya está activa. Añade una contraseña opcional para entrar más rápido la próxima vez.'}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="setup-new-password"
+                  className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                >
+                  Nueva contraseña
+                </label>
+                <div className="relative">
+                  <input
+                    id="setup-new-password"
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Mínimo 8 caracteres"
+                    className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] pl-3.5 pr-12 py-3 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((v) => !v)}
+                    aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-[#52525B]"
+                  >
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                      {showNewPassword ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="setup-confirm-password"
+                  className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                >
+                  Confirmar contraseña
+                </label>
+                <input
+                  id="setup-confirm-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repite tu contraseña"
+                  className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-3 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                />
+              </div>
+
+              {formError && (
+                <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                  {formError}
+                </p>
+              )}
+
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full min-h-[48px] py-3 rounded-xl bg-[#121214] text-white font-body text-[14px] font-semibold hover:bg-[#27272C] disabled:opacity-55"
+                >
+                  {busy ? 'Guardando contraseña…' : 'Guardar contraseña y entrar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasswordStepOrigin(null);
+                    if (onFinishAuthFlow) {
+                      onFinishAuthFlow();
+                    } else {
+                      onClose();
+                    }
+                  }}
+                  className="w-full min-h-[44px] py-2 rounded-xl text-[13px] font-semibold text-[#52525B] hover:bg-[#F7F7F8]"
+                >
+                  Omitir por ahora
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* MAIN AUTH MODE TABS & FORMS */}
+          {showFormControls && (
             <>
+              <div
+                role="tablist"
+                aria-label="Opciones de cuenta"
+                className="grid grid-cols-3 gap-1 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]"
+              >
+                {(
+                  [
+                    { id: 'login', label: 'Iniciar sesión' },
+                    { id: 'register', label: 'Registrarse' },
+                    { id: 'recovery', label: 'Recuperar' },
+                  ] as Array<{ id: AuthModeTab; label: string }>
+                ).map((tab) => {
+                  const selected = authMode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => handleSwitchAuthMode(tab.id)}
+                      className={`min-h-[40px] py-2 px-2 rounded-lg text-[12.5px] font-bold transition-colors ${
+                        selected
+                          ? 'bg-[#121214] text-white shadow-xs'
+                          : 'text-[#52525B] hover:bg-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               {currentState === 'expired' && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 p-3 space-y-1.5"
+                  className="rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 p-3 space-y-1"
                 >
-                  <p className="font-headline text-[13.5px] font-bold text-[#92400E]">
-                    Solicitud vencida
+                  <p className="font-headline text-[13px] font-bold text-[#92400E]">
+                    Enlace vencido
                   </p>
-                  <p className="font-body text-[12.5px] text-[#92400E]">
+                  <p className="font-body text-[12px] text-[#92400E]">
                     {session.lastError ||
-                      'El código de activación expiró. Genera una nueva solicitud para continuar.'}
+                      'El código expiró. Genera una nueva solicitud para continuar.'}
                   </p>
                 </div>
               )}
@@ -925,389 +1241,399 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                   role="alert"
                   className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/30 p-3 space-y-2"
                 >
-                  <p className="font-headline text-[13.5px] font-bold text-[#991B1B]">
+                  <p className="font-headline text-[13px] font-bold text-[#991B1B]">
                     {lastErrorCode === 'ACCOUNT_NOT_FOUND'
                       ? 'No encontramos una cuenta con ese número'
                       : 'No se pudo completar la verificación'}
                   </p>
-                  <p className="font-body text-[12.5px] text-[#991B1B]">
-                    {session.lastError ||
-                      'Revisa tus datos o configuración e inténtalo de nuevo.'}
+                  <p className="font-body text-[12px] text-[#991B1B]">
+                    {session.lastError || 'Revisa tus datos e inténtalo nuevamente.'}
                   </p>
-                  {lastErrorCode === 'ACCOUNT_NOT_FOUND' ? (
+                  {lastErrorCode === 'ACCOUNT_NOT_FOUND' && (
                     <button
                       type="button"
                       onClick={() => handleSwitchAuthMode('register')}
-                      className="px-3 py-1.5 rounded-lg bg-[#FF4D5A] text-white text-[12px] font-semibold hover:bg-[#BE1F23]"
+                      className="px-3 py-2 rounded-lg bg-[#FF4D5A] text-white text-[12px] font-semibold hover:bg-[#BE1F23]"
                     >
-                      Crear cuenta en Registrarse
+                      Ir a Registrarse
                     </button>
-                  ) : (
-                    pending?.challengeId &&
-                    !session.lastError?.includes('utilizado') &&
-                    !session.lastError?.includes('cookie') &&
-                    !session.lastError?.includes('mismo navegador') && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRetryCompleteSession()}
-                        className="px-3 py-1.5 rounded-lg bg-[#991B1B] text-white text-[12px] font-semibold hover:bg-[#7F1D1D]"
-                      >
-                        Reintentar iniciar sesión
-                      </button>
-                    )
                   )}
                 </div>
               )}
 
-              {showWhatsAppForm && (
-                <form onSubmit={handleStartActivation} className="space-y-3">
-                  {authMode === 'login' ? (
-                    <p className="font-body text-[12.5px] text-[#5E5E66]">
-                      Ingresa tu número de WhatsApp para confirmar tu acceso sin volver a capturar tu nombre ni tu @usuario.
-                    </p>
-                  ) : (
-                    <div>
-                      <label
-                        htmlFor="reg-fullname"
-                        className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
-                      >
-                        Nombre
-                      </label>
-                      <input
-                        id="reg-fullname"
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Tu nombre"
-                        className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
-                      />
-                    </div>
-                  )}
+              {infoNotice && (
+                <div className="rounded-xl bg-[#ECFDF5] border border-[#065F46]/20 p-3 text-[12.5px] text-[#065F46]">
+                  {infoNotice}
+                </div>
+              )}
 
-                  <div>
-                    <label
-                      htmlFor="reg-whatsapp"
-                      className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
-                    >
-                      País y número de WhatsApp
-                    </label>
-                    <div className="flex gap-2">
-                      <select
-                        aria-label="Prefijo de país"
-                        value={countryPrefix}
-                        onChange={(e) => setCountryPrefix(e.target.value)}
-                        className="w-[140px] shrink-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-2.5 py-2.5 text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
-                      >
-                        {COUNTRY_PREFIXES.map((p) => (
-                          <option key={p.code} value={p.code}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        id="reg-whatsapp"
-                        type="tel"
-                        required
-                        value={whatsappNumber}
-                        onChange={(e) => setWhatsappNumber(e.target.value)}
-                        placeholder="473 123 4567"
-                        className="flex-1 min-w-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
-                      />
-                    </div>
-                  </div>
-
-                  {authMode === 'register' && (
-                    <div>
-                      <label
-                        htmlFor="reg-username"
-                        className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
-                      >
-                        Nombre de usuario único
-                      </label>
-                      <div className="flex items-center rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 focus-within:border-[#FF4D5A]">
-                        <span className="font-mono text-[14px] text-[#52525B] mr-1">@</span>
-                        <input
-                          id="reg-username"
-                          type="text"
-                          required
-                          value={username}
-                          onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
-                          placeholder="explorador.gto"
-                          className="w-full bg-transparent py-2.5 text-[14px] text-[#121214] focus:outline-none"
-                        />
-                      </div>
-                      {username.length > 0 && (
-                        <p
-                          className={`mt-1 font-body text-[12px] font-semibold ${
-                            !usernameCheck.valid ||
-                            (remoteUserStatus && !remoteUserStatus.available)
-                              ? 'text-[#BE1F23]'
-                              : 'text-[#065F46]'
-                          }`}
+              {/* === LOGIN TAB === */}
+              {authMode === 'login' && (
+                <div className="space-y-3.5">
+                  {loginMethod === 'password' ? (
+                    <form onSubmit={handlePasswordLoginSubmit} className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="login-identifier"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
                         >
-                          {!usernameCheck.valid
-                            ? usernameCheck.message
-                            : remoteUserStatus?.message || usernameCheck.message}
+                          Teléfono o correo electrónico
+                        </label>
+                        <div className="flex gap-2">
+                          {!loginIdentifier.includes('@') && (
+                            <select
+                              aria-label="Prefijo de país"
+                              value={loginCountryPrefix}
+                              onChange={(e) => setLoginCountryPrefix(e.target.value)}
+                              className="w-[128px] shrink-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-2 py-2.5 text-[12.5px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                            >
+                              {COUNTRY_PREFIXES.map((p) => (
+                                <option key={p.code} value={p.code}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <input
+                            id="login-identifier"
+                            type="text"
+                            required
+                            autoComplete="username"
+                            value={loginIdentifier}
+                            onChange={(e) => setLoginIdentifier(e.target.value)}
+                            placeholder="473 123 4567 o tu@correo.com"
+                            className="flex-1 min-w-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label
+                            htmlFor="login-password"
+                            className="font-body text-[12.5px] font-semibold text-[#121214]"
+                          >
+                            Contraseña
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleSwitchAuthMode('recovery')}
+                            className="text-[12px] font-semibold text-[#BE1F23] hover:underline"
+                          >
+                            ¿Olvidaste tu contraseña?
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <input
+                            id="login-password"
+                            type={showLoginPassword ? 'text' : 'password'}
+                            required
+                            autoComplete="current-password"
+                            value={loginPassword}
+                            onChange={(e) => setLoginPassword(e.target.value)}
+                            placeholder="Tu contraseña"
+                            className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] pl-3.5 pr-12 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowLoginPassword((v) => !v)}
+                            aria-label={showLoginPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-[#52525B]"
+                          >
+                            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                              {showLoginPassword ? 'visibility_off' : 'visibility'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {formError && (
+                        <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                          {formError}
                         </p>
                       )}
-                    </div>
-                  )}
 
-                  {formError && (
-                    <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
-                      {formError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-3 rounded-xl bg-[#128C7E] text-white font-body text-[14px] font-semibold hover:bg-[#0F766E] disabled:opacity-55 transition-colors"
-                  >
-                    {busy
-                      ? 'Generando enlace…'
-                      : authMode === 'login'
-                        ? 'Iniciar sesión con WhatsApp'
-                        : 'Continuar con WhatsApp'}
-                  </button>
-                </form>
-              )}
-
-              {currentState === 'initiated' && (
-                <div className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-4 text-center space-y-2">
-                  <p className="font-headline text-[15px] font-bold text-[#121214]">
-                    Preparando verificación por WhatsApp…
-                  </p>
-                  <p className="font-body text-[12.5px] text-[#5E5E66]">
-                    Estamos registrando tu solicitud de forma segura.
-                  </p>
-                </div>
-              )}
-
-              {currentState === 'awaiting-whatsapp' && pending && (
-                <div className="space-y-3">
-                  <div className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-headline text-[14px] font-bold text-[#121214]">
-                        {effectiveWhatsappUrl
-                          ? 'Envía el mensaje en WhatsApp'
-                          : 'Verificación pendiente en curso'}
-                      </span>
-                      <span className="font-mono text-[11px] font-semibold text-[#065F46] bg-[#ECFDF5] px-2 py-0.5 rounded">
-                        {pending.username
-                          ? `@${pending.username}`
-                          : pending.authIntent === 'login'
-                            ? 'Inicio de sesión'
-                            : 'Verificación'}
-                      </span>
-                    </div>
-                    {effectiveWhatsappUrl ? (
-                      <>
-                        <p className="font-body text-[12.5px] text-[#5E5E66]">
-                          Toca el botón verde para abrir WhatsApp desde tu número{' '}
-                          <strong>{pending.normalizedPhoneMasked || pending.whatsappNumber}</strong> y envía el mensaje preparado sin modificar el código.
-                        </p>
-
-                        <a
-                          href={effectiveWhatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full py-3 px-4 rounded-xl bg-[#128C7E] text-white font-body text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0F766E]"
+                      {emailUnconfirmedPrompt && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleResendEmailConfirm(emailUnconfirmedPrompt)}
+                          className="w-full py-2 rounded-xl bg-[#FEF3C7] text-[#92400E] text-[12.5px] font-semibold"
                         >
-                          <span>Abrir WhatsApp y enviar mensaje</span>
-                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                            open_in_new
-                          </span>
-                        </a>
-                      </>
-                    ) : (
-                      <p className="font-body text-[12.5px] text-[#5E5E66]">
-                        Recuperamos tu verificación pendiente para{' '}
-                        <strong>
-                          {pending.normalizedPhoneMasked ||
-                            (pending.username ? `@${pending.username}` : 'tu cuenta')}
-                        </strong>
-                        . Si ya enviaste el mensaje en WhatsApp, espera unos segundos o toca «Comprobar verificación». Si aún no lo envías, genera un enlace nuevo.
-                      </p>
-                    )}
+                          Reenviar correo de confirmación
+                        </button>
+                      )}
 
-                    {pollNotice && (
-                      <p className="font-body text-[11.5px] font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#F59E0B]/30 rounded-lg px-2.5 py-1.5">
-                        {pollNotice}
-                      </p>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 pt-1">
                       <button
-                        type="button"
+                        type="submit"
                         disabled={busy}
-                        onClick={handleManualCheckWhatsApp}
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-white border border-[#E4E4E7] text-[#121214] font-body text-[12.5px] font-semibold hover:bg-[#F7F7F8] disabled:opacity-50"
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-[#FF4D5A] text-white font-body text-[14.5px] font-bold hover:bg-[#BE1F23] disabled:opacity-55 transition-colors"
                       >
-                        {busy ? 'Comprobando…' : 'Comprobar verificación'}
+                        {busy ? 'Ingresando…' : 'Iniciar sesión'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleRetryFromForm}
-                        className="py-2.5 px-3 rounded-xl text-[12px] font-semibold text-[#52525B] hover:bg-white"
-                      >
-                        {effectiveWhatsappUrl ? 'Editar número' : 'Nuevo enlace'}
-                      </button>
-                    </div>
-                  </div>
 
-                  {demoMode && (
-                    <div className="rounded-2xl border border-dashed border-[#D4D4D8] bg-white p-3.5 space-y-2">
-                      <p className="font-headline text-[12px] font-bold text-[#121214]">
-                        Controles de simulación (?demo=1)
+                      <div className="pt-1 border-t border-[#E4E4E7] flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLoginMethod('whatsapp');
+                            setFormError(null);
+                          }}
+                          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#ECFDF5] border border-[#128C7E]/25 text-[#065F46] text-[13px] font-semibold hover:bg-[#D1FAE5] transition-colors"
+                        >
+                          Entrar verificando por WhatsApp (sin contraseña)
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleStartWhatsAppFlow({
+                          intent: 'login',
+                          prefix: countryPrefix,
+                          rawPhone: whatsappNumber,
+                        });
+                      }}
+                      className="space-y-3"
+                    >
+                      <p className="font-body text-[12.5px] text-[#5E5E66]">
+                        Ingresa el número de WhatsApp de tu cuenta existente. Nunca crearemos una cuenta duplicada.
                       </p>
+
+                      <div>
+                        <label
+                          htmlFor="login-whatsapp"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          País y número de WhatsApp
+                        </label>
+                        <div className="flex gap-2">
+                          <select
+                            aria-label="Prefijo de país"
+                            value={countryPrefix}
+                            onChange={(e) => setCountryPrefix(e.target.value)}
+                            className="w-[136px] shrink-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-2.5 py-2.5 text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          >
+                            {COUNTRY_PREFIXES.map((p) => (
+                              <option key={p.code} value={p.code}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            id="login-whatsapp"
+                            type="tel"
+                            required
+                            value={whatsappNumber}
+                            onChange={(e) => setWhatsappNumber(e.target.value)}
+                            placeholder="473 123 4567"
+                            className="flex-1 min-w-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          />
+                        </div>
+                      </div>
+
+                      {formError && (
+                        <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                          {formError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-[#128C7E] text-white font-body text-[14.5px] font-bold hover:bg-[#0F766E] disabled:opacity-55 transition-colors"
+                      >
+                        {busy ? 'Generando enlace…' : 'Verificar mi WhatsApp'}
+                      </button>
+
                       <button
                         type="button"
-                        onClick={handleConfirmWhatsAppDemo}
-                        className="px-3 py-2 rounded-lg bg-[#121214] text-white text-[12px] font-semibold"
+                        onClick={() => {
+                          setLoginMethod('password');
+                          setFormError(null);
+                        }}
+                        className="w-full min-h-[44px] py-2 text-[12.5px] font-semibold text-[#52525B] hover:text-[#121214]"
                       >
-                        Simular confirmación local
+                        Volver a iniciar con contraseña
                       </button>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              {/* === REGISTER TAB === */}
+              {authMode === 'register' && (
+                <div className="space-y-3.5">
+                  {registerMethod === 'whatsapp' ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleStartWhatsAppFlow({
+                          intent: 'signup',
+                          prefix: countryPrefix,
+                          rawPhone: whatsappNumber,
+                        });
+                      }}
+                      className="space-y-3"
+                    >
+                      <div>
+                        <label
+                          htmlFor="reg-fullname"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Nombre completo
+                        </label>
+                        <input
+                          id="reg-fullname"
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="Tu nombre"
+                          className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="reg-whatsapp"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          País y número de WhatsApp
+                        </label>
+                        <div className="flex gap-2">
+                          <select
+                            aria-label="Prefijo de país"
+                            value={countryPrefix}
+                            onChange={(e) => setCountryPrefix(e.target.value)}
+                            className="w-[136px] shrink-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-2.5 py-2.5 text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          >
+                            {COUNTRY_PREFIXES.map((p) => (
+                              <option key={p.code} value={p.code}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            id="reg-whatsapp"
+                            type="tel"
+                            required
+                            value={whatsappNumber}
+                            onChange={(e) => setWhatsappNumber(e.target.value)}
+                            placeholder="473 123 4567"
+                            className="flex-1 min-w-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="reg-username"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Nombre de usuario único
+                        </label>
+                        <div className="flex items-center rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 focus-within:border-[#FF4D5A]">
+                          <span className="font-mono text-[14px] text-[#52525B] mr-1">@</span>
+                          <input
+                            id="reg-username"
+                            type="text"
+                            required
+                            value={username}
+                            onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
+                            placeholder="explorador.gto"
+                            className="w-full bg-transparent py-2.5 text-[14px] text-[#121214] focus:outline-none"
+                          />
+                        </div>
+                        {username.length > 0 && (
+                          <p
+                            className={`mt-1 font-body text-[12px] font-semibold ${
+                              !usernameCheck.valid ||
+                              (remoteUserStatus && !remoteUserStatus.available)
+                                ? 'text-[#BE1F23]'
+                                : 'text-[#065F46]'
+                            }`}
+                          >
+                            {!usernameCheck.valid
+                              ? usernameCheck.message
+                              : remoteUserStatus?.message || usernameCheck.message}
+                          </p>
+                        )}
+                      </div>
+
+                      {formError && (
+                        <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                          {formError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-[#128C7E] text-white font-body text-[14.5px] font-bold hover:bg-[#0F766E] disabled:opacity-55 transition-colors"
+                      >
+                        {busy ? 'Generando enlace…' : 'Crear cuenta con WhatsApp'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisterMethod('email');
+                          setFormError(null);
+                        }}
+                        className="w-full min-h-[44px] py-2 text-[12.5px] font-semibold text-[#52525B] hover:text-[#121214]"
+                      >
+                        Registrarme con correo electrónico
+                      </button>
+                    </form>
+                  ) : emailVerifyPending ? (
+                    <div className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-4 space-y-3">
+                      <h3 className="font-headline text-[14.5px] font-bold text-[#121214]">
+                        Confirma tu correo electrónico
+                      </h3>
+                      <p className="font-body text-[12.5px] text-[#5E5E66]">
+                        Enviamos un enlace de verificación a <strong>{emailAddress}</strong>.
+                      </p>
+                      {formError && (
+                        <p role="alert" className="font-body text-[12px] font-semibold text-[#BE1F23]">
+                          {formError}
+                        </p>
+                      )}
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleCheckConfirmedEmail()}
+                          className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#121214] text-white text-[13px] font-semibold"
+                        >
+                          Ya confirmé mi correo
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleResendEmailConfirm(emailAddress)}
+                          className="w-full min-h-[44px] py-2 rounded-xl bg-white border border-[#E4E4E7] text-[#121214] text-[12.5px] font-semibold"
+                        >
+                          Reenviar correo de verificación
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEmailVerifyPending(false)}
+                          className="text-[12px] font-semibold text-[#52525B] hover:underline"
+                        >
+                          Volver al formulario
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
-
-              {(currentState === 'identity-confirmed' ||
-                currentState === 'establishing-session' ||
-                currentState === 'creating-profile') && (
-                <div className="rounded-2xl border border-[#ECFDF5] bg-[#ECFDF5] p-4 text-center space-y-1.5">
-                  <p className="font-headline text-[15px] font-bold text-[#065F46]">
-                    {currentState === 'creating-profile' && authMode === 'login'
-                      ? 'Recuperando perfil'
-                      : STATE_LABELS[currentState]}
-                  </p>
-                  <p className="font-body text-[12.5px] text-[#065F46]">
-                    {currentState === 'identity-confirmed'
-                      ? 'Confirmación recibida. Preparando tu sesión en Supabase…'
-                      : currentState === 'establishing-session'
-                        ? 'Completando autenticación segura con Supabase Auth…'
-                        : authMode === 'login'
-                          ? 'Verificando y recuperando tu perfil Diezd10…'
-                          : 'Creando y verificando tu perfil Diezd10…'}
-                  </p>
-                </div>
-              )}
-            </>
-          )}
-
-          {authTab === 'email' && currentState !== 'completed' && (
-            <div className="space-y-3">
-              <div className="rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] p-2.5 text-[11.5px] text-[#52525B]">
-                Con correo electrónico puedes iniciar sesión y explorar sin límite de vistas. Para comentar o crear colecciones comunitarias se requiere además confirmar tu WhatsApp.
-              </div>
-
-              {emailSubMode !== 'verify-pending' && (
-                <div className="flex gap-1.5 text-[12px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailSubMode('login');
-                      setFormError(null);
-                      setEmailNotice(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg font-semibold ${
-                      emailSubMode === 'login'
-                        ? 'bg-[#FFF0F1] text-[#BE1F23]'
-                        : 'text-[#52525B] hover:bg-[#F7F7F8]'
-                    }`}
-                  >
-                    Iniciar sesión
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailSubMode('signup');
-                      setFormError(null);
-                      setEmailNotice(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg font-semibold ${
-                      emailSubMode === 'signup'
-                        ? 'bg-[#FFF0F1] text-[#BE1F23]'
-                        : 'text-[#52525B] hover:bg-[#F7F7F8]'
-                    }`}
-                  >
-                    Crear cuenta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailSubMode('forgot');
-                      setFormError(null);
-                      setEmailNotice(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg font-semibold ${
-                      emailSubMode === 'forgot'
-                        ? 'bg-[#FFF0F1] text-[#BE1F23]'
-                        : 'text-[#52525B] hover:bg-[#F7F7F8]'
-                    }`}
-                  >
-                    Recuperar
-                  </button>
-                </div>
-              )}
-
-              {emailNotice && (
-                <div className="rounded-xl bg-[#ECFDF5] border border-[#065F46]/20 p-3 text-[12.5px] text-[#065F46]">
-                  {emailNotice}
-                </div>
-              )}
-
-              {emailSubMode === 'verify-pending' ? (
-                <div className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-4 space-y-3">
-                  <h3 className="font-headline text-[14.5px] font-bold text-[#121214]">
-                    Confirma tu correo electrónico
-                  </h3>
-                  <p className="font-body text-[12.5px] text-[#5E5E66]">
-                    Enviamos un enlace de verificación a <strong>{emailAddress}</strong>.
-                  </p>
-                  {formError && (
-                    <p role="alert" className="font-body text-[12px] font-semibold text-[#BE1F23]">
-                      {formError}
-                    </p>
-                  )}
-                  <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleCheckConfirmedEmail}
-                      className="w-full py-2.5 rounded-xl bg-[#121214] text-white text-[13px] font-semibold"
-                    >
-                      Ya confirmé mi correo
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleResendEmail}
-                      className="w-full py-2 rounded-xl bg-white border border-[#E4E4E7] text-[#121214] text-[12.5px] font-semibold"
-                    >
-                      Reenviar correo de verificación
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEmailSubMode('login')}
-                      className="text-[12px] font-semibold text-[#52525B] hover:underline"
-                    >
-                      Volver al formulario
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={handleEmailSubmit} className="space-y-3">
-                  {emailSubMode === 'signup' && (
-                    <>
+                  ) : (
+                    <form onSubmit={handleEmailSignUpSubmit} className="space-y-3">
                       <div>
                         <label
                           htmlFor="email-fullname"
                           className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
                         >
-                          Nombre
+                          Nombre completo
                         </label>
                         <input
                           id="email-fullname"
@@ -1319,6 +1645,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                           className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px]"
                         />
                       </div>
+
                       <div>
                         <label
                           htmlFor="email-username"
@@ -1335,73 +1662,217 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                           className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px]"
                         />
                       </div>
-                    </>
-                  )}
 
-                  <div>
-                    <label
-                      htmlFor="email-address"
-                      className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                      <div>
+                        <label
+                          htmlFor="email-address"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Correo electrónico
+                        </label>
+                        <input
+                          id="email-address"
+                          type="email"
+                          required
+                          value={emailAddress}
+                          onChange={(e) => setEmailAddress(e.target.value)}
+                          placeholder="tu@correo.com"
+                          className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="email-password"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Contraseña
+                        </label>
+                        <input
+                          id="email-password"
+                          type="password"
+                          required
+                          minLength={8}
+                          value={emailPassword}
+                          onChange={(e) => setEmailPassword(e.target.value)}
+                          placeholder="Mínimo 8 caracteres"
+                          className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px]"
+                        />
+                      </div>
+
+                      {formError && (
+                        <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                          {formError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-[#FF4D5A] text-white font-body text-[14.5px] font-bold hover:bg-[#BE1F23] disabled:opacity-55"
+                      >
+                        {busy ? 'Creando cuenta…' : 'Crear cuenta con correo'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisterMethod('whatsapp');
+                          setFormError(null);
+                        }}
+                        className="w-full min-h-[44px] py-2 text-[12.5px] font-semibold text-[#128C7E] hover:underline"
+                      >
+                        Prefiero registrarme con WhatsApp
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              {/* === RECOVERY TAB === */}
+              {authMode === 'recovery' && (
+                <div className="space-y-3.5">
+                  <div className="grid grid-cols-2 gap-1.5 bg-[#F7F7F8] p-1 rounded-xl border border-[#E4E4E7]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryMethod('whatsapp');
+                        setFormError(null);
+                        setInfoNotice(null);
+                      }}
+                      className={`min-h-[40px] py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
+                        recoveryMethod === 'whatsapp'
+                          ? 'bg-[#128C7E] text-white'
+                          : 'text-[#52525B] hover:bg-white'
+                      }`}
                     >
-                      Correo electrónico
-                    </label>
-                    <input
-                      id="email-address"
-                      type="email"
-                      required
-                      value={emailAddress}
-                      onChange={(e) => setEmailAddress(e.target.value)}
-                      placeholder="tu@correo.com"
-                      className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px]"
-                    />
+                      Por WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryMethod('email');
+                        setFormError(null);
+                        setInfoNotice(null);
+                      }}
+                      className={`min-h-[40px] py-2 px-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
+                        recoveryMethod === 'email'
+                          ? 'bg-[#121214] text-white'
+                          : 'text-[#52525B] hover:bg-white'
+                      }`}
+                    >
+                      Por correo
+                    </button>
                   </div>
 
-                  {emailSubMode !== 'forgot' && (
-                    <div>
-                      <label
-                        htmlFor="email-password"
-                        className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                  {recoveryMethod === 'whatsapp' ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleStartWhatsAppFlow({
+                          intent: 'recovery',
+                          prefix: recoveryPrefix,
+                          rawPhone: recoveryPhone,
+                        });
+                      }}
+                      className="space-y-3"
+                    >
+                      <p className="font-body text-[12.5px] text-[#5E5E66]">
+                        Verifica tu WhatsApp registrado para recuperar el acceso y establecer una nueva contraseña sin crear otra cuenta.
+                      </p>
+
+                      <div>
+                        <label
+                          htmlFor="recovery-whatsapp"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          País y número registrado
+                        </label>
+                        <div className="flex gap-2">
+                          <select
+                            aria-label="Prefijo de país"
+                            value={recoveryPrefix}
+                            onChange={(e) => setRecoveryPrefix(e.target.value)}
+                            className="w-[136px] shrink-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-2.5 py-2.5 text-[13px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          >
+                            {COUNTRY_PREFIXES.map((p) => (
+                              <option key={p.code} value={p.code}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            id="recovery-whatsapp"
+                            type="tel"
+                            required
+                            value={recoveryPhone}
+                            onChange={(e) => setRecoveryPhone(e.target.value)}
+                            placeholder="473 123 4567"
+                            className="flex-1 min-w-0 rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          />
+                        </div>
+                      </div>
+
+                      {formError && (
+                        <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                          {formError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-[#128C7E] text-white font-body text-[14.5px] font-bold hover:bg-[#0F766E] disabled:opacity-55"
                       >
-                        Contraseña
-                      </label>
-                      <input
-                        id="email-password"
-                        type="password"
-                        required
-                        minLength={6}
-                        value={emailPassword}
-                        onChange={(e) => setEmailPassword(e.target.value)}
-                        placeholder="Mínimo 6 caracteres"
-                        className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                  )}
+                        {busy ? 'Generando enlace…' : 'Verificar WhatsApp y restablecer'}
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleRecoveryEmailSubmit} className="space-y-3">
+                      <p className="font-body text-[12.5px] text-[#5E5E66]">
+                        Ingresa el correo vinculado a tu cuenta y te enviaremos un enlace para crear una nueva contraseña.
+                      </p>
 
-                  {formError && (
-                    <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
-                      {formError}
-                    </p>
-                  )}
+                      <div>
+                        <label
+                          htmlFor="recovery-email"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Correo electrónico
+                        </label>
+                        <input
+                          id="recovery-email"
+                          type="email"
+                          required
+                          value={recoveryEmail}
+                          onChange={(e) => setRecoveryEmail(e.target.value)}
+                          placeholder="tu@correo.com"
+                          className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                        />
+                      </div>
 
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-3 rounded-xl bg-[#121214] text-white font-body text-[14px] font-semibold hover:bg-[#27272C] disabled:opacity-55"
-                  >
-                    {busy
-                      ? 'Procesando…'
-                      : emailSubMode === 'login'
-                        ? 'Iniciar sesión'
-                        : emailSubMode === 'signup'
-                          ? 'Crear cuenta con correo'
-                          : 'Enviar enlace de recuperación'}
-                  </button>
-                </form>
+                      {formError && (
+                        <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
+                          {formError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-[#121214] text-white font-body text-[14px] font-semibold hover:bg-[#27272C] disabled:opacity-55"
+                      >
+                        {busy ? 'Enviando enlace…' : 'Enviar enlace de recuperación'}
+                      </button>
+                    </form>
+                  )}
+                </div>
               )}
-            </div>
+            </>
           )}
 
-          {currentState === 'completed' && session.user && (
+          {/* COMPLETED CONFIRMATION (when not in password setup) */}
+          {currentState === 'completed' && session.user && !isPasswordSetupStep && (
             <div className="rounded-2xl border border-[#ECFDF5] bg-[#ECFDF5] p-4 space-y-3">
               <div>
                 <p className="font-headline text-[16px] font-extrabold text-[#065F46]">
@@ -1419,7 +1890,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full py-2.5 rounded-xl bg-[#065F46] text-white font-body text-[13.5px] font-semibold hover:bg-[#047857]"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#065F46] text-white font-body text-[13.5px] font-semibold hover:bg-[#047857]"
               >
                 Continuar en Diezd10
               </button>

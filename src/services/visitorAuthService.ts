@@ -1,4 +1,5 @@
 import { getSupabaseClient, isSupabaseBrowserConfigured } from '../lib/supabaseClient';
+import { getSignedAvatarUrl } from './avatarStorageService';
 import { gatewayRequest } from './gatewayClient';
 
 export type WhatsAppAuthState =
@@ -11,6 +12,13 @@ export type WhatsAppAuthState =
   | 'completed'
   | 'expired'
   | 'error';
+
+export type SessionConnectionState =
+  | 'restoring'
+  | 'authenticated'
+  | 'offline-degraded'
+  | 'visitor'
+  | 'signed-out';
 
 export type AuthProviderMode =
   | 'supabase-whatsapp'
@@ -25,12 +33,14 @@ export interface DemoRegisteredUser {
   email?: string | null;
   emailVerified?: boolean;
   whatsappVerified?: boolean;
+  avatarPath?: string | null;
   avatarUrl?: string;
+  offlineDegraded?: boolean;
   registeredAt: string;
   authMode: AuthProviderMode;
 }
 
-export type WhatsAppAuthIntent = 'login' | 'signup';
+export type WhatsAppAuthIntent = 'login' | 'signup' | 'recovery';
 
 export interface PendingWhatsAppRegistration {
   challengeId?: string;
@@ -65,6 +75,9 @@ export interface ServerSessionPayload {
     full_name: string;
     whatsapp_e164: string | null;
     email: string | null;
+    username?: string | null;
+    whatsapp_verified_at?: string | null;
+    avatar_path?: string | null;
     created_at?: string;
     updated_at?: string;
   } | null;
@@ -86,7 +99,7 @@ export interface ServerSessionPayload {
   } | null;
 }
 
-export const FREE_VISITOR_CONTENT_LIMIT = 3;
+export const FREE_VISITOR_CONTENT_LIMIT = 10;
 
 const VISITOR_STORAGE_KEY = 'd10_visitor_auth_v2';
 const DEMO_WHATSAPP_RECEIVER = '524731000399';
@@ -400,10 +413,11 @@ export async function startWhatsAppAuth(params: {
   phone: string;
   username?: string;
 }) {
-  const intent: WhatsAppAuthIntent = params.intent === 'login' ? 'login' : 'signup';
+  const gatewayIntent: 'login' | 'signup' =
+    params.intent === 'login' || params.intent === 'recovery' ? 'login' : 'signup';
   const res = await gatewayRequest<{
     challengeId: string;
-    intent?: WhatsAppAuthIntent;
+    intent?: 'login' | 'signup';
     expiresAt: string;
     whatsappUrl: string;
     normalizedPhoneMasked: string;
@@ -412,7 +426,7 @@ export async function startWhatsAppAuth(params: {
     method: 'POST',
     skipAuth: true,
     body:
-      intent === 'login'
+      gatewayIntent === 'login'
         ? {
             intent: 'login',
             phone: params.phone,
@@ -657,6 +671,180 @@ export async function signInWithEmail(params: {
   };
 }
 
+export async function signInWithIdentifierPassword(params: {
+  identifier: string;
+  countryPrefix?: string;
+  password: string;
+}): Promise<{ ok: boolean; emailUnconfirmed?: boolean; message: string }> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseBrowserConfigured()) {
+    return {
+      ok: false,
+      message: 'Falta configurar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY para iniciar sesión.',
+    };
+  }
+
+  const rawId = params.identifier.trim();
+  const isEmail = rawId.includes('@');
+
+  if (!rawId || !params.password) {
+    return {
+      ok: false,
+      message: 'Ingresa tu teléfono o correo y tu contraseña.',
+    };
+  }
+
+  let credentials: { email: string; password: string } | { phone: string; password: string };
+  if (isEmail) {
+    credentials = { email: rawId, password: params.password };
+  } else {
+    const prefix = params.countryPrefix || '+52';
+    const combined = rawId.startsWith('+') ? rawId : `${prefix}${rawId.replace(/\D/g, '')}`;
+    const phoneCheck = validateWhatsAppNumber(combined);
+    if (!phoneCheck.valid) {
+      return {
+        ok: false,
+        message: phoneCheck.message || 'Ingresa un número telefónico o correo válido.',
+      };
+    }
+    credentials = { phone: phoneCheck.cleaned, password: params.password };
+  }
+
+  const { data, error } = await client.auth.signInWithPassword(credentials);
+
+  if (error) {
+    const lower = error.message.toLowerCase();
+    const unconfirmed = lower.includes('email not confirmed');
+    return {
+      ok: false,
+      emailUnconfirmed: unconfirmed,
+      message: unconfirmed
+        ? 'Tu correo aún no está confirmado. Revisa tu bandeja o reenvía el enlace de verificación.'
+        : lower.includes('invalid login') || lower.includes('invalid credentials')
+          ? 'Teléfono, correo o contraseña incorrectos.'
+          : error.message || 'No se pudo iniciar sesión.',
+    };
+  }
+
+  if (data.session && isEmail) {
+    await gatewayRequest('/api/auth/email/sync-profile', {
+      method: 'POST',
+      body: {},
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    message: 'Sesión iniciada correctamente.',
+  };
+}
+
+export async function setAccountPassword(password: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseBrowserConfigured()) {
+    return {
+      ok: false,
+      message: 'Falta configurar Supabase en el navegador.',
+    };
+  }
+
+  if (password.length < 8) {
+    return {
+      ok: false,
+      message: 'La contraseña debe tener al menos 8 caracteres.',
+    };
+  }
+
+  const { error } = await client.auth.updateUser({ password });
+  if (error) {
+    return {
+      ok: false,
+      message:
+        error.message ||
+        'No se pudo guardar la contraseña en este momento. Verifica tu sesión e intenta nuevamente.',
+    };
+  }
+
+  return {
+    ok: true,
+    message: 'Contraseña guardada correctamente. Ya puedes iniciar sesión con tu teléfono o correo y contraseña.',
+  };
+}
+
+export async function linkAccountEmail(email: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseBrowserConfigured()) {
+    return {
+      ok: false,
+      message: 'Falta configurar Supabase en el navegador.',
+    };
+  }
+
+  const clean = email.trim().toLowerCase();
+  if (!clean.includes('@') || clean.length < 5) {
+    return {
+      ok: false,
+      message: 'Ingresa un correo electrónico válido.',
+    };
+  }
+
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+
+  const { error } = await client.auth.updateUser(
+    { email: clean },
+    redirectTo ? { emailRedirectTo: redirectTo } : undefined
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message || 'No se pudo vincular el correo electrónico.',
+    };
+  }
+
+  return {
+    ok: true,
+    message:
+      'Enviamos un enlace de confirmación a tu correo. Ábrelo para completar la vinculación.',
+  };
+}
+
+export async function updateAccountDisplayName(fullName: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const clean = fullName.trim();
+  if (clean.length < 2) {
+    return { ok: false, message: 'Ingresa un nombre válido de al menos 2 caracteres.' };
+  }
+
+  const client = getSupabaseClient();
+  if (client && isSupabaseBrowserConfigured()) {
+    await client.auth.updateUser({ data: { full_name: clean } }).catch(() => {});
+  }
+
+  const res = await gatewayRequest('/api/me/profile', {
+    method: 'PATCH',
+    body: { fullName: clean },
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      message: res.error?.message || 'No se pudo actualizar el nombre en el servidor.',
+    };
+  }
+
+  return { ok: true, message: 'Nombre actualizado correctamente.' };
+}
+
 export async function resetPasswordWithEmail(email: string): Promise<{ ok: boolean; message: string }> {
   const client = getSupabaseClient();
   if (!client || !isSupabaseBrowserConfigured()) {
@@ -739,7 +927,14 @@ export async function syncEmailProfile(params: { fullName?: string; username?: s
 
 export function serverSessionToRegisteredUser(
   payload: ServerSessionPayload,
-  fallbackFullName?: string
+  fallbackFullName?: string,
+  fallbackMeta?: {
+    username?: string;
+    phone?: string;
+    email?: string | null;
+    emailVerified?: boolean;
+    whatsappVerified?: boolean;
+  }
 ): DemoRegisteredUser | null {
   if (!payload.authenticated || !payload.userId) return null;
 
@@ -748,53 +943,143 @@ export function serverSessionToRegisteredUser(
     payload.profile?.full_name ||
     fallbackFullName ||
     payload.email?.split('@')[0] ||
+    fallbackMeta?.email?.split('@')[0] ||
     'Usuario Diezd10';
 
-  const username =
+  const resolvedUsername =
     payload.socialProfile?.username ||
+    payload.profile?.username ||
+    (fallbackMeta?.username ? sanitizeUsername(fallbackMeta.username) : '') ||
     (payload.email ? sanitizeUsername(payload.email.split('@')[0] || 'usuario') : 'usuario');
 
-  const whatsappNumber = payload.profile?.whatsapp_e164 || '';
-  const authMode: AuthProviderMode = payload.whatsappVerified
-    ? 'supabase-whatsapp'
-    : 'supabase-email';
+  const whatsappNumber = payload.profile?.whatsapp_e164 || fallbackMeta?.phone || '';
+  const isWaVerified = Boolean(
+    payload.whatsappVerified ||
+      payload.socialProfile?.whatsapp_verified_at ||
+      payload.profile?.whatsapp_verified_at ||
+      fallbackMeta?.whatsappVerified
+  );
+
+  const authMode: AuthProviderMode = isWaVerified ? 'supabase-whatsapp' : 'supabase-email';
 
   return {
     id: payload.userId,
     fullName,
     whatsappNumber,
-    username,
-    email: payload.email || payload.profile?.email || null,
-    emailVerified: payload.emailVerified,
-    whatsappVerified: payload.whatsappVerified,
+    username: resolvedUsername,
+    email: payload.email || payload.profile?.email || fallbackMeta?.email || null,
+    emailVerified: payload.emailVerified ?? fallbackMeta?.emailVerified,
+    whatsappVerified: isWaVerified,
+    avatarPath: payload.profile?.avatar_path || null,
     registeredAt: payload.profile?.created_at || new Date().toISOString(),
     authMode,
   };
 }
 
 export async function restoreRealAuthSession(): Promise<{
+  status: SessionConnectionState;
   serverSession: ServerSessionPayload | null;
   user: DemoRegisteredUser | null;
+  errorMessage?: string;
 }> {
   const client = getSupabaseClient();
-  if (!client) {
-    return { serverSession: null, user: null };
+  if (!client || !isSupabaseBrowserConfigured()) {
+    return { status: 'visitor', serverSession: null, user: null };
   }
-  const { data } = await client.auth.getSession();
+
+  let { data } = await client.auth.getSession();
   if (!data.session) {
-    return { serverSession: null, user: null };
+    return { status: 'visitor', serverSession: null, user: null };
   }
 
-  const res = await gatewayRequest<ServerSessionPayload>('/api/auth/session');
-  if (!res.ok || !res.data || !res.data.authenticated) {
-    return { serverSession: null, user: null };
+  // Proactively refresh if token is expired or within 30s of expiry
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (data.session.expires_at && data.session.expires_at <= nowSec + 30) {
+    const refreshed = await client.auth.refreshSession().catch(() => ({ data: { session: null } }));
+    if (refreshed.data?.session) {
+      data = { session: refreshed.data.session };
+    }
   }
 
-  const meta = data.session.user?.user_metadata as { full_name?: string } | undefined;
-  return {
-    serverSession: res.data,
-    user: serverSessionToRegisteredUser(res.data, meta?.full_name),
+  const sessionUser = data.session.user;
+  const meta = (sessionUser?.user_metadata || {}) as {
+    full_name?: string;
+    username?: string;
   };
+
+  let res = await gatewayRequest<ServerSessionPayload>('/api/auth/session');
+
+  // If Gateway reports unauthenticated while Supabase session exists, attempt one refresh + retry
+  if (res.ok && res.data && !res.data.authenticated) {
+    const refreshed = await client.auth.refreshSession().catch(() => ({ data: { session: null } }));
+    if (refreshed.data?.session) {
+      res = await gatewayRequest<ServerSessionPayload>('/api/auth/session');
+    } else {
+      return { status: 'signed-out', serverSession: null, user: null };
+    }
+  }
+
+  if (res.ok && res.data && res.data.authenticated) {
+    const user = serverSessionToRegisteredUser(res.data, meta.full_name, {
+      username: meta.username,
+      phone: sessionUser?.phone || undefined,
+      email: sessionUser?.email || null,
+      emailVerified: Boolean(sessionUser?.email_confirmed_at),
+      whatsappVerified: Boolean(sessionUser?.phone_confirmed_at),
+    });
+
+    if (user) {
+      const signedAvatar = await getSignedAvatarUrl(user.id, user.avatarPath);
+      if (signedAvatar) {
+        user.avatarUrl = signedAvatar;
+      }
+    }
+
+    return {
+      status: 'authenticated',
+      serverSession: res.data,
+      user,
+    };
+  }
+
+  // Transient Gateway/network error while Supabase Auth still holds an active session:
+  // preserve authenticated identity strictly from Supabase Auth Session (never localStorage!)
+  if (!res.ok && (res.status === 0 || res.status >= 500 || res.status === 429)) {
+    const fallbackUsername =
+      sanitizeUsername(meta.username || '') ||
+      (sessionUser.email ? sanitizeUsername(sessionUser.email.split('@')[0] || 'usuario') : 'usuario');
+
+    const isPhoneAuthed = Boolean(sessionUser.phone || sessionUser.phone_confirmed_at);
+    const provisionalUser: DemoRegisteredUser = {
+      id: sessionUser.id,
+      fullName:
+        meta.full_name?.trim() ||
+        sessionUser.email?.split('@')[0] ||
+        'Usuario Diezd10',
+      whatsappNumber: sessionUser.phone || '',
+      username: fallbackUsername,
+      email: sessionUser.email || null,
+      emailVerified: Boolean(sessionUser.email_confirmed_at),
+      whatsappVerified: Boolean(sessionUser.phone_confirmed_at || sessionUser.phone),
+      offlineDegraded: true,
+      registeredAt: sessionUser.created_at || new Date().toISOString(),
+      authMode: isPhoneAuthed ? 'supabase-whatsapp' : 'supabase-email',
+    };
+
+    const signedAvatar = await getSignedAvatarUrl(provisionalUser.id);
+    if (signedAvatar) {
+      provisionalUser.avatarUrl = signedAvatar;
+    }
+
+    return {
+      status: 'offline-degraded',
+      serverSession: null,
+      user: provisionalUser,
+      errorMessage: res.error?.message || 'Error temporal al consultar tu perfil en el servidor.',
+    };
+  }
+
+  return { status: 'signed-out', serverSession: null, user: null };
 }
 
 export async function signOutRealAuth(): Promise<void> {

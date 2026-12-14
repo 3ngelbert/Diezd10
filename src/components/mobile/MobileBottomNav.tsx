@@ -1,7 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { D10_IMAGES } from '../../data/diezd10Data';
+import React, { useState } from 'react';
+import { InterfacePreferences } from '../../services/preferencesService';
 
-export type MobileTab = 'inicio' | 'preferencias' | 'guardados' | 'perfil';
+export type MobileTab =
+  | 'inicio'
+  | 'guardados'
+  | 'evidencias'
+  | 'perfil'
+  | 'preferencias';
 
 export type D10ButtonState =
   | 'idle'
@@ -18,259 +23,307 @@ interface MobileBottomNavProps {
   activeTab: MobileTab;
   savedCount: number;
   buttonState: D10ButtonState;
+  interfacePrefs?: InterfacePreferences;
   onSelectTab: (tab: MobileTab) => void;
   onShortTapAssistant: () => void;
   onLongPressAssistant: () => void;
+  onOpenSearch?: () => void;
+  onOpenPreferences?: () => void;
   onButtonStateChange?: (state: D10ButtonState) => void;
   assistantLabel?: string;
 }
-
-const LONG_PRESS_MS = 500;
-const MOVE_CANCEL_PX = 12;
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   savedCount,
   buttonState,
+  interfacePrefs,
   onSelectTab,
   onShortTapAssistant,
   onLongPressAssistant,
+  onOpenSearch,
+  onOpenPreferences,
   onButtonStateChange,
-  assistantLabel = 'Asistente Diezd10. Toque corto para escribir, mantener pulsado para hablar.',
+  assistantLabel = 'Pregúntale a Diezd10',
 }) => {
-  const [isPressedVisual, setIsPressedVisual] = useState(false);
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
 
-  const longPressTimerRef = useRef<number | null>(null);
-  const startCoordRef = useRef<{ x: number; y: number } | null>(null);
-  const longPressTriggeredRef = useRef(false);
-  const suppressNextClickRef = useRef(false);
-  const pointerActiveRef = useRef(false);
+  const highContrast = Boolean(interfacePrefs?.highContrast);
+  const largeControls = interfacePrefs?.controlSize === 'large';
 
-  const clearLongPressTimer = () => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
+  const isListening =
+    buttonState === 'listening' || buttonState === 'requesting-permission';
+  const isSpeaking = buttonState === 'speaking';
+  const isVoiceError = buttonState === 'denied' || buttonState === 'error';
 
-  useEffect(() => {
-    return () => {
-      clearLongPressTimer();
-    };
-  }, []);
+  const controlHeightClass = largeControls ? 'min-h-[48px]' : 'min-h-[44px]';
+  const navTabHeightClass = largeControls ? 'min-h-[48px]' : 'min-h-[44px]';
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-
-    clearLongPressTimer();
-    pointerActiveRef.current = true;
-    longPressTriggeredRef.current = false;
-    suppressNextClickRef.current = false;
-    startCoordRef.current = { x: e.clientX, y: e.clientY };
-    setIsPressedVisual(true);
-    onButtonStateChange?.('pressed');
-
-    longPressTimerRef.current = window.setTimeout(() => {
-      longPressTimerRef.current = null;
-      longPressTriggeredRef.current = true;
-      suppressNextClickRef.current = true;
-      pointerActiveRef.current = false;
-      setIsPressedVisual(false);
-      onButtonStateChange?.('requesting-permission');
-      onLongPressAssistant();
-    }, LONG_PRESS_MS);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!pointerActiveRef.current || !startCoordRef.current) return;
-    const dx = Math.abs(e.clientX - startCoordRef.current.x);
-    const dy = Math.abs(e.clientY - startCoordRef.current.y);
-    if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
-      clearLongPressTimer();
-      pointerActiveRef.current = false;
-      suppressNextClickRef.current = true;
-      setIsPressedVisual(false);
-      onButtonStateChange?.('idle');
-    }
-  };
-
-  const handlePointerUp = () => {
-    clearLongPressTimer();
-    pointerActiveRef.current = false;
-    setIsPressedVisual(false);
-    if (!longPressTriggeredRef.current) {
-      onButtonStateChange?.('idle');
-    }
-  };
-
-  const handlePointerCancel = () => {
-    clearLongPressTimer();
-    pointerActiveRef.current = false;
-    longPressTriggeredRef.current = false;
-    suppressNextClickRef.current = true;
-    setIsPressedVisual(false);
-    onButtonStateChange?.('idle');
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (suppressNextClickRef.current || longPressTriggeredRef.current) {
-      e.preventDefault();
-      e.stopPropagation();
-      suppressNextClickRef.current = false;
-      longPressTriggeredRef.current = false;
-      return;
-    }
+  const handleOpenTextPrompt = () => {
+    setQuickMenuOpen(false);
     onButtonStateChange?.('opening-text');
     onShortTapAssistant();
   };
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
+  const handleOpenVoicePrompt = () => {
+    setQuickMenuOpen(false);
+    onButtonStateChange?.('requesting-permission');
+    onLongPressAssistant();
   };
-
-  const stateGlyph =
-    buttonState === 'listening'
-      ? 'mic'
-      : buttonState === 'requesting-permission'
-      ? 'settings_voice'
-      : buttonState === 'processing'
-      ? 'more_horiz'
-      : buttonState === 'speaking'
-      ? 'volume_up'
-      : buttonState === 'denied' || buttonState === 'error'
-      ? 'mic_off'
-      : null;
 
   return (
     <nav
       aria-label="Navegación principal"
       data-no-gesture="true"
-      className="w-full shrink-0 bg-white border-t border-[#E4E4E7] px-2 pt-1 z-40 flex items-center justify-between gap-1"
+      className={`relative w-full shrink-0 bg-white px-2.5 pt-2 z-40 flex flex-col gap-1.5 ${
+        highContrast ? 'border-t-2 border-[#121214]' : 'border-t border-[#E4E4E7]'
+      }`}
       style={{
-        minHeight: 'calc(56px + env(safe-area-inset-bottom, 0px))',
         paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
       }}
     >
-      <button
-        type="button"
-        onClick={() => onSelectTab('inicio')}
-        aria-label="Inicio"
-        title="Inicio"
-        aria-current={activeTab === 'inicio' ? 'page' : undefined}
-        className={`flex-1 flex items-center justify-center min-w-[44px] min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
-          activeTab === 'inicio' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
+      {/* Menú compacto de acciones rápidas al pulsar + */}
+      {quickMenuOpen && (
+        <div
+          role="menu"
+          aria-label="Opciones rápidas"
+          className={`absolute left-2.5 right-2.5 bottom-full mb-2 rounded-2xl bg-white p-1.5 shadow-xl flex flex-col gap-1 z-50 ${
+            highContrast ? 'border-2 border-[#121214]' : 'border border-[#E4E4E7]'
+          }`}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleOpenTextPrompt}
+            className="min-h-[44px] px-3 rounded-xl text-left font-body text-[13px] font-semibold text-[#121214] hover:bg-[#F7F7F8] flex items-center gap-2.5"
+          >
+            <span className="material-symbols-outlined text-[19px] text-[#FF4D5A]" aria-hidden="true">
+              chat_bubble_outline
+            </span>
+            <span>Escribir pregunta al asistente</span>
+          </button>
+
+          {onOpenSearch && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                onOpenSearch();
+              }}
+              className="min-h-[44px] px-3 rounded-xl text-left font-body text-[13px] font-semibold text-[#121214] hover:bg-[#F7F7F8] flex items-center gap-2.5"
+            >
+              <span className="material-symbols-outlined text-[19px] text-[#121214]" aria-hidden="true">
+                search
+              </span>
+              <span>Buscar lugares y rutas</span>
+            </button>
+          )}
+
+          {onOpenPreferences && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                onOpenPreferences();
+              }}
+              className="min-h-[44px] px-3 rounded-xl text-left font-body text-[13px] font-semibold text-[#121214] hover:bg-[#F7F7F8] flex items-center gap-2.5"
+            >
+              <span className="material-symbols-outlined text-[19px] text-[#121214]" aria-hidden="true">
+                tune
+              </span>
+              <span>Preferencias y accesibilidad</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              onSelectTab('evidencias');
+            }}
+            className="min-h-[44px] px-3 rounded-xl text-left font-body text-[13px] font-semibold text-[#121214] hover:bg-[#F7F7F8] flex items-center gap-2.5"
+          >
+            <span className="material-symbols-outlined text-[19px] text-[#128C7E]" aria-hidden="true">
+              fact_check
+            </span>
+            <span>Aportar evidencia de accesibilidad</span>
+          </button>
+        </div>
+      )}
+
+      {/* Cuadro de solicitud compacto y simétrico respecto a la barra inferior */}
+      <div
+        className={`w-full flex items-center gap-1 rounded-2xl bg-[#F7F7F8] px-1 py-0.5 ${
+          highContrast ? 'border-2 border-[#121214]' : 'border border-[#E4E4E7]'
         }`}
       >
-        <span
-          className="material-symbols-outlined text-[26px]"
-          style={activeTab === 'inicio' ? { fontVariationSettings: "'FILL' 1" } : undefined}
-          aria-hidden="true"
-        >
-          home
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => onSelectTab('preferencias')}
-        aria-label="Preferencias"
-        title="Preferencias"
-        aria-current={activeTab === 'preferencias' ? 'page' : undefined}
-        className={`flex-1 flex items-center justify-center min-w-[44px] min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
-          activeTab === 'preferencias'
-            ? 'text-[#BE1F23]'
-            : 'text-[#121214] hover:text-[#FF4D5A]'
-        }`}
-      >
-        <span
-          className="material-symbols-outlined text-[26px]"
-          style={
-            activeTab === 'preferencias' ? { fontVariationSettings: "'FILL' 1" } : undefined
-          }
-          aria-hidden="true"
-        >
-          tune
-        </span>
-      </button>
-
-      <div className="relative flex items-center justify-center px-1 shrink-0">
         <button
           type="button"
-          data-pressed={isPressedVisual ? 'true' : 'false'}
-          data-d10-state={buttonState}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}
-          onClick={handleClick}
-          onContextMenu={handleContextMenu}
-          aria-label={assistantLabel}
-          className="d10-btn-luz select-none touch-none inline-flex items-center justify-center w-[56px] h-[56px] -mt-4 rounded-full text-white border-2 border-[#C1B89D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BE1F23] focus-visible:ring-offset-2 focus-visible:ring-offset-white shrink-0"
+          onClick={() => setQuickMenuOpen((v) => !v)}
+          aria-expanded={quickMenuOpen}
+          aria-label="Opciones rápidas"
+          title="Opciones rápidas"
+          className={`min-w-[44px] ${controlHeightClass} rounded-xl inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] shrink-0 ${
+            quickMenuOpen
+              ? 'bg-[#121214] text-white'
+              : 'text-[#121214] hover:bg-white'
+          }`}
         >
-          {stateGlyph ? (
-            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-              {stateGlyph}
-            </span>
-          ) : (
-            <img
-              src={D10_IMAGES.logoD10}
-              alt="D10"
-              referrerPolicy="no-referrer"
-              className="w-7 h-auto object-contain brightness-0 invert pointer-events-none select-none"
-            />
-          )}
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+            {quickMenuOpen ? 'close' : 'add'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenTextPrompt}
+          aria-label={assistantLabel}
+          className={`flex-1 min-w-0 ${controlHeightClass} px-2 rounded-xl text-left flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]`}
+        >
+          <span
+            className={`font-body truncate ${
+              largeControls ? 'text-[14px]' : 'text-[13.5px]'
+            } ${highContrast ? 'text-[#121214] font-semibold' : 'text-[#52525B] font-medium'}`}
+          >
+            Pregúntale a Diezd10…
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenVoicePrompt}
+          aria-label="Entrada por voz"
+          title="Hablar con Diezd10"
+          data-d10-state={buttonState}
+          className={`min-w-[44px] ${controlHeightClass} rounded-xl inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] shrink-0 ${
+            isListening
+              ? 'bg-[#FF4D5A] text-white'
+              : isSpeaking
+                ? 'bg-[#121214] text-white'
+                : isVoiceError
+                  ? 'text-[#BE1F23] hover:bg-white'
+                  : 'text-[#121214] hover:bg-white'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+            {isVoiceError
+              ? 'mic_off'
+              : isSpeaking
+                ? 'volume_up'
+                : buttonState === 'processing'
+                  ? 'more_horiz'
+                  : 'mic'}
+          </span>
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onSelectTab('guardados')}
-        aria-label={savedCount > 0 ? `Guardados (${savedCount})` : 'Guardados'}
-        title={savedCount > 0 ? `Guardados (${savedCount})` : 'Guardados'}
-        aria-current={activeTab === 'guardados' ? 'page' : undefined}
-        className={`flex-1 relative flex items-center justify-center min-w-[44px] min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
-          activeTab === 'guardados'
-            ? 'text-[#BE1F23]'
-            : 'text-[#121214] hover:text-[#FF4D5A]'
-        }`}
-      >
-        <span className="relative inline-flex items-center justify-center">
+      {/* 4 secciones de navegación (solo iconos) */}
+      <div className="grid grid-cols-4 gap-1 w-full">
+        <button
+          type="button"
+          onClick={() => {
+            setQuickMenuOpen(false);
+            onSelectTab('inicio');
+          }}
+          aria-label="Inicio"
+          title="Inicio"
+          aria-current={activeTab === 'inicio' ? 'page' : undefined}
+          className={`flex items-center justify-center min-w-[44px] ${navTabHeightClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
+            activeTab === 'inicio' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
+          }`}
+        >
           <span
-            className="material-symbols-outlined text-[26px]"
-            style={activeTab === 'guardados' ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            className="material-symbols-outlined text-[25px]"
+            style={activeTab === 'inicio' ? { fontVariationSettings: "'FILL' 1" } : undefined}
             aria-hidden="true"
           >
-            {activeTab === 'guardados' ? 'bookmark' : 'bookmark_border'}
+            home
           </span>
-          {savedCount > 0 && (
-            <span
-              aria-hidden="true"
-              className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF4D5A] text-white font-mono text-[9.5px] font-bold leading-none inline-flex items-center justify-center tabular-nums"
-            >
-              {savedCount > 99 ? '99+' : savedCount}
-            </span>
-          )}
-        </span>
-      </button>
+        </button>
 
-      <button
-        type="button"
-        onClick={() => onSelectTab('perfil')}
-        aria-label="Perfil"
-        title="Perfil"
-        aria-current={activeTab === 'perfil' ? 'page' : undefined}
-        className={`flex-1 flex items-center justify-center min-w-[44px] min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
-          activeTab === 'perfil' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
-        }`}
-      >
-        <span
-          className="material-symbols-outlined text-[26px]"
-          style={activeTab === 'perfil' ? { fontVariationSettings: "'FILL' 1" } : undefined}
-          aria-hidden="true"
+        <button
+          type="button"
+          onClick={() => {
+            setQuickMenuOpen(false);
+            onSelectTab('guardados');
+          }}
+          aria-label={savedCount > 0 ? `Guardados (${savedCount})` : 'Guardados'}
+          title={savedCount > 0 ? `Guardados (${savedCount})` : 'Guardados'}
+          aria-current={activeTab === 'guardados' ? 'page' : undefined}
+          className={`relative flex items-center justify-center min-w-[44px] ${navTabHeightClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
+            activeTab === 'guardados'
+              ? 'text-[#BE1F23]'
+              : 'text-[#121214] hover:text-[#FF4D5A]'
+          }`}
         >
-          {activeTab === 'perfil' ? 'person' : 'person_outline'}
-        </span>
-      </button>
+          <span className="relative inline-flex items-center justify-center">
+            <span
+              className="material-symbols-outlined text-[25px]"
+              style={activeTab === 'guardados' ? { fontVariationSettings: "'FILL' 1" } : undefined}
+              aria-hidden="true"
+            >
+              {activeTab === 'guardados' ? 'bookmark' : 'bookmark_border'}
+            </span>
+            {savedCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF4D5A] text-white font-mono text-[9.5px] font-bold leading-none inline-flex items-center justify-center tabular-nums"
+              >
+                {savedCount > 99 ? '99+' : savedCount}
+              </span>
+            )}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setQuickMenuOpen(false);
+            onSelectTab('evidencias');
+          }}
+          aria-label="Evidencias"
+          title="Evidencias"
+          aria-current={activeTab === 'evidencias' ? 'page' : undefined}
+          className={`flex items-center justify-center min-w-[44px] ${navTabHeightClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
+            activeTab === 'evidencias'
+              ? 'text-[#BE1F23]'
+              : 'text-[#121214] hover:text-[#FF4D5A]'
+          }`}
+        >
+          <span
+            className="material-symbols-outlined text-[25px]"
+            style={activeTab === 'evidencias' ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            aria-hidden="true"
+          >
+            fact_check
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setQuickMenuOpen(false);
+            onSelectTab('perfil');
+          }}
+          aria-label="Perfil"
+          title="Perfil"
+          aria-current={activeTab === 'perfil' ? 'page' : undefined}
+          className={`flex items-center justify-center min-w-[44px] ${navTabHeightClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
+            activeTab === 'perfil' ? 'text-[#BE1F23]' : 'text-[#121214] hover:text-[#FF4D5A]'
+          }`}
+        >
+          <span
+            className="material-symbols-outlined text-[25px]"
+            style={activeTab === 'perfil' ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            aria-hidden="true"
+          >
+            {activeTab === 'perfil' ? 'person' : 'person_outline'}
+          </span>
+        </button>
+      </div>
     </nav>
   );
 };

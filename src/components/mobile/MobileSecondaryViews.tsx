@@ -20,8 +20,18 @@ import {
 import {
   isDemoPreviewMode,
   isVisitorRegistered,
+  linkAccountEmail,
+  resendEmailVerification,
+  SessionConnectionState,
+  setAccountPassword,
+  updateAccountDisplayName,
   VisitorSessionSnapshot,
 } from '../../services/visitorAuthService';
+import {
+  processAvatarImageToWebp,
+  removeUserAvatar,
+  uploadUserAvatar,
+} from '../../services/avatarStorageService';
 import {
   PermissionsResolution,
   PlanTier,
@@ -38,6 +48,7 @@ import {
 import { CompatibilityRing } from '../CompatibilityRing';
 import { SmartImage } from '../SmartImage';
 import { CommunityHubTab } from './CommunityHubSheet';
+import { EvidencesView } from './EvidencesView';
 import { VideosStudioTab } from '../studio/VideosStudioSheet';
 
 type PreferencesSubTab = 'perfiles' | 'descubrimiento' | 'interfaz';
@@ -833,8 +844,50 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   );
 };
 
+interface EvidencesTabViewProps {
+  savedIds: string[];
+  isRegistered: boolean;
+  onRequireRegistration: (reason: 'collaborate') => void;
+  onExploreToSave: () => void;
+  onDataChanged: () => void;
+  onNotify?: (msg: string) => void;
+}
+
+export const EvidencesTabView: React.FC<EvidencesTabViewProps> = ({
+  savedIds,
+  isRegistered,
+  onRequireRegistration,
+  onExploreToSave,
+  onDataChanged,
+  onNotify,
+}) => (
+  <div
+    className="flex-1 min-h-0 overflow-y-auto bg-[#F7F7F8] px-4 pb-6 flex flex-col gap-3.5"
+    style={{
+      paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))',
+    }}
+  >
+    <div>
+      <h1 className="font-headline text-[22px] font-extrabold text-[#121214]">Evidencias</h1>
+      <p className="font-body text-[13px] text-[#5E5E66]">
+        Aporta observaciones reales de accesibilidad y confirma datos en lugares guardados.
+      </p>
+    </div>
+
+    <EvidencesView
+      savedIds={savedIds}
+      isRegistered={isRegistered}
+      onRequireRegistration={onRequireRegistration}
+      onExploreToSave={onExploreToSave}
+      onNotify={onNotify}
+      onEvidencesChanged={onDataChanged}
+    />
+  </div>
+);
+
 interface UserProfileTabViewProps {
   visitorSession: VisitorSessionSnapshot;
+  authConnectionState?: SessionConnectionState;
   activeProfile: ExperienceProfile;
   permissions: PermissionsResolution;
   authorizedAssistants: Assistant[];
@@ -853,7 +906,12 @@ interface UserProfileTabViewProps {
   onToggleHighContrast: () => void;
   onOpenLogin?: () => void;
   onOpenRegistration: () => void;
+  onOpenRecoveryPassword?: () => void;
   onOpenWhatsAppVerification?: () => void;
+  onRetrySessionSync?: () => void;
+  onAvatarUpdated?: (patch: { avatarUrl?: string; avatarPath?: string | null }) => void;
+  onDisplayNameUpdated?: (fullName: string) => void;
+  onEmailUpdated?: (email: string) => void;
   onUpdateDemoUserProfile?: (patch: { fullName?: string; avatarUrl?: string }) => void;
   onResetDemoSession: () => void;
   onSignOutReal?: () => void;
@@ -869,6 +927,7 @@ interface UserProfileTabViewProps {
   onReplayVisualIntro: () => void;
   onOpenTutorial: () => void;
   onSwitchWorkspace: (ws: 'mobile' | 'business') => void;
+  onNotify?: (msg: string) => void;
 }
 
 const DEMO_AVATAR_PRESETS = [
@@ -878,8 +937,19 @@ const DEMO_AVATAR_PRESETS = [
   { id: 'av-cafe', label: 'Café', url: D10_IMAGES.cafeSanRoque },
 ];
 
+function getInitials(name?: string | null): string {
+  const parts = (name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'D10';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   visitorSession,
+  authConnectionState = 'visitor',
   activeProfile,
   permissions,
   authorizedAssistants,
@@ -895,7 +965,12 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onToggleHighContrast,
   onOpenLogin,
   onOpenRegistration,
+  onOpenRecoveryPassword,
   onOpenWhatsAppVerification,
+  onRetrySessionSync,
+  onAvatarUpdated,
+  onDisplayNameUpdated,
+  onEmailUpdated,
   onUpdateDemoUserProfile,
   onResetDemoSession,
   onSignOutReal,
@@ -911,6 +986,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onReplayVisualIntro,
   onOpenTutorial,
   onSwitchWorkspace,
+  onNotify,
 }) => {
   const registered = isVisitorRegistered(visitorSession);
   const demoMode = isDemoPreviewMode();
@@ -918,10 +994,54 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName, setDraftName] = useState(visitorSession.user?.fullName || '');
   const [draftAvatar, setDraftAvatar] = useState(
-    visitorSession.user?.avatarUrl || D10_IMAGES.avatar
+    visitorSession.user?.avatarUrl || (demoMode ? D10_IMAGES.avatar : '')
   );
+
+  // Real profile avatar upload & crop preview state
+  const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [avatarPendingBlob, setAvatarPendingBlob] = useState<Blob | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  // Real account security / email / name management
+  const [securityOpen, setSecurityOpen] = useState(false);
+  const [realDisplayName, setRealDisplayName] = useState(visitorSession.user?.fullName || '');
+  const [newAccountPassword, setNewAccountPassword] = useState('');
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState('');
+  const [linkEmailInput, setLinkEmailInput] = useState(visitorSession.user?.email || '');
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [securityFeedback, setSecurityFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [visitorSession.user?.avatarUrl]);
+
+  React.useEffect(() => {
+    if (visitorSession.user?.fullName) {
+      setRealDisplayName(visitorSession.user.fullName);
+    }
+    if (visitorSession.user?.email) {
+      setLinkEmailInput(visitorSession.user.email);
+    }
+  }, [visitorSession.user?.fullName, visitorSession.user?.email]);
+
+  React.useEffect(() => {
+    return () => {
+      if (avatarPreviewUrl) {
+        URL.revokeObjectURL(avatarPreviewUrl);
+      }
+    };
+  }, [avatarPreviewUrl]);
+
   const { limits, consumption } = permissions;
-  const currentAvatarUrl = visitorSession.user?.avatarUrl || D10_IMAGES.avatar;
+  const currentAvatarUrl = demoMode
+    ? visitorSession.user?.avatarUrl || D10_IMAGES.avatar
+    : visitorSession.user?.avatarUrl || '';
   const planDisplayLabel = personalWorkspacePlanLabel || permissions.planLabel;
   const isWhatsappVerifiedAccount = Boolean(
     visitorSession.user?.whatsappVerified ||
@@ -931,6 +1051,140 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
     registered &&
     visitorSession.user?.authMode === 'supabase-email' &&
     !isWhatsappVerifiedAccount;
+  const isRestoringSession = !demoMode && authConnectionState === 'restoring' && !registered;
+  const isOfflineDegraded = !demoMode && registered && authConnectionState === 'offline-degraded';
+
+  const handleSelectAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    setAvatarBusy(true);
+    try {
+      const processed = await processAvatarImageToWebp(file);
+      if (avatarPreviewUrl && avatarPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(avatarPreviewUrl);
+      }
+      setAvatarPendingBlob(processed.blob);
+      setAvatarPreviewUrl(processed.previewDataUrl);
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'No se pudo procesar la imagen.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleConfirmAvatarUpload = async () => {
+    if (!avatarPendingBlob || !visitorSession.user?.id) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    const res = await uploadUserAvatar(
+      visitorSession.user.id,
+      avatarPendingBlob,
+      avatarPreviewUrl || undefined
+    );
+    setAvatarBusy(false);
+    if (!res.ok) {
+      setAvatarError(res.message || 'No se pudo subir la foto.');
+      return;
+    }
+    if (avatarPreviewUrl && avatarPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(avatarPreviewUrl);
+    }
+    setAvatarPreviewUrl(null);
+    setAvatarPendingBlob(null);
+    onAvatarUpdated?.({
+      avatarUrl: res.signedUrl,
+      avatarPath: res.avatarPath || null,
+    });
+    onNotify?.('Foto de perfil actualizada.');
+  };
+
+  const handleCancelAvatarPreview = () => {
+    if (avatarPreviewUrl) {
+      URL.revokeObjectURL(avatarPreviewUrl);
+    }
+    setAvatarPreviewUrl(null);
+    setAvatarPendingBlob(null);
+    setAvatarError(null);
+  };
+
+  const handleDeleteRealAvatar = async () => {
+    if (!visitorSession.user?.id) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    const res = await removeUserAvatar(visitorSession.user.id);
+    setAvatarBusy(false);
+    if (!res.ok) {
+      setAvatarError(res.message || 'No se pudo eliminar la foto.');
+      return;
+    }
+    onAvatarUpdated?.({ avatarUrl: undefined, avatarPath: null });
+    onNotify?.('Foto de perfil eliminada.');
+  };
+
+  const handleSaveRealName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityFeedback(null);
+    setSecurityBusy(true);
+    const res = await updateAccountDisplayName(realDisplayName);
+    setSecurityBusy(false);
+    if (!res.ok) {
+      setSecurityFeedback({ type: 'err', text: res.message });
+      return;
+    }
+    onDisplayNameUpdated?.(realDisplayName.trim());
+    setSecurityFeedback({ type: 'ok', text: res.message });
+    onNotify?.('Nombre actualizado.');
+  };
+
+  const handleSaveRealPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityFeedback(null);
+    if (newAccountPassword.length < 8) {
+      setSecurityFeedback({ type: 'err', text: 'La contraseña debe tener al menos 8 caracteres.' });
+      return;
+    }
+    if (newAccountPassword !== confirmAccountPassword) {
+      setSecurityFeedback({ type: 'err', text: 'Las contraseñas no coinciden.' });
+      return;
+    }
+    setSecurityBusy(true);
+    const res = await setAccountPassword(newAccountPassword);
+    setSecurityBusy(false);
+    if (!res.ok) {
+      setSecurityFeedback({ type: 'err', text: res.message });
+      return;
+    }
+    setNewAccountPassword('');
+    setConfirmAccountPassword('');
+    setSecurityFeedback({ type: 'ok', text: res.message });
+    onNotify?.('Contraseña actualizada.');
+  };
+
+  const handleLinkRealEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityFeedback(null);
+    setSecurityBusy(true);
+    const res = await linkAccountEmail(linkEmailInput);
+    setSecurityBusy(false);
+    if (!res.ok) {
+      setSecurityFeedback({ type: 'err', text: res.message });
+      return;
+    }
+    onEmailUpdated?.(linkEmailInput.trim());
+    setSecurityFeedback({ type: 'ok', text: res.message });
+    onNotify?.('Correo vinculado.');
+  };
+
+  const handleResendVerificationEmail = async () => {
+    const email = visitorSession.user?.email;
+    if (!email) return;
+    setSecurityBusy(true);
+    const res = await resendEmailVerification(email);
+    setSecurityBusy(false);
+    setSecurityFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+  };
 
   return (
     <div
@@ -939,78 +1193,331 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         paddingTop: 'calc(20px + env(safe-area-inset-top, 0px))',
       }}
     >
-      {/* Tarjeta de identidad (Visitante vs Demo Registrado por WhatsApp — sin contador numérico) */}
+      {/* Tarjeta de identidad: jamás muestra Visitante mientras restaura sesión */}
       <div className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3">
-        <div className="flex items-center gap-3.5">
-          <SmartImage
-            src={currentAvatarUrl}
-            alt={registered && visitorSession.user ? visitorSession.user.fullName : 'Visitante Diezd10'}
-            className="w-14 h-14 rounded-full object-cover border border-[#E4E4E7] shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            {registered && visitorSession.user ? (
-              <>
-                <div className="flex items-center justify-between gap-2">
+        {isRestoringSession ? (
+          <div className="flex items-center gap-3.5 py-2" role="status" aria-live="polite">
+            <span className="w-14 h-14 rounded-full bg-[#E4E4E7] animate-pulse shrink-0" />
+            <div className="flex-1 space-y-2">
+              <div className="h-4 w-36 rounded bg-[#E4E4E7] animate-pulse" />
+              <div className="h-3 w-48 rounded bg-[#F4F4F5] animate-pulse" />
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3.5">
+            {currentAvatarUrl && !avatarLoadFailed ? (
+              <img
+                src={currentAvatarUrl}
+                alt={registered && visitorSession.user ? visitorSession.user.fullName : 'Avatar Diezd10'}
+                onError={() => setAvatarLoadFailed(true)}
+                className="w-14 h-14 rounded-full object-cover border border-[#E4E4E7] shrink-0 bg-[#F7F7F8]"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className={`w-14 h-14 rounded-full border shrink-0 flex items-center justify-center font-headline text-[16px] font-extrabold ${
+                  registered
+                    ? 'bg-[#121214] text-white border-[#121214]'
+                    : 'bg-[#F7F7F8] text-[#52525B] border-[#E4E4E7]'
+                }`}
+              >
+                {registered && visitorSession.user ? (
+                  getInitials(visitorSession.user.fullName)
+                ) : (
+                  <span className="material-symbols-outlined text-[26px]">person_outline</span>
+                )}
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1">
+              {registered && visitorSession.user ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
                     <h1 className="font-headline text-[18px] font-extrabold text-[#121214] truncate">
-                    {visitorSession.user.fullName}
+                      {visitorSession.user.fullName}
+                    </h1>
+                    {demoMode && onUpdateDemoUserProfile ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftName(visitorSession.user?.fullName || '');
+                          setDraftAvatar(visitorSession.user?.avatarUrl || D10_IMAGES.avatar);
+                          setEditingIdentity((v) => !v);
+                        }}
+                        className="font-body text-[11px] font-semibold text-[#BE1F23] hover:underline shrink-0"
+                      >
+                        {editingIdentity ? 'Cerrar' : 'Editar'}
+                      </button>
+                    ) : !demoMode ? (
+                      <button
+                        type="button"
+                        onClick={() => setSecurityOpen((v) => !v)}
+                        className="font-body text-[11.5px] font-semibold text-[#BE1F23] hover:underline shrink-0"
+                      >
+                        {securityOpen ? 'Cerrar' : 'Editar cuenta'}
+                      </button>
+                    ) : null}
+                  </div>
+                  <p
+                    className={`font-body text-[12.5px] font-semibold truncate ${
+                      isEmailOnlyAccount ? 'text-[#92400E]' : 'text-[#065F46]'
+                    }`}
+                  >
+                    @{visitorSession.user.username}
+                    {visitorSession.user.whatsappNumber
+                      ? ` · ${visitorSession.user.whatsappNumber}`
+                      : visitorSession.user.email
+                        ? ` · ${visitorSession.user.email}`
+                        : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                        isEmailOnlyAccount
+                          ? 'bg-[#FEF3C7] text-[#92400E]'
+                          : 'bg-[#ECFDF5] text-[#065F46]'
+                      }`}
+                    >
+                      {isEmailOnlyAccount
+                        ? 'Correo activo · WhatsApp pendiente'
+                        : visitorSession.user.authMode === 'demo-decoupled'
+                          ? 'Demo local'
+                          : 'WhatsApp verificado'}
+                    </span>
+                    <span className="font-mono text-[10.5px] text-[#5E5E66]">
+                      Plan {planDisplayLabel}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h1 className="font-headline text-[18px] font-extrabold text-[#121214]">
+                    Visitante Diezd10
                   </h1>
-                  {demoMode && onUpdateDemoUserProfile && (
+                  <p className="font-body text-[12.5px] text-[#5E5E66]">
+                    Modo exploración · Activa tu cuenta para crear y guardar
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isOfflineDegraded && (
+          <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2 flex items-center justify-between gap-2">
+            <p className="font-body text-[11.5px] text-[#92400E]">
+              Conexión temporalmente inestable; tu sesión sigue activa.
+            </p>
+            {onRetrySessionSync && (
+              <button
+                type="button"
+                onClick={onRetrySessionSync}
+                className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold shrink-0"
+              >
+                Reintentar
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Gestión real de foto de perfil (bucket privado d10-avatars, WebP <= 1MB) */}
+        {registered && !demoMode && (
+          <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2.5">
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleSelectAvatarFile}
+              className="hidden"
+            />
+
+            {avatarPreviewUrl ? (
+              <div className="flex items-center gap-3">
+                <img
+                  src={avatarPreviewUrl}
+                  alt="Vista previa de avatar recortado"
+                  className="w-14 h-14 rounded-full object-cover border-2 border-[#FF4D5A] shrink-0"
+                />
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <p className="font-body text-[12px] font-semibold text-[#121214]">
+                    Vista previa cuadrada (WebP)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setDraftName(visitorSession.user?.fullName || '');
-                        setDraftAvatar(visitorSession.user?.avatarUrl || D10_IMAGES.avatar);
-                        setEditingIdentity((v) => !v);
-                      }}
-                      className="font-body text-[11px] font-semibold text-[#BE1F23] hover:underline shrink-0"
+                      disabled={avatarBusy}
+                      onClick={handleConfirmAvatarUpload}
+                      className="px-3 py-1.5 rounded-lg bg-[#121214] text-white text-[11.5px] font-semibold disabled:opacity-50"
                     >
-                      {editingIdentity ? 'Cerrar' : 'Editar'}
+                      {avatarBusy ? 'Subiendo…' : 'Guardar foto'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={handleCancelAvatarPreview}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E4E4E7] text-[#52525B] text-[11.5px] font-semibold"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <p className="font-body text-[12px] font-semibold text-[#121214]">
+                    Foto de perfil
+                  </p>
+                  <p className="font-body text-[11px] text-[#5E5E66]">
+                    JPG, PNG o WebP (se recorta y optimiza a WebP ≤ 1 MB)
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#FF4D5A] text-[11.5px] font-semibold text-[#121214] disabled:opacity-50"
+                  >
+                    {currentAvatarUrl ? 'Cambiar foto' : 'Subir foto'}
+                  </button>
+                  {currentAvatarUrl && (
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={handleDeleteRealAvatar}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#BE1F23] text-[11.5px] font-semibold text-[#BE1F23] disabled:opacity-50"
+                    >
+                      Quitar
                     </button>
                   )}
                 </div>
-                <p
-                  className={`font-body text-[12.5px] font-semibold truncate ${
-                    isEmailOnlyAccount ? 'text-[#92400E]' : 'text-[#065F46]'
-                  }`}
-                >
-                  @{visitorSession.user.username}
-                  {visitorSession.user.whatsappNumber
-                    ? ` · ${visitorSession.user.whatsappNumber}`
-                    : visitorSession.user.email
-                      ? ` · ${visitorSession.user.email}`
-                      : ''}
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
-                      isEmailOnlyAccount
-                        ? 'bg-[#FEF3C7] text-[#92400E]'
-                        : 'bg-[#ECFDF5] text-[#065F46]'
-                    }`}
-                  >
-                    {isEmailOnlyAccount
-                      ? 'Correo activo · WhatsApp pendiente'
-                      : visitorSession.user.authMode === 'demo-decoupled'
-                        ? 'Demo local'
-                        : 'WhatsApp verificado'}
-                  </span>
-                  <span className="font-mono text-[10.5px] text-[#5E5E66]">
-                    Plan {planDisplayLabel}
-                  </span>
-                </div>
-              </>
-            ) : (
-              <>
-                <h1 className="font-headline text-[18px] font-extrabold text-[#121214]">
-                  Visitante Diezd10
-                </h1>
-                <p className="font-body text-[12.5px] text-[#5E5E66]">
-                  Modo exploración · Activa tu cuenta para crear y guardar
-                </p>
-              </>
+              </div>
+            )}
+
+            {avatarError && (
+              <p role="alert" className="font-body text-[11.5px] font-semibold text-[#BE1F23]">
+                {avatarError}
+              </p>
             )}
           </div>
-        </div>
+        )}
+
+        {/* Seguridad, nombre, contraseña y correo real */}
+        {registered && !demoMode && securityOpen && (
+          <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3.5 space-y-3.5">
+            <form onSubmit={handleSaveRealName} className="space-y-2">
+              <label className="block font-body text-[11.5px] font-semibold text-[#121214]">
+                Nombre visible
+                <div className="flex gap-1.5 mt-1">
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={realDisplayName}
+                    onChange={(e) => setRealDisplayName(e.target.value)}
+                    className="flex-1 rounded-lg border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[13px]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={securityBusy}
+                    className="px-3 py-1.5 rounded-lg bg-[#121214] text-white text-[12px] font-semibold disabled:opacity-50"
+                  >
+                    Guardar
+                  </button>
+                </div>
+              </label>
+            </form>
+
+            <form onSubmit={handleSaveRealPassword} className="space-y-2 pt-2 border-t border-[#E4E4E7]">
+              <p className="font-body text-[11.5px] font-semibold text-[#121214]">
+                Establecer o cambiar contraseña
+              </p>
+              <input
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                value={newAccountPassword}
+                onChange={(e) => setNewAccountPassword(e.target.value)}
+                placeholder="Nueva contraseña (mínimo 8 caracteres)"
+                className="w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[13px]"
+              />
+              <input
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                value={confirmAccountPassword}
+                onChange={(e) => setConfirmAccountPassword(e.target.value)}
+                placeholder="Confirmar contraseña"
+                className="w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[13px]"
+              />
+              <button
+                type="submit"
+                disabled={securityBusy}
+                className="w-full py-2 rounded-lg bg-[#121214] text-white text-[12px] font-semibold disabled:opacity-50"
+              >
+                Guardar contraseña
+              </button>
+            </form>
+
+            <form onSubmit={handleLinkRealEmail} className="space-y-2 pt-2 border-t border-[#E4E4E7]">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-body text-[11.5px] font-semibold text-[#121214]">
+                  Correo electrónico
+                </p>
+                {visitorSession.user?.email && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                      visitorSession.user.emailVerified
+                        ? 'bg-[#ECFDF5] text-[#065F46]'
+                        : 'bg-[#FEF3C7] text-[#92400E]'
+                    }`}
+                  >
+                    {visitorSession.user.emailVerified ? 'Verificado' : 'Por confirmar'}
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="email"
+                  required
+                  value={linkEmailInput}
+                  onChange={(e) => setLinkEmailInput(e.target.value)}
+                  placeholder="tu@correo.com"
+                  className="flex-1 rounded-lg border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[13px]"
+                />
+                <button
+                  type="submit"
+                  disabled={securityBusy}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-[#E4E4E7] text-[#121214] text-[12px] font-semibold hover:border-[#FF4D5A] disabled:opacity-50"
+                >
+                  Vincular
+                </button>
+              </div>
+              {visitorSession.user?.email && !visitorSession.user.emailVerified && (
+                <button
+                  type="button"
+                  disabled={securityBusy}
+                  onClick={handleResendVerificationEmail}
+                  className="text-[11.5px] font-semibold text-[#BE1F23] hover:underline"
+                >
+                  Reenviar enlace de verificación
+                </button>
+              )}
+            </form>
+
+            {securityFeedback && (
+              <p
+                role="status"
+                className={`font-body text-[12px] font-semibold ${
+                  securityFeedback.type === 'ok' ? 'text-[#065F46]' : 'text-[#BE1F23]'
+                }`}
+              >
+                {securityFeedback.text}
+              </p>
+            )}
+          </div>
+        )}
 
         {isEmailOnlyAccount && onOpenWhatsAppVerification && (
           <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] p-3 flex flex-col gap-2">
@@ -1118,30 +1625,41 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           >
             {demoMode ? 'Volver a modo visitante (reiniciar demo)' : 'Cerrar sesión'}
           </button>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={onOpenLogin || onOpenRegistration}
-              className="py-2.5 px-3 rounded-xl bg-[#128C7E] text-white text-[13px] font-semibold hover:bg-[#0F766E] flex items-center justify-center gap-1.5"
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                login
-              </span>
-              <span>Iniciar sesión</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenRegistration}
-              className="py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold hover:border-[#FF4D5A] flex items-center justify-center gap-1.5"
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                person_add
-              </span>
-              <span>Registrarse</span>
-            </button>
+        ) : !isRestoringSession ? (
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onOpenLogin || onOpenRegistration}
+                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-[#128C7E] text-white text-[13px] font-semibold hover:bg-[#0F766E] flex items-center justify-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  login
+                </span>
+                <span>Iniciar sesión</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenRegistration}
+                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold hover:border-[#FF4D5A] flex items-center justify-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  person_add
+                </span>
+                <span>Registrarse</span>
+              </button>
+            </div>
+            {onOpenRecoveryPassword && (
+              <button
+                type="button"
+                onClick={onOpenRecoveryPassword}
+                className="w-full text-center font-body text-[12px] font-semibold text-[#5E5E66] hover:text-[#121214] py-1"
+              >
+                ¿Olvidaste tu contraseña? Recuperar acceso
+              </button>
+            )}
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* Botón principal destacado en la parte superior del perfil */}
@@ -1180,7 +1698,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             Tu plan personal
           </p>
           <p className="font-headline text-[15px] font-bold text-[#121214] truncate">
-            {permissions.planLabel}
+            {planDisplayLabel}
           </p>
           <p className="font-body text-[11.5px] text-[#5E5E66]">
             {consumption.originalVideosCount}/{limits.maxOriginalVideosPerMonth} videos ·{' '}

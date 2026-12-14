@@ -2,6 +2,7 @@ export type BusinessNavSection =
   | 'inicio'
   | 'mis-perfiles'
   | 'videos'
+  | 'publicaciones'
   | 'speech'
   | 'asistente'
   | 'evidencias'
@@ -13,6 +14,7 @@ export const BUSINESS_NAV_LABELS: Record<BusinessNavSection, string> = {
   inicio: 'Inicio',
   'mis-perfiles': 'Mis perfiles',
   videos: 'Videos',
+  publicaciones: 'Publicaciones',
   speech: 'Speech',
   asistente: 'Asistente',
   evidencias: 'Evidencias',

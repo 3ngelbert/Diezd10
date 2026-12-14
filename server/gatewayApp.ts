@@ -73,6 +73,45 @@ function extractBearerToken(req: Request): string | null {
   return token.trim();
 }
 
+async function fetchMyProfileResilient(
+  userClient: NonNullable<ReturnType<typeof createUserSupabaseClient>>
+): Promise<{
+  data: {
+    id: string;
+    full_name: string;
+    whatsapp_e164: string | null;
+    email: string | null;
+    username?: string | null;
+    whatsapp_verified_at?: string | null;
+    avatar_path?: string | null;
+    created_at?: string;
+    updated_at?: string;
+  } | null;
+  error: { message?: string; code?: string } | null;
+}> {
+  const extended = await userClient
+    .from('my_profile')
+    .select(
+      'id, full_name, whatsapp_e164, email, username, whatsapp_verified_at, avatar_path, created_at, updated_at'
+    )
+    .maybeSingle();
+
+  if (!extended.error) {
+    return { data: extended.data, error: null };
+  }
+
+  const errMsg = `${extended.error.code || ''} ${extended.error.message || ''}`.toLowerCase();
+  if (errMsg.includes('column') || errMsg.includes('42703') || errMsg.includes('schema cache')) {
+    const legacy = await userClient
+      .from('my_profile')
+      .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
+      .maybeSingle();
+    return { data: legacy.data, error: legacy.error };
+  }
+
+  return { data: null, error: extended.error };
+}
+
 async function resolveAuthenticatedUser(req: Request): Promise<{
   token: string;
   userId: string;
@@ -92,10 +131,16 @@ async function resolveAuthenticatedUser(req: Request): Promise<{
     const { data, error } = await userClient.auth.getUser(token);
     if (error || !data?.user) return null;
 
-    const { data: socialRow } = await userClient
-      .from('my_social_profile')
-      .select('id, whatsapp_verified_at, username')
-      .maybeSingle();
+    const [{ data: socialRow }, { data: profileRow }] = await Promise.all([
+      userClient
+        .from('my_social_profile')
+        .select('id, whatsapp_verified_at, username')
+        .maybeSingle(),
+      fetchMyProfileResilient(userClient),
+    ]);
+
+    const verifiedAt = socialRow?.whatsapp_verified_at || profileRow?.whatsapp_verified_at;
+    const uname = socialRow?.username || profileRow?.username;
 
     return {
       token,
@@ -105,7 +150,7 @@ async function resolveAuthenticatedUser(req: Request): Promise<{
       phone: data.user.phone || null,
       phoneConfirmedAt: data.user.phone_confirmed_at || null,
       userClient,
-      whatsappVerified: Boolean(socialRow?.whatsapp_verified_at && socialRow?.username),
+      whatsappVerified: Boolean(verifiedAt && uname),
     };
   } catch (err) {
     console.error('[d10-gateway] resolveAuthenticatedUser failed:', err instanceof Error ? err.message : 'unknown_error');
@@ -1349,10 +1394,7 @@ export function createGatewayApp(): express.Express {
 
       const [{ data: profile, error: profileErr }, { data: socialProfile, error: socialErr }] =
         await Promise.all([
-          authedClient
-            .from('my_profile')
-            .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
-            .maybeSingle(),
+          fetchMyProfileResilient(authedClient),
           authedClient
             .from('my_social_profile')
             .select(
@@ -1361,12 +1403,15 @@ export function createGatewayApp(): express.Express {
             .maybeSingle(),
         ]);
 
+      const verifiedTimestamp = socialProfile?.whatsapp_verified_at || profile?.whatsapp_verified_at;
+      const resolvedUsername = socialProfile?.username || profile?.username;
+
       if (
         profileErr ||
         socialErr ||
         !profile ||
-        !socialProfile?.whatsapp_verified_at ||
-        !socialProfile?.username
+        !verifiedTimestamp ||
+        !resolvedUsername
       ) {
         try {
           await authedClient.auth.signOut();
@@ -1416,7 +1461,7 @@ export function createGatewayApp(): express.Express {
           },
           profile,
           socialProfile,
-          personalWorkspaceId: workspaceId || socialProfile.personal_workspace_id || null,
+          personalWorkspaceId: workspaceId || socialProfile?.personal_workspace_id || null,
           whatsappVerified: true,
           correlationId,
         },
@@ -1466,10 +1511,7 @@ export function createGatewayApp(): express.Express {
     }
 
     // Attempt incremental migration RPC if present; otherwise read existing profile
-    const { data: existingProfile } = await authUser.userClient
-      .from('my_profile')
-      .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
-      .maybeSingle();
+    const { data: existingProfile } = await fetchMyProfileResilient(authUser.userClient);
 
     if (!existingProfile && nameCheck.valid && userCheck.valid) {
       const { error: rpcErr } = await authUser.userClient.rpc('register_email_profile', {
@@ -1498,17 +1540,17 @@ export function createGatewayApp(): express.Express {
     }
 
     const [{ data: profile }, { data: socialProfile }] = await Promise.all([
-      authUser.userClient
-        .from('my_profile')
-        .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
-        .maybeSingle(),
+      fetchMyProfileResilient(authUser.userClient),
       authUser.userClient
         .from('my_social_profile')
         .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
         .maybeSingle(),
     ]);
 
-    const whatsappVerified = Boolean(socialProfile?.whatsapp_verified_at && socialProfile?.username);
+    const whatsappVerified = Boolean(
+      (socialProfile?.whatsapp_verified_at || profile?.whatsapp_verified_at) &&
+        (socialProfile?.username || profile?.username)
+    );
 
     sendOk(res, {
       authenticated: true,
@@ -1539,10 +1581,7 @@ export function createGatewayApp(): express.Express {
     }
 
     const [{ data: profile }, { data: socialProfile }, { data: workspace }] = await Promise.all([
-      authUser.userClient
-        .from('my_profile')
-        .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
-        .maybeSingle(),
+      fetchMyProfileResilient(authUser.userClient),
       authUser.userClient
         .from('my_social_profile')
         .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
@@ -1553,12 +1592,17 @@ export function createGatewayApp(): express.Express {
         .maybeSingle(),
     ]);
 
+    const whatsappVerified = Boolean(
+      (socialProfile?.whatsapp_verified_at || profile?.whatsapp_verified_at) &&
+        (socialProfile?.username || profile?.username)
+    );
+
     sendOk(res, {
       authenticated: true,
       userId: authUser.userId,
       email: authUser.email,
       emailVerified: Boolean(authUser.emailConfirmedAt),
-      whatsappVerified: Boolean(socialProfile?.whatsapp_verified_at && socialProfile?.username),
+      whatsappVerified,
       profile: profile || null,
       socialProfile: socialProfile || null,
       personalWorkspace: workspace || null,
@@ -1647,7 +1691,7 @@ export function createGatewayApp(): express.Express {
         total: 0,
         cursor: 0,
         emptyReason: 'NO_PUBLISHED_CONTENT',
-        gate: { registered: isRegistered, used: 0, remaining: isRegistered ? null : 3 },
+        gate: { registered: isRegistered, used: 0, remaining: isRegistered ? null : 10, limit: 10 },
       });
       return;
     }
@@ -1737,8 +1781,9 @@ export function createGatewayApp(): express.Express {
             registered: false,
             allowed: false,
             reason: gateResult?.reason || 'register',
-            used: Number(gateResult?.used ?? 3),
+            used: Number(gateResult?.used ?? 10),
             remaining: Number(gateResult?.remaining ?? 0),
+            limit: 10,
             blockedCursor: targetIndex,
             blockedContentId: targetFeed.content_id,
           },
@@ -1787,13 +1832,14 @@ export function createGatewayApp(): express.Express {
         registered: false,
         allowed: true,
         used: Number(gateResult.used ?? 1),
-        remaining: Number(gateResult.remaining ?? 2),
+        remaining: Number(gateResult.remaining ?? 9),
+        limit: 10,
       },
     });
   });
 
   // =========================================================================
-  // DISCOVERY: SINGLE PLACE PROFILE (+ 3-VIEW GATE IF NEW PLACE)
+  // DISCOVERY: SINGLE PLACE PROFILE (+ 10-VIEW GATE IF NEW PLACE)
   // =========================================================================
   app.get('/api/places/:id', async (req, res) => {
     const admin = getSupabaseAdmin();
@@ -1812,7 +1858,8 @@ export function createGatewayApp(): express.Express {
     let gateInfo: Record<string, unknown> = {
       registered: Boolean(authUser),
       used: 0,
-      remaining: authUser ? null : 3,
+      remaining: authUser ? null : 10,
+      limit: 10,
     };
 
     if (!authUser) {
@@ -1853,8 +1900,9 @@ export function createGatewayApp(): express.Express {
               registered: false,
               allowed: false,
               reason,
-              used: Number(gateResult?.used ?? 3),
+              used: Number(gateResult?.used ?? 10),
               remaining: 0,
+              limit: 10,
               blockedPlaceId: placeId,
             },
           }
@@ -1865,7 +1913,8 @@ export function createGatewayApp(): express.Express {
         registered: false,
         allowed: true,
         used: Number(gateResult.used ?? 1),
-        remaining: Number(gateResult.remaining ?? 2),
+        remaining: Number(gateResult.remaining ?? 9),
+        limit: 10,
       };
     }
 
@@ -2109,10 +2158,7 @@ export function createGatewayApp(): express.Express {
       { data: workspace },
       { data: orgs },
     ] = await Promise.all([
-      authUser.userClient
-        .from('my_profile')
-        .select('id, full_name, whatsapp_e164, email, created_at, updated_at')
-        .maybeSingle(),
+      fetchMyProfileResilient(authUser.userClient),
       authUser.userClient
         .from('my_social_profile')
         .select('id, full_name, username, whatsapp_verified_at, discover_by_phone, allow_whatsapp_contact, personal_workspace_id')
@@ -2136,6 +2182,66 @@ export function createGatewayApp(): express.Express {
       personalWorkspace: workspace || null,
       organizations: orgs || [],
     });
+  });
+
+  app.patch('/api/me/profile', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para actualizar tu perfil.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      fullName?: string;
+      avatarPath?: string | null;
+    };
+
+    const patch: Record<string, string | null> = {};
+
+    if (typeof body.fullName === 'string') {
+      const check = sanitizeDisplayName(body.fullName);
+      if (!check.valid) {
+        sendError(res, 400, 'INVALID_NAME', check.reason || 'Nombre inválido.');
+        return;
+      }
+      patch.full_name = check.name;
+    }
+
+    if (body.avatarPath !== undefined) {
+      if (body.avatarPath === null) {
+        patch.avatar_path = null;
+      } else if (typeof body.avatarPath === 'string') {
+        const expectedPrefix = `${authUser.userId}/`;
+        const cleanPath = body.avatarPath.trim();
+        if (
+          !cleanPath.startsWith(expectedPrefix) ||
+          !/^[0-9a-f-]{36}\/avatar\.(webp|jpg|jpeg|png)$/i.test(cleanPath)
+        ) {
+          sendError(res, 400, 'INVALID_AVATAR_PATH', 'Ruta de fotografía de perfil inválida.');
+          return;
+        }
+        patch.avatar_path = cleanPath;
+      }
+    }
+
+    if (Object.keys(patch).length === 0) {
+      sendError(res, 400, 'EMPTY_PATCH', 'No se indicaron cambios para actualizar.');
+      return;
+    }
+
+    const { error } = await authUser.userClient
+      .from('my_profile')
+      .update(patch)
+      .eq('id', authUser.userId);
+
+    if (error) {
+      const mapped = mapSupabaseError(error, 'No se pudo actualizar tu perfil en este momento.');
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
+    }
+
+    const { data: updated } = await fetchMyProfileResilient(authUser.userClient);
+    sendOk(res, { updated: true, profile: updated || null });
   });
 
   app.get('/api/me/preferences', async (req, res) => {

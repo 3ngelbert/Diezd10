@@ -446,7 +446,11 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
               size="lg"
               theme="light"
               onClick={() => onOpenCompatibility(place)}
-              ariaLabel={`${compatibility?.score ?? place.score}% de compatibilidad personal D10 (${compatibility?.statusLabel || 'Compatibilidad declarada'}). Toca para ver detalles.`}
+              ariaLabel={
+                compatibility?.status === 'insufficient'
+                  ? 'Compatibilidad D10 con información insuficiente. Toca para ver detalles.'
+                  : `${compatibility?.score ?? place.score}% de compatibilidad personal D10 (${compatibility?.statusLabel || 'Compatibilidad declarada'}). Toca para ver detalles.`
+              }
             />
           </div>
 
@@ -496,10 +500,12 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             >
               <span className="inline-flex items-center gap-1.5 min-w-0">
                 <span className="material-symbols-outlined text-[14px] text-[#FF4D5A]" aria-hidden="true">
-                  verified
+                  {compatibility?.status === 'insufficient' ? 'help' : 'verified'}
                 </span>
                 <span className="font-body text-[12px] font-semibold text-[#121214] truncate">
-                  {compatibility?.statusLabel || 'Compatibilidad declarada'} ({compatibility?.score ?? place.score}%)
+                  {compatibility?.status === 'insufficient'
+                    ? 'Compatibilidad pendiente · Información insuficiente'
+                    : `${compatibility?.statusLabel || 'Compatibilidad declarada'} (${compatibility?.score ?? place.score}%)`}
                 </span>
               </span>
               <span className="inline-flex items-center gap-0.5 font-body text-[11px] font-semibold text-[#52525B] shrink-0">
@@ -763,13 +769,100 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
               </dd>
             </div>
 
-            <div className="py-2 last:pb-0 flex flex-col gap-1">
+            <div className="py-2 last:pb-0 flex flex-col gap-2">
               <dt className="font-body text-[12px] font-medium text-[#52525B]">
-                Información de accesibilidad
+                Características de accesibilidad
               </dt>
-              <dd className="font-body text-[14px] text-[#121214]">
-                {place.characteristics.accessibility}
-              </dd>
+              {place.accessibilityDetails && place.accessibilityDetails.length > 0 ? (
+                <dd className="flex flex-col gap-2">
+                  {place.accessibilityDetails.map((obs) => {
+                    const textHint = `${obs.code} ${obs.label}`.toLowerCase();
+                    const iconName = textHint.includes('bano') || textHint.includes('sanit')
+                      ? 'wc'
+                      : textHint.includes('estacion') || textHint.includes('park')
+                        ? 'local_parking'
+                        : textHint.includes('ruid') || textHint.includes('acust') || textHint.includes('calma')
+                          ? 'volume_down'
+                          : textHint.includes('visual') || textHint.includes('braille') || textHint.includes('senal')
+                            ? 'visibility'
+                            : textHint.includes('audit') || textHint.includes('lsm')
+                              ? 'hearing'
+                              : textHint.includes('mascota') || textHint.includes('perro')
+                                ? 'pets'
+                                : 'accessible';
+                    const isVerified =
+                      obs.verification_status === 'verified' ||
+                      obs.verification_status === 'evidence_reviewed';
+                    const isDeclared = obs.verification_status === 'declared';
+                    const valueText =
+                      obs.public_summary ||
+                      (obs.observed_value !== null && obs.observed_value !== undefined
+                        ? `${String(obs.observed_value)}${obs.unit ? ` ${obs.unit}` : ''}`
+                        : isVerified || isDeclared
+                          ? 'Disponible'
+                          : 'Pendiente de confirmar');
+                    return (
+                      <div
+                        key={obs.observation_id}
+                        className="rounded-xl bg-white border border-[#E4E4E7] p-2.5 flex items-start justify-between gap-2.5"
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span
+                            className="w-8 h-8 rounded-lg bg-[#FFF0F1] text-[#BE1F23] inline-flex items-center justify-center shrink-0"
+                            aria-hidden="true"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">
+                              {iconName}
+                            </span>
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-body text-[13px] font-semibold text-[#121214]">
+                              {obs.label}
+                            </p>
+                            <p className="font-body text-[12px] text-[#5E5E66] mt-0.5">
+                              {valueText}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold shrink-0 ${
+                            isVerified
+                              ? 'bg-[#ECFDF5] text-[#065F46]'
+                              : isDeclared
+                                ? 'bg-[#F4F4F5] text-[#121214]'
+                                : 'bg-[#FEF3C7] text-[#92400E]'
+                          }`}
+                        >
+                          {isVerified ? 'Confirmado' : isDeclared ? 'Declarado' : 'Por confirmar'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </dd>
+              ) : (
+                <dd className="rounded-xl bg-white border border-[#E4E4E7] p-2.5 flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span
+                      className="w-8 h-8 rounded-lg bg-[#FFF0F1] text-[#BE1F23] inline-flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">accessible</span>
+                    </span>
+                    <p className="font-body text-[13px] text-[#121214] leading-snug">
+                      {place.characteristics.accessibility}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold shrink-0 ${
+                      place.characteristics.accessConfirmed
+                        ? 'bg-[#ECFDF5] text-[#065F46]'
+                        : 'bg-[#FEF3C7] text-[#92400E]'
+                    }`}
+                  >
+                    {place.characteristics.accessConfirmed ? 'Confirmado' : 'Por confirmar'}
+                  </span>
+                </dd>
+              )}
             </div>
           </dl>
         </section>
