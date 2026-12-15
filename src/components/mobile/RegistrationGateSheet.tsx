@@ -134,6 +134,9 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     session.pending?.whatsappNumber || ''
   );
   const [username, setUsername] = useState(session.pending?.username || '');
+  const [regPassword, setRegPassword] = useState('');
+  const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [remoteUserStatus, setRemoteUserStatus] = useState<{
     checking: boolean;
     available: boolean;
@@ -153,7 +156,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const [recoveryPrefix, setRecoveryPrefix] = useState('+52');
   const [recoveryPhone, setRecoveryPhone] = useState('');
 
-  // Post-verification Password setup state (Signup optional / Recovery required)
+  // Post-verification Password setup state (required if memory cleared during WhatsApp app switch or recovery)
   const [passwordStepOrigin, setPasswordStepOrigin] = useState<'signup' | 'recovery' | null>(
     null
   );
@@ -171,6 +174,8 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
   const completingChallengeRef = useRef<string | null>(null);
+  // Strictly in-memory password holder during active WhatsApp signup flow (never persisted)
+  const pendingSignupPasswordRef = useRef<string | null>(null);
   const isPollingRef = useRef(false);
   const pollErrorCountRef = useRef(0);
   const pollDelayRef = useRef(3500);
@@ -370,11 +375,47 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
           pendingSnapshot.fullName || undefined
         );
 
-      completingChallengeRef.current = null;
+      // For signup: apply the upfront in-memory password automatically if available
+      if (pendingSnapshot.authIntent === 'signup') {
+        const upfrontPassword = pendingSignupPasswordRef.current;
+        if (upfrontPassword && upfrontPassword.length >= 8) {
+          const pwRes = await setAccountPassword(upfrontPassword);
+          pendingSignupPasswordRef.current = null;
+          setRegPassword('');
+          setRegPasswordConfirm('');
 
-      // For signup or recovery, invite user to set password right away while keeping gate open
-      if (pendingSnapshot.authIntent === 'signup' || pendingSnapshot.authIntent === 'recovery') {
-        setPasswordStepOrigin(pendingSnapshot.authIntent);
+          if (pwRes.ok) {
+            completingChallengeRef.current = null;
+            setPasswordStepOrigin(null);
+            onUpdateSessionRef.current({
+              viewedContentIds: sessionRef.current.viewedContentIds,
+              authState: 'completed',
+              user,
+              pending: null,
+              lastError: null,
+            });
+            onNotifyRef.current?.(
+              user?.username
+                ? `Bienvenido @${user.username}. Cuenta y contraseña configuradas.`
+                : 'Cuenta y contraseña configuradas correctamente.'
+            );
+            return;
+          }
+
+          setFormError(
+            pwRes.message ||
+              'Tu WhatsApp fue verificado, pero falta confirmar tu contraseña para terminar.'
+          );
+        } else {
+          // If tab/app reload cleared in-memory password, require confirmation before completing
+          pendingSignupPasswordRef.current = null;
+          setInfoNotice(
+            'WhatsApp verificado. Confirma tu contraseña para finalizar la creación de tu cuenta.'
+          );
+        }
+
+        completingChallengeRef.current = null;
+        setPasswordStepOrigin('signup');
         setAuthMode('set-password');
         setNewPassword('');
         setConfirmPassword('');
@@ -388,16 +429,31 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
           },
           { keepGateOpen: true }
         );
-        onNotifyRef.current?.(
-          pendingSnapshot.authIntent === 'recovery'
-            ? 'Identidad verificada. Establece tu nueva contraseña.'
-            : user?.username
-              ? `Bienvenido @${user.username}. WhatsApp verificado.`
-              : 'WhatsApp verificado.'
-        );
         return;
       }
 
+      // For recovery, require setting a new password before finishing
+      if (pendingSnapshot.authIntent === 'recovery') {
+        completingChallengeRef.current = null;
+        setPasswordStepOrigin('recovery');
+        setAuthMode('set-password');
+        setNewPassword('');
+        setConfirmPassword('');
+        onUpdateSessionRef.current(
+          {
+            viewedContentIds: sessionRef.current.viewedContentIds,
+            authState: 'completed',
+            user,
+            pending: null,
+            lastError: null,
+          },
+          { keepGateOpen: true }
+        );
+        onNotifyRef.current?.('Identidad verificada. Establece tu nueva contraseña.');
+        return;
+      }
+
+      completingChallengeRef.current = null;
       onUpdateSessionRef.current({
         viewedContentIds: sessionRef.current.viewedContentIds,
         authState: 'completed',
@@ -571,6 +627,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
     if (currentState === 'awaiting-whatsapp' || currentState === 'error' || currentState === 'expired') {
       clearTimers();
       completingChallengeRef.current = null;
+      pendingSignupPasswordRef.current = null;
       onUpdateSession({
         ...session,
         authState: 'visitor',
@@ -613,6 +670,18 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
         setFormError(remoteUserStatus.message);
         return;
       }
+      if (regPassword.length < 8) {
+        setFormError('La contraseña debe tener al menos 8 caracteres.');
+        return;
+      }
+      if (regPassword !== regPasswordConfirm) {
+        setFormError('Las contraseñas no coinciden.');
+        return;
+      }
+      // Keep password strictly in memory during WhatsApp verification
+      pendingSignupPasswordRef.current = regPassword;
+    } else {
+      pendingSignupPasswordRef.current = null;
     }
 
     if (demoMode) {
@@ -823,6 +892,11 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       setFormError(res.message);
       return;
     }
+    pendingSignupPasswordRef.current = null;
+    setRegPassword('');
+    setRegPasswordConfirm('');
+    setNewPassword('');
+    setConfirmPassword('');
     setPasswordStepOrigin(null);
     onNotify?.('Contraseña guardada correctamente.');
     if (onFinishAuthFlow) {
@@ -835,6 +909,9 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const handleConfirmWhatsAppDemo = () => {
     if (!demoMode || !pending) return;
     clearTimers();
+    pendingSignupPasswordRef.current = null;
+    setRegPassword('');
+    setRegPasswordConfirm('');
     onUpdateSession({
       viewedContentIds: session.viewedContentIds,
       authState: 'completed',
@@ -856,6 +933,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
   const handleChangePhoneFromWait = () => {
     clearTimers();
     completingChallengeRef.current = null;
+    pendingSignupPasswordRef.current = null;
     setLastErrorCode(null);
     setPollNotice(null);
     onUpdateSession({
@@ -915,13 +993,8 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
       data-no-gesture="true"
       className="fixed inset-0 z-50 flex items-end justify-center bg-[#121214]/70"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          if (isPasswordSetupStep && onFinishAuthFlow) {
-            setPasswordStepOrigin(null);
-            onFinishAuthFlow();
-          } else {
-            onClose();
-          }
+        if (e.target === e.currentTarget && !isPasswordSetupStep) {
+          onClose();
         }
       }}
     >
@@ -954,7 +1027,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                 {isPasswordSetupStep
                   ? passwordStepOrigin === 'recovery'
                     ? 'Establece tu nueva contraseña'
-                    : 'Protege tu cuenta con contraseña'
+                    : 'Confirma tu contraseña para finalizar'
                   : authMode === 'login'
                     ? 'Iniciar sesión'
                     : authMode === 'recovery'
@@ -965,7 +1038,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                 {isPasswordSetupStep
                   ? passwordStepOrigin === 'recovery'
                     ? 'Tu identidad fue confirmada. Elige una contraseña segura para tu cuenta.'
-                    : 'Crea una contraseña para iniciar sesión rápido después con tu teléfono o correo.'
+                    : 'WhatsApp verificado. Confirma tu contraseña para completar el registro.'
                   : authMode === 'login'
                     ? 'Accede con tu teléfono o correo electrónico y tu contraseña.'
                     : authMode === 'recovery'
@@ -973,24 +1046,19 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                       : reasonText.subtitle}
               </p>
             </div>
-            <button
-              ref={closeBtnRef}
-              type="button"
-              onClick={() => {
-                if (isPasswordSetupStep && onFinishAuthFlow) {
-                  setPasswordStepOrigin(null);
-                  onFinishAuthFlow();
-                } else {
-                  onClose();
-                }
-              }}
-              aria-label="Cerrar ventana"
-              className="w-11 h-11 rounded-full bg-[#F7F7F8] text-[#121214] hover:bg-[#E4E4E7] inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                close
-              </span>
-            </button>
+            {!isPasswordSetupStep && (
+              <button
+                ref={closeBtnRef}
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar ventana"
+                className="w-11 h-11 rounded-full bg-[#F7F7F8] text-[#121214] hover:bg-[#E4E4E7] inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            )}
           </header>
         )}
 
@@ -1093,13 +1161,13 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
             </div>
           )}
 
-          {/* POST-VERIFICATION PASSWORD SETUP / RECOVERY RESET */}
+          {/* POST-VERIFICATION PASSWORD SETUP / RECOVERY RESET (REQUIRED) */}
           {isPasswordSetupStep && (
             <form onSubmit={handleSaveNewPasswordSubmit} className="space-y-3.5">
               <div className="rounded-xl bg-[#ECFDF5] border border-[#065F46]/20 px-3.5 py-2.5 text-[12.5px] text-[#065F46]">
                 {passwordStepOrigin === 'recovery'
                   ? 'Identidad confirmada. Elige una nueva contraseña de al menos 8 caracteres.'
-                  : 'Tu cuenta ya está activa. Añade una contraseña opcional para entrar más rápido la próxima vez.'}
+                  : 'Tu número de WhatsApp ya fue confirmado. Configura y confirma tu contraseña (mínimo 8 caracteres) para completar el registro.'}
               </div>
 
               <div>
@@ -1107,7 +1175,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                   htmlFor="setup-new-password"
                   className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
                 >
-                  Nueva contraseña
+                  Contraseña
                 </label>
                 <div className="relative">
                   <input
@@ -1160,27 +1228,13 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                 </p>
               )}
 
-              <div className="flex flex-col gap-2 pt-1">
+              <div className="pt-1">
                 <button
                   type="submit"
                   disabled={busy}
                   className="w-full min-h-[48px] py-3 rounded-xl bg-[#121214] text-white font-body text-[14px] font-semibold hover:bg-[#27272C] disabled:opacity-55"
                 >
-                  {busy ? 'Guardando contraseña…' : 'Guardar contraseña y entrar'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasswordStepOrigin(null);
-                    if (onFinishAuthFlow) {
-                      onFinishAuthFlow();
-                    } else {
-                      onClose();
-                    }
-                  }}
-                  className="w-full min-h-[44px] py-2 rounded-xl text-[13px] font-semibold text-[#52525B] hover:bg-[#F7F7F8]"
-                >
-                  Omitir por ahora
+                  {busy ? 'Guardando contraseña…' : 'Guardar contraseña y finalizar'}
                 </button>
               </div>
             </form>
@@ -1562,6 +1616,58 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                         )}
                       </div>
 
+                      <div>
+                        <label
+                          htmlFor="reg-password"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Contraseña
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="reg-password"
+                            type={showRegPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={regPassword}
+                            onChange={(e) => setRegPassword(e.target.value)}
+                            placeholder="Mínimo 8 caracteres"
+                            className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] pl-3.5 pr-12 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowRegPassword((v) => !v)}
+                            aria-label={showRegPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-[#52525B]"
+                          >
+                            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                              {showRegPassword ? 'visibility_off' : 'visibility'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="reg-password-confirm"
+                          className="block font-body text-[12.5px] font-semibold text-[#121214] mb-1"
+                        >
+                          Confirmar contraseña
+                        </label>
+                        <input
+                          id="reg-password-confirm"
+                          type={showRegPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={regPasswordConfirm}
+                          onChange={(e) => setRegPasswordConfirm(e.target.value)}
+                          placeholder="Repite tu contraseña"
+                          className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3.5 py-2.5 text-[14px] text-[#121214] focus:outline-none focus:border-[#FF4D5A]"
+                        />
+                      </div>
+
                       {formError && (
                         <p role="alert" className="font-body text-[12.5px] font-semibold text-[#BE1F23]">
                           {formError}
@@ -1573,7 +1679,7 @@ export const RegistrationGateSheet: React.FC<RegistrationGateSheetProps> = ({
                         disabled={busy}
                         className="w-full min-h-[48px] py-3 rounded-xl bg-[#128C7E] text-white font-body text-[14.5px] font-bold hover:bg-[#0F766E] disabled:opacity-55 transition-colors"
                       >
-                        {busy ? 'Generando enlace…' : 'Crear cuenta con WhatsApp'}
+                        {busy ? 'Generando enlace…' : 'Verificar WhatsApp y crear cuenta'}
                       </button>
 
                       <button

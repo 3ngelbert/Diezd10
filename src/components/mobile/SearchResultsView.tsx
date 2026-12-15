@@ -305,11 +305,11 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             {filteredPlaces.map((place) => {
               const isSaved = savedIds.includes(place.id);
               const evalData = compatibilityByPlaceId?.[place.id];
-              const cardScore = evalData?.score ?? place.score;
+              const cardStatus = evalData?.status ?? (place.characteristics.accessConfirmed ? 'verified' : 'insufficient');
               return (
                 <article
                   key={place.id}
-                  className="bg-white rounded-lg border border-[#E4E4E7] p-2.5 shadow-sm flex items-center gap-2.5 hover:border-[#FF4D5A]/50 transition-colors"
+                  className="bg-white rounded-lg border border-[#E4E4E7] p-2.5 shadow-sm flex items-center gap-2 hover:border-[#FF4D5A]/50 transition-colors"
                 >
                   <button
                     type="button"
@@ -338,6 +338,19 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     )}
                   </button>
 
+                  {/* Distintivo circular D10 con halo entre imagen y descripción */}
+                  <div className="shrink-0 -ml-5 z-10">
+                    <CompatibilityRing
+                      status={cardStatus}
+                      size="sm"
+                      theme="light"
+                      onClick={() => onOpenCompatibility(place)}
+                      ariaLabel={`Distintivo D10 de ${place.title}: ${
+                        evalData?.statusLabel || 'Información insuficiente'
+                      }. Toca para ver las características documentadas.`}
+                    />
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => onSelectPlace(place.id)}
@@ -356,7 +369,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                       className={`mt-0.5 inline-flex items-center gap-1 self-start px-1.5 py-0.5 rounded font-body text-[11px] font-semibold ${
                         place.accessBadge.confirmed
                           ? 'bg-[#ECFDF5] text-[#065F46]'
-                          : 'bg-[#FEF3C7] text-[#92400E]'
+                          : 'bg-[#F4F4F5] text-[#3F3F46]'
                       }`}
                     >
                       <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
@@ -371,15 +384,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     )}
                   </button>
 
-                  <div className="shrink-0 flex flex-col items-center gap-1.5">
-                    <CompatibilityRing
-                      score={cardScore}
-                      status={evalData?.status}
-                      size="sm"
-                      theme="light"
-                      onClick={() => onOpenCompatibility(place)}
-                      ariaLabel={`${cardScore}% de compatibilidad personal D10 (${evalData?.statusLabel || 'Declarada'})`}
-                    />
+                  <div className="shrink-0 flex flex-col items-center justify-center">
                     <button
                       type="button"
                       onClick={() => onToggleSave(place.id)}

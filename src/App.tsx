@@ -110,7 +110,6 @@ import {
 } from './components/mobile/RegistrationGateSheet';
 import { ExperienceProfilesSheet } from './components/mobile/ExperienceProfilesModal';
 import {
-  EvidencesTabView,
   PreferencesView,
   SavedPlacesView,
   UserProfileTabView,
@@ -211,6 +210,7 @@ function formatPlanLabel(planCode?: string | null): string | undefined {
 function parseRouteHash(): {
   workspace?: 'mobile' | 'business';
   tab?: MobileTab;
+  savedSubTab?: 'guardados' | 'favoritos' | 'evidencias';
   screen?: MobileScreen;
   place?: string;
 } {
@@ -224,12 +224,18 @@ function parseRouteHash(): {
   const rawScreen = params.get('screen');
   const place = params.get('place') || undefined;
 
-  const validTabs: MobileTab[] = ['inicio', 'guardados', 'evidencias', 'perfil', 'preferencias'];
+  const validTabs: MobileTab[] = ['inicio', 'guardados', 'preferencias', 'perfil'];
   const validScreens: MobileScreen[] = ['feed', 'search', 'profile'];
 
   return {
     workspace: rawWs === 'business' ? 'business' : rawWs === 'mobile' ? 'mobile' : undefined,
-    tab: rawTab && validTabs.includes(rawTab as MobileTab) ? (rawTab as MobileTab) : undefined,
+    tab:
+      rawTab === 'evidencias'
+        ? 'guardados'
+        : rawTab && validTabs.includes(rawTab as MobileTab)
+          ? (rawTab as MobileTab)
+          : undefined,
+    savedSubTab: rawTab === 'evidencias' ? 'evidencias' : undefined,
     screen:
       rawScreen && validScreens.includes(rawScreen as MobileScreen)
         ? (rawScreen as MobileScreen)
@@ -261,6 +267,13 @@ export default function App() {
     return initialRoute.screen || 'feed';
   });
   const [mobileTab, setMobileTab] = useState<MobileTab>(() => initialRoute.tab || 'inicio');
+  const [savedSubTabRequest, setSavedSubTabRequest] = useState<{
+    tab: 'guardados' | 'favoritos' | 'evidencias';
+    nonce: number;
+  }>(() => ({
+    tab: initialRoute.savedSubTab || 'guardados',
+    nonce: initialRoute.savedSubTab ? 1 : 0,
+  }));
   const [profileReturnTo, setProfileReturnTo] = useState<ProfileReturnTarget>('feed');
 
   // Real Backend Catalog vs Demo Catalog (?demo=1 only)
@@ -1849,6 +1862,10 @@ export default function App() {
             onLongPressAssistant={() => setAssistantSheet({ open: true, mode: 'voice' })}
             onOpenSearch={() => openSearch('', true)}
             onOpenPreferences={() => setMobileTab('preferencias')}
+            onOpenEvidences={() => {
+              setSavedSubTabRequest((prev) => ({ tab: 'evidencias', nonce: prev.nonce + 1 }));
+              setMobileTab('guardados');
+            }}
             onButtonStateChange={setD10ButtonState}
             overlays={
               <>
@@ -2308,14 +2325,20 @@ export default function App() {
                 places={feedPlacesCatalog}
                 compatibilityByPlaceId={compatibilityByPlaceId}
                 savedIds={savedIds}
+                likedIds={likedIds}
                 cloudCollections={cloudCollections}
                 cloudItems={cloudItems}
                 isRealBackendMode={!demoMode}
                 communityVersion={communityVersion}
                 currentUsername={visitorSession.user?.username || 'tu.usuario'}
                 isRegistered={visitorRegistered}
+                initialSubTab={savedSubTabRequest.tab}
+                subTabRequestNonce={savedSubTabRequest.nonce}
                 onRequireRegistration={() =>
                   setRegistrationGate({ open: true, reason: 'save' })
+                }
+                onRequireCollaborateRegistration={() =>
+                  setRegistrationGate({ open: true, reason: 'collaborate' })
                 }
                 onSelectPlace={(placeId) => {
                   void openProfile(placeId, 'guardados');
@@ -2323,22 +2346,17 @@ export default function App() {
                 onRemoveSaved={(placeId) => {
                   void handleRemoveSavedDirect(placeId);
                 }}
+                onToggleLike={togglePlaceLike}
                 onOpenSaveDestination={openSaveFlow}
+                onOpenCompatibility={(place) => {
+                  void evaluateCompatibilityOnServer(place);
+                  setCompatSheet({ place, variant: 'feed' });
+                }}
                 onOpenCommunityHub={(tab) => setCommunityHub({ open: true, tab })}
                 onExplore={() => {
                   setMobileTab('inicio');
                   setMobileScreen('search');
                 }}
-              />
-            )}
-
-            {mobileTab === 'evidencias' && (
-              <EvidencesTabView
-                savedIds={savedIds}
-                isRegistered={visitorRegistered}
-                onRequireRegistration={(reason) =>
-                  setRegistrationGate({ open: true, reason })
-                }
                 onExploreToSave={() => {
                   setMobileTab('inicio');
                   setMobileScreen('feed');

@@ -12,6 +12,7 @@ import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine
 import { DiscoveryMode } from '../../services/discoveryNavigationService';
 import { InterfacePreferences } from '../../services/preferencesService';
 import { D10MediaPlayer, D10MediaPlayerHandle } from '../media/D10MediaPlayer';
+import { CompatibilityRing, D10_STATUS_META } from '../CompatibilityRing';
 import { SmartImage } from '../SmartImage';
 import { TemporalDistintivoD10 } from './TemporalDistintivoD10';
 
@@ -599,22 +600,6 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                 aria-label="Acciones sociales"
                 className="absolute right-1.5 bottom-6 z-20 flex flex-col items-center gap-1.5"
               >
-                <button
-                  type="button"
-                  onClick={() => onOpenCompatibility(place)}
-                  aria-haspopup="dialog"
-                  aria-label={`Compatibilidad D10 ${compatibility?.score ?? place.score}% (${compatibility?.statusLabel || 'Calculada'}). Toca para ver detalle.`}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-full"
-                >
-                  <span className="d10-ring-halo relative w-9 h-9 rounded-full bg-[#121214]/85 border border-[#FF4D5A]/75 flex flex-col items-center justify-center leading-none">
-                    <span className="font-headline text-[8.5px] font-extrabold text-white">
-                      D10
-                    </span>
-                    <span className="font-mono text-[8.5px] font-semibold text-[#FFADB5] tabular-nums">
-                      {compatibility?.score ?? place.score}%
-                    </span>
-                  </span>
-                </button>
 
                 {hasAudioCapableVideo && (
                   <button
@@ -787,6 +772,21 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                 </p>
               )}
 
+              {/* Distintivo circular D10 con halo luminoso entre video y descripción */}
+              <div className="flex items-center justify-between gap-2 pt-0.5 pb-0.5">
+                <CompatibilityRing
+                  status={compatibility?.status ?? 'insufficient'}
+                  size="sm"
+                  theme="dark"
+                  showStatusText
+                  onClick={() => onOpenCompatibility(place)}
+                  ariaLabel={`Distintivo D10: ${
+                    compatibility?.statusLabel ||
+                    D10_STATUS_META[compatibility?.status ?? 'insufficient'].label
+                  }. Toca para ver las características documentadas de compatibilidad.`}
+                />
+              </div>
+
               <div className="flex items-start justify-between gap-2">
                 <button
                   type="button"
@@ -836,7 +836,7 @@ export const DiscoveryFeedView: React.FC<DiscoveryFeedViewProps> = ({
                           }
                           window.speechSynthesis.cancel();
                           const utterance = new SpeechSynthesisUtterance(
-                            `${place.title}. ${place.categoryLabel}. ${place.shortDesc}. ${compatibility?.statusLabel || ''}, ${compatibility?.score ?? place.score} por ciento.`
+                            `${place.title}. ${place.categoryLabel}. ${place.shortDesc}. ${compatibility?.statusLabel || ''}.`
                           );
                           utterance.lang = 'es-MX';
                           utterance.onend = () => setReadingAloud(false);

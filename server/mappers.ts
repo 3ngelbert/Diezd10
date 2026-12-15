@@ -401,7 +401,7 @@ export function mapPlaceAndMediaToDto(params: {
       confirmed: accessConfirmed,
     },
     distintivoSubtitle: coveragePct !== null
-      ? `Cobertura documental ${coveragePct}%`
+      ? 'Características documentadas disponibles'
       : 'Información de accesibilidad pendiente',
     reasons,
     unconfirmedItems,

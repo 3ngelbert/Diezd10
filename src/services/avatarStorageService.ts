@@ -1,14 +1,7 @@
 import { getSupabaseClient, isSupabaseBrowserConfigured } from '../lib/supabaseClient';
-import { gatewayRequest } from './gatewayClient';
 
 export const AVATAR_BUCKET = 'd10-avatars';
 export const MAX_AVATAR_BYTES = 1024 * 1024; // 1 MB
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-]);
 
 export function getCanonicalAvatarPath(userId: string): string {
   return `${userId}/avatar.webp`;
@@ -48,8 +41,9 @@ export async function processAvatarImageToWebp(file: File): Promise<{
   previewDataUrl: string;
   byteLength: number;
 }> {
-  if (!ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) {
-    throw new Error('Formato no compatible. Usa una imagen JPG, PNG o WebP.');
+  const mime = (file.type || '').trim().toLowerCase();
+  if (mime && !mime.startsWith('image/')) {
+    throw new Error('Formato no compatible. Selecciona una imagen válida.');
   }
   if (file.size > 15 * 1024 * 1024) {
     throw new Error('La imagen supera el límite previo de 15 MB.');
@@ -102,6 +96,49 @@ export async function processAvatarImageToWebp(file: File): Promise<{
   }
 }
 
+async function ensureActiveAvatarSession(
+  expectedUserId: string
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseBrowserConfigured()) {
+    return {
+      ok: false,
+      message: 'Falta configurar Supabase en el navegador para administrar tu fotografía.',
+    };
+  }
+
+  const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+  let session = sessionData?.session || null;
+
+  const expiresSoon =
+    session?.expires_at && session.expires_at * 1000 - Date.now() < 60_000;
+
+  if (!session || expiresSoon || sessionErr) {
+    const { data: refreshed } = await client.auth.refreshSession().catch(() => ({
+      data: { session: null },
+    }));
+    if (refreshed?.session) {
+      session = refreshed.session;
+    }
+  }
+
+  if (!session?.user?.id) {
+    return {
+      ok: false,
+      message: 'Tu sesión no está activa en este navegador. Vuelve a iniciar sesión para guardar tu foto.',
+    };
+  }
+
+  if (session.user.id !== expectedUserId) {
+    return {
+      ok: false,
+      message: 'La sesión activa no coincide con tu cuenta actual.',
+    };
+  }
+
+  return { ok: true };
+}
+
 export async function getSignedAvatarUrl(
   userId: string,
   avatarPath?: string | null
@@ -142,10 +179,22 @@ export async function uploadUserAvatar(
     };
   }
 
+  const sessionCheck = await ensureActiveAvatarSession(userId);
+  if (!sessionCheck.ok) {
+    return {
+      ok: false,
+      message: sessionCheck.message,
+    };
+  }
+
   let uploadBlob: Blob;
   let fallbackPreview = previewDataUrlFallback;
 
-  if (!(fileOrBlob instanceof File) && fileOrBlob.type === 'image/webp' && fileOrBlob.size <= MAX_AVATAR_BYTES) {
+  if (
+    !(fileOrBlob instanceof File) &&
+    fileOrBlob.type === 'image/webp' &&
+    fileOrBlob.size <= MAX_AVATAR_BYTES
+  ) {
     uploadBlob = fileOrBlob;
   } else {
     try {
@@ -178,18 +227,16 @@ export async function uploadUserAvatar(
     };
   }
 
-  // Sync avatar_path to my_profile via Gateway if supported by RLS/view (non-blocking)
-  await gatewayRequest('/api/me/profile', {
-    method: 'PATCH',
-    body: { avatarPath },
-  }).catch(() => {});
-
-  const signedUrl = (await getSignedAvatarUrl(userId, avatarPath)) || fallbackPreview;
+  let signedUrl = await getSignedAvatarUrl(userId, avatarPath);
+  if (!signedUrl) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    signedUrl = await getSignedAvatarUrl(userId, avatarPath);
+  }
 
   return {
     ok: true,
     avatarPath,
-    signedUrl,
+    signedUrl: signedUrl || fallbackPreview,
     message: 'Foto de perfil actualizada correctamente.',
   };
 }
@@ -203,6 +250,14 @@ export async function removeUserAvatar(
     return {
       ok: false,
       message: 'Falta configurar Supabase en el navegador.',
+    };
+  }
+
+  const sessionCheck = await ensureActiveAvatarSession(userId);
+  if (!sessionCheck.ok) {
+    return {
+      ok: false,
+      message: sessionCheck.message,
     };
   }
 
@@ -221,11 +276,6 @@ export async function removeUserAvatar(
       message: error.message || 'No se pudo eliminar tu fotografía de perfil.',
     };
   }
-
-  await gatewayRequest('/api/me/profile', {
-    method: 'PATCH',
-    body: { avatarPath: null },
-  }).catch(() => {});
 
   return {
     ok: true,

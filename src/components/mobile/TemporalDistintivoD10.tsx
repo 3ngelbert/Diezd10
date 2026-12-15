@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { D10_IMAGES } from '../../data/diezd10Data';
 import { CompatibilityStatus } from '../../services/compatibilityEngine';
+import { D10_STATUS_META } from '../CompatibilityRing';
 
 interface TemporalDistintivoD10Props {
   triggerKey: string;
-  score: number;
+  score?: number;
   compatibilityStatusLabel?: string;
   compatibilityStatus?: CompatibilityStatus;
   verifiedInfoStatus?: 'verified' | 'pending';
@@ -14,8 +14,8 @@ interface TemporalDistintivoD10Props {
 
 export const TemporalDistintivoD10: React.FC<TemporalDistintivoD10Props> = ({
   triggerKey,
-  score,
-  compatibilityStatusLabel = 'Compatibilidad declarada',
+  compatibilityStatusLabel,
+  compatibilityStatus = 'insufficient',
   verifiedInfoStatus = 'pending',
   subtitle,
   onOpenDetails,
@@ -43,6 +43,8 @@ export const TemporalDistintivoD10: React.FC<TemporalDistintivoD10Props> = ({
 
   if (!rendered) return null;
 
+  const meta = D10_STATUS_META[compatibilityStatus];
+  const resolvedLabel = compatibilityStatusLabel || meta.label;
   const verifiedText =
     verifiedInfoStatus === 'verified'
       ? 'Información verificada'
@@ -53,26 +55,33 @@ export const TemporalDistintivoD10: React.FC<TemporalDistintivoD10Props> = ({
       type="button"
       onClick={onOpenDetails}
       aria-haspopup="dialog"
-      aria-label={`Compatibilidad ${score}% (${compatibilityStatusLabel}). ${verifiedText}. Toca para abrir detalles.`}
-      className={`d10-capsule inline-flex items-center gap-2 h-11 px-2.5 pr-3 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] ${
+      aria-label={`Distintivo D10: ${resolvedLabel}. ${verifiedText}. Toca para ver las características documentadas.`}
+      className={`inline-flex items-center gap-2 h-11 px-2 pr-3 rounded-full border shadow-md bg-white/95 backdrop-blur-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] ${
         fadingOut
           ? 'opacity-0 scale-95 pointer-events-none'
           : 'opacity-100 scale-100'
       }`}
     >
-      <span className="d10-circle w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0">
-        <img
-          src={D10_IMAGES.logoD10}
-          alt="D10"
-          referrerPolicy="no-referrer"
-          className="w-[16px] h-auto object-contain brightness-0 invert"
-        />
+      <span
+        aria-hidden="true"
+        className={`relative w-7 h-7 rounded-full ${meta.haloClass} inline-flex items-center justify-center shrink-0`}
+      >
+        <span
+          className={`font-headline text-[9.5px] font-extrabold ${
+            compatibilityStatus === 'declared' ? 'text-[#1F1604]' : 'text-white'
+          }`}
+        >
+          D10
+        </span>
       </span>
       <span className="flex flex-col text-left leading-none gap-0.5 min-w-0">
-        <span className="font-body text-[11px] font-bold text-[#202024] whitespace-nowrap">
-          {compatibilityStatusLabel} · {score}%
+        <span className="font-body text-[11px] font-bold text-[#202024] whitespace-nowrap inline-flex items-center gap-1">
+          <span className={`material-symbols-outlined text-[12px] ${meta.badgeTextClass}`} aria-hidden="true">
+            {meta.icon}
+          </span>
+          <span>{resolvedLabel}</span>
         </span>
-        <span className="font-body text-[10px] font-medium text-[#95545C] truncate max-w-[190px]">
+        <span className="font-body text-[10px] font-medium text-[#5E5E66] truncate max-w-[190px]">
           {subtitle ? `${verifiedText} · ${subtitle}` : verifiedText}
         </span>
       </span>

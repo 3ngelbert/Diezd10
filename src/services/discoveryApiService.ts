@@ -313,24 +313,58 @@ export async function evaluatePlaceCompatibilityCloud(
           : 'declared';
 
   const statusLabelMap: Record<PlaceCompatibilityEvaluation['status'], string> = {
-    verified: 'Compatibilidad verificada',
-    declared: 'Compatibilidad declarada',
+    verified: 'Compatible',
+    declared: 'Parcialmente compatible',
     insufficient: 'Información insuficiente',
-    incompatible: 'Falta de compatibilidad',
+    incompatible: 'Incompatibilidad documentada',
   };
 
   const reasons: string[] = [];
   const gaps: string[] = [];
   const unconfirmedItems: string[] = [];
+  const documentedFeatures: NonNullable<PlaceCompatibilityEvaluation['documentedFeatures']> = [];
 
   for (const entry of raw.explanation || []) {
     const label = entry.label || 'Criterio';
     if (entry.result === 'fail' || entry.result === 'incompatible') {
-      gaps.push(`${label}: ${entry.detail || 'No cumple el requisito.'}`);
+      const detail = entry.detail || 'No cumple el requisito.';
+      gaps.push(`${label}: ${detail}`);
+      documentedFeatures.push({ label, summary: detail, state: 'incompatible' });
     } else if (entry.result === 'unknown') {
       unconfirmedItems.push(`${label}: información pendiente.`);
+      documentedFeatures.push({
+        label,
+        summary: entry.detail || 'Información pendiente de verificación.',
+        state: 'pending',
+      });
     } else if (entry.result === 'match' || entry.result === 'pass') {
-      reasons.push(`${label}: ${entry.detail || 'Coincide con el perfil.'}`);
+      const detail = entry.detail || 'Coincide con el perfil.';
+      reasons.push(`${label}: ${detail}`);
+      documentedFeatures.push({
+        label,
+        summary: detail,
+        state: mappedStatus === 'verified' ? 'verified' : 'declared',
+      });
+    }
+  }
+
+  if (documentedFeatures.length === 0 && place.accessibilityDetails?.length) {
+    for (const obs of place.accessibilityDetails) {
+      const verif = String(obs.verification_status || '').toLowerCase();
+      documentedFeatures.push({
+        label: obs.label,
+        summary:
+          obs.public_summary ||
+          (obs.observed_value !== undefined && obs.observed_value !== null
+            ? String(obs.observed_value)
+            : 'Dato registrado'),
+        state:
+          obs.observed_value === false
+            ? 'incompatible'
+            : verif === 'verified' || verif === 'evidence_reviewed'
+              ? 'verified'
+              : 'declared',
+      });
     }
   }
 
@@ -342,12 +376,12 @@ export async function evaluatePlaceCompatibilityCloud(
       statusLabel: statusLabelMap[mappedStatus],
       statusDescription:
         mappedStatus === 'verified'
-          ? 'Evaluación calculada en el servidor sobre observaciones verificadas.'
+          ? 'Las características documentadas del lugar coinciden con tus preferencias activas.'
           : mappedStatus === 'incompatible'
-            ? 'El lugar no cumple al menos uno de tus criterios indispensables.'
+            ? 'Existen características documentadas del lugar que no cumplen con al menos un requisito indispensable de tu perfil.'
             : mappedStatus === 'insufficient'
-              ? 'No hay suficientes observaciones publicadas para validar tus requisitos.'
-              : 'Coincidencia basada en observaciones declaradas en el catálogo.',
+              ? 'Aún faltan datos verificados para confirmar este criterio. La ausencia de información no implica incompatibilidad.'
+              : 'Coincidencia parcial o declarada; algunas características aún requieren verificación completa en sitio.',
       verifiedInfoStatus: place.characteristics.accessConfirmed ? 'verified' : 'pending',
       verifiedInfoLabel: place.characteristics.accessConfirmed
         ? 'Distintivo D10 · Información de acceso confirmada'
@@ -355,6 +389,7 @@ export async function evaluatePlaceCompatibilityCloud(
       reasons: reasons.length > 0 ? reasons : place.reasons,
       unconfirmedItems: unconfirmedItems.length > 0 ? unconfirmedItems : place.unconfirmedItems,
       gaps,
+      documentedFeatures,
     },
   };
 }

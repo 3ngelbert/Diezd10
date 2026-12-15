@@ -79,7 +79,7 @@ function buildAssistantReply(
     suggestedPlaceId = 'momias-de-guanajuato';
   } else if (lower.includes('pípila') || lower.includes('pipila') || lower.includes('funicular')) {
     reply =
-      'El Monumento al Pípila cuenta con acceso confirmado por funicular con plataforma amplia y vista panorámica del centro histórico (91% de compatibilidad).';
+      'El Monumento al Pípila cuenta con acceso confirmado por funicular con plataforma amplia y vista panorámica del centro histórico.';
     suggestedPlaceId = 'monumento-pipila';
   } else if (lower.includes('café') || lower.includes('cafe') || lower.includes('braille') || lower.includes('tranquilo')) {
     reply =
@@ -613,7 +613,7 @@ export const AssistantSheet: React.FC<AssistantSheetProps> = ({
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] text-[12px] font-semibold hover:bg-[#FFE6E8]"
                     >
-                      Ver {matchedPlace.title} ({matchedPlace.score}%)
+                      Ver {matchedPlace.title}
                     </button>
                     <button
                       type="button"

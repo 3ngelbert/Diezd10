@@ -15,6 +15,7 @@ interface PublicAppLayoutProps {
   onLongPressAssistant: () => void;
   onOpenSearch?: () => void;
   onOpenPreferences?: () => void;
+  onOpenEvidences?: () => void;
   onButtonStateChange?: (state: D10ButtonState) => void;
   children: React.ReactNode;
   overlays?: React.ReactNode;
@@ -33,6 +34,7 @@ export const PublicAppLayout: React.FC<PublicAppLayoutProps> = ({
   onLongPressAssistant,
   onOpenSearch,
   onOpenPreferences,
+  onOpenEvidences,
   onButtonStateChange,
   children,
   overlays,
@@ -65,6 +67,7 @@ export const PublicAppLayout: React.FC<PublicAppLayoutProps> = ({
           onLongPressAssistant={onLongPressAssistant}
           onOpenSearch={onOpenSearch}
           onOpenPreferences={onOpenPreferences}
+          onOpenEvidences={onOpenEvidences}
           onButtonStateChange={onButtonStateChange}
         />
       )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { D10_IMAGES, DiscoveryPlace } from '../../data/diezd10Data';
 import { PlaceCompatibilityEvaluation } from '../../services/compatibilityEngine';
 import { ExperienceProfile } from '../../services/experienceProfilesService';
@@ -576,6 +576,7 @@ interface SavedPlacesViewProps {
   places: DiscoveryPlace[];
   compatibilityByPlaceId?: Record<string, PlaceCompatibilityEvaluation>;
   savedIds: string[];
+  likedIds?: string[];
   cloudCollections?: CloudCollection[];
   cloudItems?: CloudCollectionItem[];
   isRealBackendMode?: boolean;
@@ -585,15 +586,24 @@ interface SavedPlacesViewProps {
   onRequireRegistration: () => void;
   onSelectPlace: (placeId: string) => void;
   onRemoveSaved: (placeId: string) => void;
+  onToggleLike?: (placeId: string) => void;
   onOpenSaveDestination: (placeId: string) => void;
+  onOpenCompatibility?: (place: DiscoveryPlace) => void;
   onOpenCommunityHub: (tab: CommunityHubTab) => void;
   onExplore: () => void;
+  initialSubTab?: 'guardados' | 'favoritos' | 'evidencias';
+  subTabRequestNonce?: number;
+  onRequireCollaborateRegistration?: () => void;
+  onExploreToSave?: () => void;
+  onDataChanged?: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   places,
   compatibilityByPlaceId,
   savedIds,
+  likedIds = [],
   cloudCollections = [],
   cloudItems = [],
   isRealBackendMode = false,
@@ -603,13 +613,32 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
   onRequireRegistration,
   onSelectPlace,
   onRemoveSaved,
+  onToggleLike,
   onOpenSaveDestination,
+  onOpenCompatibility,
   onOpenCommunityHub,
   onExplore,
+  initialSubTab = 'guardados',
+  subTabRequestNonce = 0,
+  onRequireCollaborateRegistration,
+  onExploreToSave,
+  onDataChanged,
+  onNotify,
 }) => {
   const [savedPage, setSavedPage] = useState(1);
+  const [activeListTab, setActiveListTab] = useState<'guardados' | 'favoritos' | 'evidencias'>(
+    initialSubTab
+  );
+  const [localEvidenceVersion, setLocalEvidenceVersion] = useState(0);
+
+  useEffect(() => {
+    if (subTabRequestNonce > 0) {
+      setActiveListTab(initialSubTab);
+    }
+  }, [subTabRequestNonce, initialSubTab]);
 
   void communityVersion;
+  void localEvidenceVersion;
   void cloudItems;
   const collectionsCount = isRealBackendMode ? cloudCollections.length : loadCollections().length;
   const activeCircles = loadCircles().filter((c) => c.status !== 'archived');
@@ -637,6 +666,9 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
     page: savedPage,
     pageSize: 6,
   });
+  const favoritePlaces = likedIds
+    .map((id) => placesById.get(id))
+    .filter((p): p is DiscoveryPlace => Boolean(p));
 
   return (
     <div
@@ -648,7 +680,7 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
       <div>
         <h1 className="font-headline text-[22px] font-extrabold text-[#121214]">Guardados</h1>
         <p className="font-body text-[13px] text-[#5E5E66]">
-          Tu biblioteca personal, listas, círculos y evidencias en Guanajuato
+          Tus lugares guardados, favoritos, colecciones, círculos y evidencias
         </p>
       </div>
 
@@ -667,7 +699,7 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
         </div>
       )}
 
-      {/* Tres accesos principales con contadores reales */}
+      {/* Tres accesos principales de comunidad y organización con contadores reales */}
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
@@ -713,8 +745,13 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
 
         <button
           type="button"
-          onClick={() => onOpenCommunityHub('evidencias')}
-          className="bg-white rounded-xl border border-[#E4E4E7] p-3 text-left hover:border-[#FF4D5A] transition-colors flex flex-col justify-between"
+          onClick={() => setActiveListTab('evidencias')}
+          aria-pressed={activeListTab === 'evidencias'}
+          className={`rounded-xl border p-3 text-left transition-colors flex flex-col justify-between ${
+            activeListTab === 'evidencias'
+              ? 'border-[#FF4D5A] bg-[#FFF0F1]/40'
+              : 'bg-white border-[#E4E4E7] hover:border-[#FF4D5A]'
+          }`}
         >
           <div className="flex items-center justify-between">
             <span className="material-symbols-outlined text-[20px] text-[#FF4D5A]" aria-hidden="true">
@@ -733,26 +770,199 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
         </button>
       </div>
 
-      {/* Sección Guardados recientemente ordenada por fecha descendente */}
-      <div className="flex items-center justify-between pt-1">
-        <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-          Guardados recientemente
-        </h2>
-        <span className="font-mono text-[11px] text-[#5E5E66] tabular-nums">
-          {pagedSaved.total} {pagedSaved.total === 1 ? 'lugar' : 'lugares'}
-        </span>
+      {/* Selector Guardados, Favoritos y Evidencias en el interior de Guardados */}
+      <div
+        role="tablist"
+        aria-label="Secciones de Guardados"
+        className="grid grid-cols-3 gap-1 bg-white p-1 rounded-xl border border-[#E4E4E7]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeListTab === 'guardados'}
+          onClick={() => setActiveListTab('guardados')}
+          className={`min-h-[40px] py-2 px-2 rounded-lg text-[12px] font-bold transition-colors truncate ${
+            activeListTab === 'guardados'
+              ? 'bg-[#121214] text-white'
+              : 'text-[#52525B] hover:bg-[#F7F7F8]'
+          }`}
+        >
+          Guardados ({pagedSaved.total})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeListTab === 'favoritos'}
+          onClick={() => setActiveListTab('favoritos')}
+          className={`min-h-[40px] py-2 px-2 rounded-lg text-[12px] font-bold transition-colors truncate ${
+            activeListTab === 'favoritos'
+              ? 'bg-[#121214] text-white'
+              : 'text-[#52525B] hover:bg-[#F7F7F8]'
+          }`}
+        >
+          Favoritos ({favoritePlaces.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeListTab === 'evidencias'}
+          onClick={() => setActiveListTab('evidencias')}
+          className={`min-h-[40px] py-2 px-2 rounded-lg text-[12px] font-bold transition-colors truncate ${
+            activeListTab === 'evidencias'
+              ? 'bg-[#121214] text-white'
+              : 'text-[#52525B] hover:bg-[#F7F7F8]'
+          }`}
+        >
+          Evidencias ({evidencesCount})
+        </button>
       </div>
 
-      {pagedSaved.total === 0 ? (
+      {activeListTab === 'evidencias' ? (
+        <section aria-label="Evidencias de accesibilidad" className="space-y-3">
+          <div className="bg-white rounded-2xl border border-[#E4E4E7] p-3.5 shadow-sm space-y-3">
+            <div>
+              <h2 className="font-headline text-[16px] font-extrabold text-[#121214]">
+                Evidencias
+              </h2>
+              <p className="font-body text-[12.5px] text-[#5E5E66]">
+                Aporta observaciones reales de accesibilidad y confirma datos en lugares guardados.
+              </p>
+            </div>
+            <EvidencesView
+              savedIds={savedIds}
+              isRegistered={isRegistered}
+              onRequireRegistration={() =>
+                onRequireCollaborateRegistration
+                  ? onRequireCollaborateRegistration()
+                  : onRequireRegistration()
+              }
+              onExploreToSave={onExploreToSave || onExplore}
+              onNotify={onNotify}
+              onEvidencesChanged={() => {
+                setLocalEvidenceVersion((v) => v + 1);
+                onDataChanged?.();
+              }}
+            />
+          </div>
+        </section>
+      ) : activeListTab === 'guardados' ? (
+        pagedSaved.total === 0 ? (
+          <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-3">
+            <span className="material-symbols-outlined text-[32px] text-[#FF4D5A]">
+              bookmark_border
+            </span>
+            <p className="font-body text-[14px] font-semibold text-[#121214]">
+              Aún no tienes lugares guardados
+            </p>
+            <p className="font-body text-[12.5px] text-[#5E5E66]">
+              Toca el ícono de marcador en cualquier video, resultado o perfil para elegir dónde guardarlo.
+            </p>
+            <button
+              type="button"
+              onClick={onExplore}
+              className="px-4 py-2 rounded-xl bg-[#FF4D5A] text-white text-[13px] font-semibold"
+            >
+              Descubrir lugares
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {pagedSaved.entries.map((entry) => {
+              const place = placesById.get(entry.placeId);
+              if (!place) return null;
+              const evalResult = compatibilityByPlaceId?.[place.id];
+              const status = evalResult?.status ?? (place.characteristics.accessConfirmed ? 'verified' : 'insufficient');
+
+              return (
+                <article
+                  key={place.id}
+                  className="bg-white rounded-xl border border-[#E4E4E7] p-2.5 shadow-sm flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlace(place.id)}
+                    className="shrink-0 w-16 aspect-[4/5] rounded-lg overflow-hidden bg-[#121214]"
+                  >
+                    <SmartImage
+                      src={place.image}
+                      alt={place.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+
+                  {/* Distintivo circular D10 con halo entre imagen y descripción */}
+                  <div className="shrink-0 -ml-4 z-10">
+                    <CompatibilityRing
+                      status={status}
+                      size="sm"
+                      theme="light"
+                      onClick={onOpenCompatibility ? () => onOpenCompatibility(place) : undefined}
+                      ariaLabel={`Distintivo D10 de ${place.title}: ${
+                        evalResult?.statusLabel || 'Información insuficiente'
+                      }. Toca para ver las características documentadas.`}
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onSelectPlace(place.id)}
+                      className="w-full text-left"
+                    >
+                      <h3 className="font-headline text-[14px] font-bold text-[#121214] truncate">
+                        {place.title}
+                      </h3>
+                      <p className="font-body text-[12px] text-[#5E5E66] truncate">
+                        {place.categoryLabel}
+                      </p>
+                      <p className="font-mono text-[10.5px] text-[#5E5E66] mt-0.5">
+                        {formatSavedRelativeTime(entry.savedAt)}
+                      </p>
+                    </button>
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenSaveDestination(place.id)}
+                        className="text-[11px] font-semibold text-[#BE1F23] hover:underline"
+                      >
+                        Gestionar destinos
+                      </button>
+                      <span className="text-[#D4D4D8]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveSaved(place.id)}
+                        aria-label={`Quitar ${place.title}`}
+                        className="text-[11px] font-semibold text-[#5E5E66] hover:text-[#FF4D5A]"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+            {pagedSaved.hasMore && (
+              <button
+                type="button"
+                onClick={() => setSavedPage((p) => p + 1)}
+                className="w-full py-2.5 rounded-xl bg-white border border-[#E4E4E7] text-[#121214] text-[12.5px] font-semibold hover:border-[#FF4D5A]"
+              >
+                Ver más guardados ({pagedSaved.total - pagedSaved.entries.length} restantes)
+              </button>
+            )}
+          </div>
+        )
+      ) : favoritePlaces.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E4E4E7] p-6 text-center flex flex-col items-center gap-3">
           <span className="material-symbols-outlined text-[32px] text-[#FF4D5A]">
-            bookmark_border
+            favorite_border
           </span>
           <p className="font-body text-[14px] font-semibold text-[#121214]">
-            Aún no tienes lugares guardados
+            Aún no tienes lugares en Favoritos
           </p>
           <p className="font-body text-[12.5px] text-[#5E5E66]">
-            Toca el ícono de marcador en cualquier video, resultado o perfil para elegir dónde guardarlo.
+            Toca «Me encanta» en cualquier video o ficha pública para reunir tus favoritos aquí.
           </p>
           <button
             type="button"
@@ -764,17 +974,13 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
-          {pagedSaved.entries.map((entry) => {
-            const place = placesById.get(entry.placeId);
-            if (!place) return null;
+          {favoritePlaces.map((place) => {
             const evalResult = compatibilityByPlaceId?.[place.id];
-            const score = evalResult?.score ?? place.score;
-            const status = evalResult?.status;
-
+            const status = evalResult?.status ?? (place.characteristics.accessConfirmed ? 'verified' : 'insufficient');
             return (
               <article
                 key={place.id}
-                className="bg-white rounded-xl border border-[#E4E4E7] p-2.5 shadow-sm flex items-center gap-2.5"
+                className="bg-white rounded-xl border border-[#E4E4E7] p-2.5 shadow-sm flex items-center gap-2"
               >
                 <button
                   type="button"
@@ -787,6 +993,19 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
                     className="w-full h-full object-cover"
                   />
                 </button>
+
+                <div className="shrink-0 -ml-4 z-10">
+                  <CompatibilityRing
+                    status={status}
+                    size="sm"
+                    theme="light"
+                    onClick={onOpenCompatibility ? () => onOpenCompatibility(place) : undefined}
+                    ariaLabel={`Distintivo D10 de ${place.title}: ${
+                      evalResult?.statusLabel || 'Información insuficiente'
+                    }. Toca para ver las características documentadas.`}
+                  />
+                </div>
+
                 <div className="flex-1 min-w-0">
                   <button
                     type="button"
@@ -799,8 +1018,8 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
                     <p className="font-body text-[12px] text-[#5E5E66] truncate">
                       {place.categoryLabel}
                     </p>
-                    <p className="font-mono text-[10.5px] text-[#5E5E66] mt-0.5">
-                      {formatSavedRelativeTime(entry.savedAt)}
+                    <p className="font-body text-[11.5px] text-[#52525B] line-clamp-1 mt-0.5">
+                      {place.shortDesc}
                     </p>
                   </button>
                   <div className="flex items-center gap-2 mt-1.5">
@@ -809,81 +1028,31 @@ export const SavedPlacesView: React.FC<SavedPlacesViewProps> = ({
                       onClick={() => onOpenSaveDestination(place.id)}
                       className="text-[11px] font-semibold text-[#BE1F23] hover:underline"
                     >
-                      Gestionar destinos
+                      Guardar en colección
                     </button>
-                    <span className="text-[#D4D4D8]">·</span>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveSaved(place.id)}
-                      aria-label={`Quitar ${place.title}`}
-                      className="text-[11px] font-semibold text-[#5E5E66] hover:text-[#FF4D5A]"
-                    >
-                      Quitar
-                    </button>
+                    {onToggleLike && (
+                      <>
+                        <span className="text-[#D4D4D8]">·</span>
+                        <button
+                          type="button"
+                          onClick={() => onToggleLike(place.id)}
+                          aria-label={`Quitar ${place.title} de Favoritos`}
+                          className="text-[11px] font-semibold text-[#5E5E66] hover:text-[#FF4D5A]"
+                        >
+                          Quitar de favoritos
+                        </button>
+                      </>
+                    )}
                   </div>
-                </div>
-                <div className="shrink-0">
-                  <CompatibilityRing score={score} status={status} size="sm" theme="light" />
                 </div>
               </article>
             );
           })}
-
-          {pagedSaved.hasMore && (
-            <button
-              type="button"
-              onClick={() => setSavedPage((p) => p + 1)}
-              className="w-full py-2.5 rounded-xl bg-white border border-[#E4E4E7] text-[#121214] text-[12.5px] font-semibold hover:border-[#FF4D5A]"
-            >
-              Ver más guardados ({pagedSaved.total - pagedSaved.entries.length} restantes)
-            </button>
-          )}
         </div>
       )}
     </div>
   );
 };
-
-interface EvidencesTabViewProps {
-  savedIds: string[];
-  isRegistered: boolean;
-  onRequireRegistration: (reason: 'collaborate') => void;
-  onExploreToSave: () => void;
-  onDataChanged: () => void;
-  onNotify?: (msg: string) => void;
-}
-
-export const EvidencesTabView: React.FC<EvidencesTabViewProps> = ({
-  savedIds,
-  isRegistered,
-  onRequireRegistration,
-  onExploreToSave,
-  onDataChanged,
-  onNotify,
-}) => (
-  <div
-    className="flex-1 min-h-0 overflow-y-auto bg-[#F7F7F8] px-4 pb-6 flex flex-col gap-3.5"
-    style={{
-      paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))',
-    }}
-  >
-    <div>
-      <h1 className="font-headline text-[22px] font-extrabold text-[#121214]">Evidencias</h1>
-      <p className="font-body text-[13px] text-[#5E5E66]">
-        Aporta observaciones reales de accesibilidad y confirma datos en lugares guardados.
-      </p>
-    </div>
-
-    <EvidencesView
-      savedIds={savedIds}
-      isRegistered={isRegistered}
-      onRequireRegistration={onRequireRegistration}
-      onExploreToSave={onExploreToSave}
-      onNotify={onNotify}
-      onEvidencesChanged={onDataChanged}
-    />
-  </div>
-);
 
 interface UserProfileTabViewProps {
   visitorSession: VisitorSessionSnapshot;
@@ -990,6 +1159,11 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
 }) => {
   const registered = isVisitorRegistered(visitorSession);
   const demoMode = isDemoPreviewMode();
+  void activeProfile;
+  void savedCount;
+  void likedCount;
+  void onOpenExperienceProfiles;
+  void onOpenCommunityHub;
   const [devDemoOpen, setDevDemoOpen] = useState(demoPreview.enabled);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName, setDraftName] = useState(visitorSession.user?.fullName || '');
@@ -998,7 +1172,9 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   );
 
   // Real profile avatar upload & crop preview state
-  const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
+  const avatarGalleryInputRef = React.useRef<HTMLInputElement | null>(null);
+  const avatarCameraInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const [avatarPendingBlob, setAvatarPendingBlob] = useState<Blob | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -1067,6 +1243,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
       }
       setAvatarPendingBlob(processed.blob);
       setAvatarPreviewUrl(processed.previewDataUrl);
+      setAvatarMenuOpen(false);
     } catch (err) {
       setAvatarError(err instanceof Error ? err.message : 'No se pudo procesar la imagen.');
     } finally {
@@ -1093,6 +1270,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
     }
     setAvatarPreviewUrl(null);
     setAvatarPendingBlob(null);
+    setAvatarMenuOpen(false);
     onAvatarUpdated?.({
       avatarUrl: res.signedUrl,
       avatarPath: res.avatarPath || null,
@@ -1101,7 +1279,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   };
 
   const handleCancelAvatarPreview = () => {
-    if (avatarPreviewUrl) {
+    if (avatarPreviewUrl && avatarPreviewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(avatarPreviewUrl);
     }
     setAvatarPreviewUrl(null);
@@ -1113,14 +1291,34 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
     if (!visitorSession.user?.id) return;
     setAvatarBusy(true);
     setAvatarError(null);
-    const res = await removeUserAvatar(visitorSession.user.id);
+    const res = await removeUserAvatar(visitorSession.user.id, visitorSession.user.avatarPath);
     setAvatarBusy(false);
     if (!res.ok) {
       setAvatarError(res.message || 'No se pudo eliminar la foto.');
       return;
     }
+    setAvatarMenuOpen(false);
     onAvatarUpdated?.({ avatarUrl: undefined, avatarPath: null });
     onNotify?.('Foto de perfil eliminada.');
+  };
+
+  const handleAvatarTap = () => {
+    if (demoMode) {
+      if (registered && onUpdateDemoUserProfile) {
+        setDraftName(visitorSession.user?.fullName || '');
+        setDraftAvatar(visitorSession.user?.avatarUrl || D10_IMAGES.avatar);
+        setEditingIdentity((v) => !v);
+      } else {
+        (onOpenLogin || onOpenRegistration)();
+      }
+      return;
+    }
+    if (!registered) {
+      (onOpenLogin || onOpenRegistration)();
+      return;
+    }
+    setAvatarError(null);
+    setAvatarMenuOpen((v) => !v);
   };
 
   const handleSaveRealName = async (e: React.FormEvent) => {
@@ -1205,29 +1403,49 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           </div>
         ) : (
           <div className="flex items-center gap-3.5">
-            {currentAvatarUrl && !avatarLoadFailed ? (
-              <img
-                src={currentAvatarUrl}
-                alt={registered && visitorSession.user ? visitorSession.user.fullName : 'Avatar Diezd10'}
-                onError={() => setAvatarLoadFailed(true)}
-                className="w-14 h-14 rounded-full object-cover border border-[#E4E4E7] shrink-0 bg-[#F7F7F8]"
-              />
-            ) : (
-              <div
+            <button
+              type="button"
+              onClick={handleAvatarTap}
+              aria-expanded={registered && !demoMode ? avatarMenuOpen : undefined}
+              aria-label={
+                registered
+                  ? currentAvatarUrl
+                    ? 'Opciones de fotografía de perfil: cambiar o eliminar foto'
+                    : 'Subir fotografía de perfil'
+                  : 'Inicia sesión o regístrate para subir tu fotografía'
+              }
+              className="relative w-16 h-16 rounded-full shrink-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
+            >
+              {currentAvatarUrl && !avatarLoadFailed ? (
+                <img
+                  src={currentAvatarUrl}
+                  alt={registered && visitorSession.user ? visitorSession.user.fullName : 'Avatar Diezd10'}
+                  onError={() => setAvatarLoadFailed(true)}
+                  className="w-16 h-16 rounded-full object-cover border border-[#E4E4E7] bg-[#F7F7F8]"
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className={`w-16 h-16 rounded-full border flex items-center justify-center font-headline text-[17px] font-extrabold ${
+                    registered
+                      ? 'bg-[#121214] text-white border-[#121214]'
+                      : 'bg-[#F7F7F8] text-[#52525B] border-[#E4E4E7]'
+                  }`}
+                >
+                  {registered && visitorSession.user ? (
+                    getInitials(visitorSession.user.fullName)
+                  ) : (
+                    <span className="material-symbols-outlined text-[28px]">person_outline</span>
+                  )}
+                </div>
+              )}
+              <span
                 aria-hidden="true"
-                className={`w-14 h-14 rounded-full border shrink-0 flex items-center justify-center font-headline text-[16px] font-extrabold ${
-                  registered
-                    ? 'bg-[#121214] text-white border-[#121214]'
-                    : 'bg-[#F7F7F8] text-[#52525B] border-[#E4E4E7]'
-                }`}
+                className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#121214] text-white border-2 border-white shadow-sm flex items-center justify-center group-hover:bg-[#FF4D5A] transition-colors"
               >
-                {registered && visitorSession.user ? (
-                  getInitials(visitorSession.user.fullName)
-                ) : (
-                  <span className="material-symbols-outlined text-[26px]">person_outline</span>
-                )}
-              </div>
-            )}
+                <span className="material-symbols-outlined text-[13px]">photo_camera</span>
+              </span>
+            </button>
 
             <div className="min-w-0 flex-1">
               {registered && visitorSession.user ? (
@@ -1254,7 +1472,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
                         onClick={() => setSecurityOpen((v) => !v)}
                         className="font-body text-[11.5px] font-semibold text-[#BE1F23] hover:underline shrink-0"
                       >
-                        {securityOpen ? 'Cerrar' : 'Editar cuenta'}
+                        {securityOpen ? 'Cerrar' : 'Seguridad y datos'}
                       </button>
                     ) : null}
                   </div>
@@ -1320,87 +1538,121 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
           </div>
         )}
 
-        {/* Gestión real de foto de perfil (bucket privado d10-avatars, WebP <= 1MB) */}
+        {/* Inputs ocultos y menú interactivo de fotografía (cámara, galería, cambiar, eliminar) */}
         {registered && !demoMode && (
-          <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2.5">
+          <>
             <input
-              ref={avatarInputRef}
+              ref={avatarCameraInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/*"
+              capture="user"
+              onChange={handleSelectAvatarFile}
+              className="hidden"
+            />
+            <input
+              ref={avatarGalleryInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
               onChange={handleSelectAvatarFile}
               className="hidden"
             />
 
-            {avatarPreviewUrl ? (
-              <div className="flex items-center gap-3">
-                <img
-                  src={avatarPreviewUrl}
-                  alt="Vista previa de avatar recortado"
-                  className="w-14 h-14 rounded-full object-cover border-2 border-[#FF4D5A] shrink-0"
-                />
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <p className="font-body text-[12px] font-semibold text-[#121214]">
-                    Vista previa cuadrada (WebP)
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      disabled={avatarBusy}
-                      onClick={handleConfirmAvatarUpload}
-                      className="px-3 py-1.5 rounded-lg bg-[#121214] text-white text-[11.5px] font-semibold disabled:opacity-50"
-                    >
-                      {avatarBusy ? 'Subiendo…' : 'Guardar foto'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={avatarBusy}
-                      onClick={handleCancelAvatarPreview}
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E4E4E7] text-[#52525B] text-[11.5px] font-semibold"
-                    >
-                      Cancelar
-                    </button>
+            {(avatarMenuOpen || avatarPreviewUrl || avatarError) && (
+              <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2.5">
+                {avatarPreviewUrl ? (
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={avatarPreviewUrl}
+                      alt="Vista previa de fotografía de perfil"
+                      className="w-14 h-14 rounded-full object-cover border-2 border-[#FF4D5A] shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <p className="font-body text-[12px] font-semibold text-[#121214]">
+                        Vista previa cuadrada (WebP ≤ 1 MB)
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={avatarBusy}
+                          onClick={handleConfirmAvatarUpload}
+                          className="px-3 py-1.5 rounded-lg bg-[#121214] text-white text-[11.5px] font-semibold disabled:opacity-50"
+                        >
+                          {avatarBusy ? 'Guardando…' : 'Guardar foto'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={avatarBusy}
+                          onClick={handleCancelAvatarPreview}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E4E4E7] text-[#52525B] text-[11.5px] font-semibold"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div>
-                  <p className="font-body text-[12px] font-semibold text-[#121214]">
-                    Foto de perfil
-                  </p>
-                  <p className="font-body text-[11px] text-[#5E5E66]">
-                    JPG, PNG o WebP (se recorta y optimiza a WebP ≤ 1 MB)
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={avatarBusy}
-                    onClick={() => avatarInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#FF4D5A] text-[11.5px] font-semibold text-[#121214] disabled:opacity-50"
-                  >
-                    {currentAvatarUrl ? 'Cambiar foto' : 'Subir foto'}
-                  </button>
-                  {currentAvatarUrl && (
-                    <button
-                      type="button"
-                      disabled={avatarBusy}
-                      onClick={handleDeleteRealAvatar}
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#BE1F23] text-[11.5px] font-semibold text-[#BE1F23] disabled:opacity-50"
-                    >
-                      Quitar
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+                ) : avatarMenuOpen ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-headline text-[12.5px] font-bold text-[#121214]">
+                        {currentAvatarUrl ? 'Cambiar fotografía de perfil' : 'Fotografía de perfil'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAvatarMenuOpen(false)}
+                        aria-label="Cerrar opciones de fotografía"
+                        className="text-[11px] font-semibold text-[#5E5E66] hover:text-[#121214]"
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={() => avatarCameraInputRef.current?.click()}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-white border border-[#E4E4E7] hover:border-[#FF4D5A] text-[12px] font-semibold text-[#121214] inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-[17px] text-[#FF4D5A]" aria-hidden="true">
+                          photo_camera
+                        </span>
+                        <span>Tomar fotografía</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={() => avatarGalleryInputRef.current?.click()}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-white border border-[#E4E4E7] hover:border-[#FF4D5A] text-[12px] font-semibold text-[#121214] inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-[17px] text-[#121214]" aria-hidden="true">
+                          photo_library
+                        </span>
+                        <span>{currentAvatarUrl ? 'Cambiar de galería' : 'Galería'}</span>
+                      </button>
+                    </div>
+                    {currentAvatarUrl && (
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={handleDeleteRealAvatar}
+                        className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white border border-[#FECACA] hover:bg-[#FEF2F2] text-[12px] font-semibold text-[#BE1F23] inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          delete
+                        </span>
+                        <span>{avatarBusy ? 'Eliminando…' : 'Eliminar fotografía existente'}</span>
+                      </button>
+                    )}
+                  </div>
+                ) : null}
 
-            {avatarError && (
-              <p role="alert" className="font-body text-[11.5px] font-semibold text-[#BE1F23]">
-                {avatarError}
-              </p>
+                {avatarError && (
+                  <p role="alert" className="font-body text-[11.5px] font-semibold text-[#BE1F23]">
+                    {avatarError}
+                  </p>
+                )}
+              </div>
             )}
-          </div>
+          </>
         )}
 
         {/* Seguridad, nombre, contraseña y correo real */}
@@ -1851,111 +2103,27 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         </section>
       )}
 
-      {/* Perfil de experiencia activo */}
-      <div className="bg-white rounded-2xl border border-[#E4E4E7] p-3.5 shadow-sm flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-mono text-[10.5px] uppercase tracking-wider text-[#5E5E66]">
-            Perfil de experiencia activo
-          </p>
-          <p className="font-headline text-[15px] font-bold text-[#121214] truncate">
-            {activeProfile.name}{' '}
-            <span className="font-mono text-[11px] font-normal text-[#5E5E66]">
-              ({activeProfile.isTemporary ? 'Temporal' : 'Guardado'})
-            </span>
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenExperienceProfiles}
-          className="px-3 py-2 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] text-[12px] font-semibold shrink-0"
-        >
-          Cambiar
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-white rounded-xl border border-[#E4E4E7] p-3.5">
-          <span className="text-[12px] text-[#5E5E66]">Lugares guardados</span>
-          <p className="font-headline text-[24px] font-bold text-[#121214] tabular-nums mt-0.5">
-            {savedCount}
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-[#E4E4E7] p-3.5">
-          <span className="text-[12px] text-[#5E5E66]">Me encanta</span>
-          <p className="font-headline text-[24px] font-bold text-[#FF4D5A] tabular-nums mt-0.5">
-            {likedCount}
-          </p>
-        </div>
-      </div>
-
-      {/* Comunidad: Evidencias, Colecciones y Círculos */}
+      {/* Preferencias y perfiles (centralizado) */}
       <section
-        aria-label="Comunidad Diezd10"
-        className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-2.5"
-      >
-        <div>
-          <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-            Comunidad y organización
-          </h2>
-          <p className="font-body text-[12px] text-[#5E5E66]">
-            Aporta evidencias, organiza colecciones y coordina círculos de salida
-          </p>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenCommunityHub('evidencias')}
-            className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
-          >
-            <span className="font-body text-[12.5px] font-semibold text-[#121214] block">
-              Evidencias
-            </span>
-            <span className="font-body text-[10.5px] text-[#5E5E66]">
-              Reportes
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenCommunityHub('colecciones')}
-            className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
-          >
-            <span className="font-body text-[12.5px] font-semibold text-[#121214] block">
-              Colecciones
-            </span>
-            <span className="font-body text-[10.5px] text-[#065F46]">
-              Listas locales
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenCommunityHub('circulos')}
-            className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-left hover:border-[#FF4D5A]"
-          >
-            <span className="font-body text-[12.5px] font-semibold text-[#121214] block">
-              Círculos
-            </span>
-            <span className="font-body text-[10.5px] text-[#065F46]">
-              Grupos
-            </span>
-          </button>
-        </div>
-      </section>
-
-      {/* Accesibilidad rápida */}
-      <section
-        aria-label="Accesibilidad rápida"
+        aria-label="Preferencias y perfiles"
         className="bg-white rounded-2xl border border-[#E4E4E7] p-4 shadow-sm flex flex-col gap-3"
       >
-        <div>
-          <h2 className="font-headline text-[15px] font-bold text-[#121214]">
-            Accesibilidad rápida
-          </h2>
-          <p className="font-body text-[12px] text-[#5E5E66]">
-            Ajustes frecuentes de lectura, contraste y navegación
-          </p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-headline text-[15px] font-bold text-[#121214]">
+              Preferencias y perfiles
+            </h2>
+            <p className="font-body text-[12px] text-[#5E5E66]">
+              Configura tu perfil de experiencia, accesibilidad visual, navegación y criterios de compatibilidad.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPreferences}
+            className="px-3 py-2 rounded-xl bg-[#121214] text-white text-[12px] font-semibold hover:bg-[#252529] shrink-0"
+          >
+            Abrir
+          </button>
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-[#E4E4E7] pt-3">
@@ -2033,9 +2201,9 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
         <button
           type="button"
           onClick={onOpenPreferences}
-          className="w-full py-2.5 px-3 rounded-xl bg-[#F7F7F8] border border-[#E4E4E7] text-[#121214] text-[13px] font-semibold flex items-center justify-between hover:border-[#FF4D5A]"
+          className="w-full py-2.5 px-3 rounded-xl bg-[#FFF0F1] border border-[#FFADB5] text-[#BE1F23] text-[13px] font-semibold flex items-center justify-between hover:bg-[#FFE6E8]"
         >
-          <span>Editar todas las preferencias (11 interfaz + 9 descubrimiento)</span>
+          <span>Ir a Preferencias y perfiles</span>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
             tune
           </span>

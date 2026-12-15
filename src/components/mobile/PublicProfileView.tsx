@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { D10_IMAGES, DiscoveryPlace } from '../../data/diezd10Data';
+import { DiscoveryPlace } from '../../data/diezd10Data';
 import { YouTubePlayerLifecycleState } from '../../hooks/useYouTubePlayer';
 import {
   COMMENT_KIND_LABELS,
@@ -16,7 +16,7 @@ import {
   ReactionsState,
 } from '../../services/reactionsService';
 import { isDemoPreviewMode } from '../../services/visitorAuthService';
-import { CompatibilityRing } from '../CompatibilityRing';
+import { CompatibilityRing, D10_STATUS_META } from '../CompatibilityRing';
 import { D10MediaPlayer } from '../media/D10MediaPlayer';
 import { SmartImage } from '../SmartImage';
 
@@ -367,48 +367,17 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         }}
       >
         <div className="-mt-[48px] self-start z-30">
-          <button
-            type="button"
+          <CompatibilityRing
+            status={compatibility?.status ?? 'insufficient'}
+            size="lg"
+            theme="light"
+            showStatusText
             onClick={() => onOpenCompatibility(place)}
-            aria-haspopup="dialog"
-            aria-label="Distintivo D10. Toca para ver el detalle de verificación y compatibilidad."
-            className="d10-capsule inline-flex items-center gap-2 h-12 min-w-[218px] px-2.5 rounded-full border border-[#FFADB5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
-          >
-            <span className="d10-circle w-8 h-8 rounded-full bg-[#BE1F23] inline-flex items-center justify-center shrink-0">
-              <img
-                src={D10_IMAGES.logoD10}
-                alt="D10"
-                referrerPolicy="no-referrer"
-                className="w-5 h-auto object-contain brightness-0 invert"
-              />
-            </span>
-            <span className="flex flex-col text-left gap-1 min-w-0 flex-1">
-              <span className="font-body text-[12px] font-bold text-[#202024]">
-                {place.characteristics.accessConfirmed
-                  ? 'Distintivo D10 · Verificado'
-                  : 'Distintivo D10 · Pendiente'}
-              </span>
-              <span className="font-body text-[10.5px] font-medium text-[#95545C]">
-                {place.characteristics.accessConfirmed
-                  ? 'Datos de acceso confirmados'
-                  : 'Información del lugar por confirmar'}
-              </span>
-            </span>
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-[#D94A59] shrink-0 ml-auto"
-              aria-hidden="true"
-            >
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
+            ariaLabel={`Distintivo D10: ${
+              compatibility?.statusLabel ||
+              D10_STATUS_META[compatibility?.status ?? 'insufficient'].label
+            }. Toca para ver las características documentadas.`}
+          />
         </div>
 
         <section aria-label="Resumen del lugar y compatibilidad" className="flex flex-col gap-3">
@@ -439,19 +408,6 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 <span>{place.address}</span>
               </p>
             </div>
-
-            <CompatibilityRing
-              score={compatibility?.score ?? place.score}
-              status={compatibility?.status}
-              size="lg"
-              theme="light"
-              onClick={() => onOpenCompatibility(place)}
-              ariaLabel={
-                compatibility?.status === 'insufficient'
-                  ? 'Compatibilidad D10 con información insuficiente. Toca para ver detalles.'
-                  : `${compatibility?.score ?? place.score}% de compatibilidad personal D10 (${compatibility?.statusLabel || 'Compatibilidad declarada'}). Toca para ver detalles.`
-              }
-            />
           </div>
 
           <p className="font-body text-[14px] text-[#121214] text-pretty">
@@ -499,13 +455,17 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
               className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FFF0F1] border border-[#FF4D5A]/35 text-[#121214] hover:bg-[#FF4D5A]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
             >
               <span className="inline-flex items-center gap-1.5 min-w-0">
-                <span className="material-symbols-outlined text-[14px] text-[#FF4D5A]" aria-hidden="true">
-                  {compatibility?.status === 'insufficient' ? 'help' : 'verified'}
+                <span
+                  className={`material-symbols-outlined text-[14px] ${
+                    D10_STATUS_META[compatibility?.status ?? 'insufficient'].badgeTextClass
+                  }`}
+                  aria-hidden="true"
+                >
+                  {D10_STATUS_META[compatibility?.status ?? 'insufficient'].icon}
                 </span>
                 <span className="font-body text-[12px] font-semibold text-[#121214] truncate">
-                  {compatibility?.status === 'insufficient'
-                    ? 'Compatibilidad pendiente · Información insuficiente'
-                    : `${compatibility?.statusLabel || 'Compatibilidad declarada'} (${compatibility?.score ?? place.score}%)`}
+                  {compatibility?.statusLabel ||
+                    D10_STATUS_META[compatibility?.status ?? 'insufficient'].label}
                 </span>
               </span>
               <span className="inline-flex items-center gap-0.5 font-body text-[11px] font-semibold text-[#52525B] shrink-0">

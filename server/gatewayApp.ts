@@ -2193,7 +2193,6 @@ export function createGatewayApp(): express.Express {
 
     const body = (req.body || {}) as {
       fullName?: string;
-      avatarPath?: string | null;
     };
 
     const patch: Record<string, string | null> = {};
@@ -2205,23 +2204,6 @@ export function createGatewayApp(): express.Express {
         return;
       }
       patch.full_name = check.name;
-    }
-
-    if (body.avatarPath !== undefined) {
-      if (body.avatarPath === null) {
-        patch.avatar_path = null;
-      } else if (typeof body.avatarPath === 'string') {
-        const expectedPrefix = `${authUser.userId}/`;
-        const cleanPath = body.avatarPath.trim();
-        if (
-          !cleanPath.startsWith(expectedPrefix) ||
-          !/^[0-9a-f-]{36}\/avatar\.(webp|jpg|jpeg|png)$/i.test(cleanPath)
-        ) {
-          sendError(res, 400, 'INVALID_AVATAR_PATH', 'Ruta de fotografía de perfil inválida.');
-          return;
-        }
-        patch.avatar_path = cleanPath;
-      }
     }
 
     if (Object.keys(patch).length === 0) {

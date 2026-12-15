@@ -4,6 +4,7 @@ import {
   CompatibilityStatus,
   PlaceCompatibilityEvaluation,
 } from '../../services/compatibilityEngine';
+import { CompatibilityRing, D10_STATUS_META } from '../CompatibilityRing';
 
 interface CompatibilitySheetProps {
   place: DiscoveryPlace | null;
@@ -17,12 +18,12 @@ interface CompatibilitySheetProps {
 
 const STATUS_BADGE_STYLE: Record<
   CompatibilityStatus,
-  { bg: string; text: string; icon: string }
+  { bg: string; text: string; border: string; icon: string }
 > = {
-  verified: { bg: 'bg-[#ECFDF5]', text: 'text-[#065F46]', icon: 'verified' },
-  declared: { bg: 'bg-[#FFF0F1]', text: 'text-[#BE1F23]', icon: 'info' },
-  insufficient: { bg: 'bg-[#FEF3C7]', text: 'text-[#92400E]', icon: 'help' },
-  incompatible: { bg: 'bg-[#FEF2F2]', text: 'text-[#991B1B]', icon: 'block' },
+  verified: { bg: 'bg-[#ECFDF5]', text: 'text-[#065F46]', border: 'border-[#A7F3D0]', icon: 'check_circle' },
+  declared: { bg: 'bg-[#FFFBEB]', text: 'text-[#92400E]', border: 'border-[#FDE68A]', icon: 'contrast' },
+  incompatible: { bg: 'bg-[#FEF2F2]', text: 'text-[#991B1B]', border: 'border-[#FECACA]', icon: 'block' },
+  insufficient: { bg: 'bg-[#F4F4F5]', text: 'text-[#3F3F46]', border: 'border-[#D4D4D8]', icon: 'help' },
 };
 
 export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
@@ -45,12 +46,12 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
 
   if (!open || !place) return null;
 
-  const score = evaluation?.score ?? place.score;
-  const status = evaluation?.status ?? (place.characteristics.accessConfirmed ? 'verified' : 'declared');
-  const statusLabel = evaluation?.statusLabel ?? 'Compatibilidad declarada';
+  const status = evaluation?.status ?? (place.characteristics.accessConfirmed ? 'verified' : 'insufficient');
+  const statusMeta = D10_STATUS_META[status];
+  const statusLabel = evaluation?.statusLabel ?? statusMeta.label;
   const statusDescription =
     evaluation?.statusDescription ??
-    'Afinidad estimada de demostración según tus preferencias actuales.';
+    'Evaluación según las características documentadas del lugar y tus preferencias activas.';
   const verifiedInfoStatus =
     evaluation?.verifiedInfoStatus ??
     (place.characteristics.accessConfirmed ? 'verified' : 'pending');
@@ -62,6 +63,7 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
   const reasons = evaluation?.reasons ?? place.reasons;
   const unconfirmedItems = evaluation?.unconfirmedItems ?? place.unconfirmedItems;
   const gaps = evaluation?.gaps ?? [];
+  const documentedFeatures = evaluation?.documentedFeatures ?? [];
   const badgeStyle = STATUS_BADGE_STYLE[status];
 
   return (
@@ -80,18 +82,14 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
         style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="d10-ring-halo w-9 h-9 rounded-full bg-[#BE1F23] text-white font-headline text-[11px] font-bold inline-flex items-center justify-center shrink-0">
-              D10
-            </span>
+          <div className="flex items-center gap-3">
+            <CompatibilityRing status={status} size="md" />
             <div>
               <h2
                 id="sheet-d10-title"
-                className="font-headline text-[18px] font-bold text-[#121214] leading-tight"
+                className="font-headline text-[17px] font-bold text-[#121214] leading-tight"
               >
-                {status === 'insufficient'
-                  ? 'Compatibilidad pendiente de confirmar'
-                  : `Compatibilidad personal · ${score}%`}
+                {statusLabel}
               </h2>
               <p className="font-body text-[12px] text-[#5E5E66]">
                 {place.title} · Perfil activo: <strong>{activeProfileName}</strong>
@@ -110,8 +108,8 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
           </button>
         </div>
 
-        {/* Estado de compatibilidad personal (4 estados distintos) */}
-        <div className={`rounded-xl px-3 py-2.5 space-y-1 ${badgeStyle.bg}`}>
+        {/* Estado de compatibilidad personal (4 estados distintos sin porcentajes) */}
+        <div className={`rounded-xl border px-3 py-2.5 space-y-1 ${badgeStyle.bg} ${badgeStyle.border}`}>
           <div className={`flex items-center gap-1.5 font-headline text-[13px] font-bold ${badgeStyle.text}`}>
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               {badgeStyle.icon}
@@ -123,6 +121,54 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
           </p>
         </div>
 
+        {/* Características documentadas del lugar */}
+        {documentedFeatures.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <h3 className="font-headline text-[14px] font-semibold text-[#121214]">
+              Características documentadas del lugar
+            </h3>
+            <ul className="flex flex-col gap-1.5">
+              {documentedFeatures.map((feat, idx) => {
+                const featIcon =
+                  feat.state === 'verified'
+                    ? 'check_circle'
+                    : feat.state === 'declared'
+                      ? 'contrast'
+                      : feat.state === 'incompatible'
+                        ? 'block'
+                        : 'help';
+                const featColor =
+                  feat.state === 'verified'
+                    ? 'text-[#047857]'
+                    : feat.state === 'declared'
+                      ? 'text-[#B45309]'
+                      : feat.state === 'incompatible'
+                        ? 'text-[#B91C1C]'
+                        : 'text-[#52525B]';
+                return (
+                  <li
+                    key={idx}
+                    className="rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3 py-2 flex items-start gap-2"
+                  >
+                    <span
+                      className={`material-symbols-outlined text-[16px] mt-0.5 shrink-0 ${featColor}`}
+                      aria-hidden="true"
+                    >
+                      {featIcon}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-body text-[12.5px] font-semibold text-[#121214]">
+                        {feat.label}
+                      </p>
+                      <p className="font-body text-[12px] text-[#52525B]">{feat.summary}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
         {/* Separación explícita: Distintivo D10 de información verificada vs Compatibilidad personal */}
         <div className="rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3 py-2.5 space-y-1">
           <div className="flex items-center justify-between gap-2">
@@ -133,7 +179,7 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
               className={`px-2 py-0.5 rounded font-mono text-[10.5px] font-semibold ${
                 verifiedInfoStatus === 'verified'
                   ? 'bg-[#ECFDF5] text-[#065F46]'
-                  : 'bg-[#FEF3C7] text-[#92400E]'
+                  : 'bg-[#F4F4F5] text-[#3F3F46]'
               }`}
             >
               {verifiedInfoStatus === 'verified' ? 'Verificado' : 'Pendiente'}
@@ -141,14 +187,14 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
           </div>
           <p className="font-body text-[12px] text-[#52525B]">{verifiedInfoLabel}</p>
           <p className="font-body text-[11px] text-[#5E5E66]">
-            Nota: tu compatibilidad personal depende de tu perfil y preferencias; no equivale al distintivo de información verificada del lugar.
+            La falta de información publicada indica que el dato aún no ha sido documentado; no representa incompatibilidad.
           </p>
         </div>
 
         {gaps.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <h3 className="font-headline text-[14px] font-semibold text-[#991B1B]">
-              Incompatibilidades o datos faltantes
+              Incompatibilidades o limitaciones documentadas
             </h3>
             <ul className="flex flex-col gap-1.5 font-body text-[13px] text-[#121214]">
               {gaps.map((gap, idx) => (
@@ -166,24 +212,26 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col gap-2">
-          <h3 className="font-headline text-[14px] font-semibold text-[#121214]">
-            Por qué coincide con tu perfil
-          </h3>
-          <ul className="flex flex-col gap-1.5 font-body text-[13px] text-[#121214]">
-            {reasons.map((reason, idx) => (
-              <li key={idx} className="flex items-start gap-2">
-                <span
-                  className="material-symbols-outlined text-[16px] text-[#065F46] mt-0.5 shrink-0"
-                  aria-hidden="true"
-                >
-                  check_circle
-                </span>
-                <span>{reason}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {reasons.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h3 className="font-headline text-[14px] font-semibold text-[#121214]">
+              Aspectos destacados para tu perfil
+            </h3>
+            <ul className="flex flex-col gap-1.5 font-body text-[13px] text-[#121214]">
+              {reasons.map((reason, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span
+                    className="material-symbols-outlined text-[16px] text-[#065F46] mt-0.5 shrink-0"
+                    aria-hidden="true"
+                  >
+                    check_circle
+                  </span>
+                  <span>{reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {unconfirmedItems.length > 0 && (
           <div className="flex flex-col gap-1.5">
@@ -193,7 +241,7 @@ export const CompatibilitySheet: React.FC<CompatibilitySheetProps> = ({
             {unconfirmedItems.map((item, idx) => (
               <p key={idx} className="font-body text-[13px] text-[#5E5E66] flex items-start gap-2">
                 <span
-                  className="material-symbols-outlined text-[16px] text-[#92400E] mt-0.5 shrink-0"
+                  className="material-symbols-outlined text-[16px] text-[#52525B] mt-0.5 shrink-0"
                   aria-hidden="true"
                 >
                   help

@@ -115,6 +115,38 @@
   box-shadow: 0 0 12px rgba(255, 77, 90, 0.28);
 }
 
+.d10-halo-verified {
+  background: radial-gradient(circle at 32% 28%, #6ee7b7 0%, #10b981 52%, #047857 100%);
+  box-shadow:
+    0 0 18px rgba(16, 185, 129, 0.52),
+    0 0 6px rgba(110, 231, 183, 0.45),
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.42);
+}
+
+.d10-halo-declared {
+  background: radial-gradient(circle at 32% 28%, #fef08a 0%, #f59e0b 58%, #b45309 100%);
+  box-shadow:
+    0 0 18px rgba(245, 158, 11, 0.52),
+    0 0 6px rgba(253, 224, 71, 0.45),
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.52);
+}
+
+.d10-halo-incompatible {
+  background: radial-gradient(circle at 32% 28%, #fca5a5 0%, #ef4444 54%, #991b1b 100%);
+  box-shadow:
+    0 0 18px rgba(239, 68, 68, 0.56),
+    0 0 6px rgba(252, 165, 165, 0.42),
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.38);
+}
+
+.d10-halo-insufficient {
+  background: radial-gradient(circle at 32% 28%, #e4e4e7 0%, #71717a 58%, #3f3f46 100%);
+  box-shadow:
+    0 0 15px rgba(113, 113, 122, 0.42),
+    0 0 5px rgba(212, 212, 216, 0.35),
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.38);
+}
+
 .d10-capsule {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 230, 232, 0.98) 100%);
   box-shadow:

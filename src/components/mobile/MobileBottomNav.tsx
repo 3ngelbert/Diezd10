@@ -4,9 +4,8 @@ import { InterfacePreferences } from '../../services/preferencesService';
 export type MobileTab =
   | 'inicio'
   | 'guardados'
-  | 'evidencias'
-  | 'perfil'
-  | 'preferencias';
+  | 'preferencias'
+  | 'perfil';
 
 export type D10ButtonState =
   | 'idle'
@@ -29,6 +28,7 @@ interface MobileBottomNavProps {
   onLongPressAssistant: () => void;
   onOpenSearch?: () => void;
   onOpenPreferences?: () => void;
+  onOpenEvidences?: () => void;
   onButtonStateChange?: (state: D10ButtonState) => void;
   assistantLabel?: string;
 }
@@ -43,6 +43,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onLongPressAssistant,
   onOpenSearch,
   onOpenPreferences,
+  onOpenEvidences,
   onButtonStateChange,
   assistantLabel = 'Pregúntale a Diezd10',
 }) => {
@@ -142,7 +143,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             role="menuitem"
             onClick={() => {
               setQuickMenuOpen(false);
-              onSelectTab('evidencias');
+              if (onOpenEvidences) {
+                onOpenEvidences();
+              } else {
+                onSelectTab('guardados');
+              }
             }}
             className="min-h-[44px] px-3 rounded-xl text-left font-body text-[13px] font-semibold text-[#121214] hover:bg-[#F7F7F8] flex items-center gap-2.5"
           >
@@ -282,23 +287,23 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           onClick={() => {
             setQuickMenuOpen(false);
-            onSelectTab('evidencias');
+            onSelectTab('preferencias');
           }}
-          aria-label="Evidencias"
-          title="Evidencias"
-          aria-current={activeTab === 'evidencias' ? 'page' : undefined}
+          aria-label="Preferencias"
+          title="Preferencias"
+          aria-current={activeTab === 'preferencias' ? 'page' : undefined}
           className={`flex items-center justify-center min-w-[44px] ${navTabHeightClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] rounded-xl transition-colors ${
-            activeTab === 'evidencias'
+            activeTab === 'preferencias'
               ? 'text-[#BE1F23]'
               : 'text-[#121214] hover:text-[#FF4D5A]'
           }`}
         >
           <span
             className="material-symbols-outlined text-[25px]"
-            style={activeTab === 'evidencias' ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            style={activeTab === 'preferencias' ? { fontVariationSettings: "'FILL' 1" } : undefined}
             aria-hidden="true"
           >
-            fact_check
+            tune
           </span>
         </button>
 

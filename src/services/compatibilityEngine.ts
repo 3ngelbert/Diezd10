@@ -11,6 +11,12 @@ export type CompatibilityStatus =
   | 'insufficient'
   | 'incompatible';
 
+export interface DocumentedCompatibilityFeature {
+  label: string;
+  summary: string;
+  state: 'verified' | 'declared' | 'incompatible' | 'pending';
+}
+
 export interface PlaceCompatibilityEvaluation {
   score: number;
   status: CompatibilityStatus;
@@ -21,6 +27,7 @@ export interface PlaceCompatibilityEvaluation {
   reasons: string[];
   unconfirmedItems: string[];
   gaps: string[];
+  documentedFeatures: DocumentedCompatibilityFeature[];
 }
 
 type CriterionSignal = 'confirmed_yes' | 'declared_yes' | 'confirmed_no' | 'unknown';
@@ -32,10 +39,113 @@ function normalizeText(value: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+const CRITERION_KEYWORDS: Record<string, string[]> = {
+  step_free_access: ['step_free', 'rampa', 'sin escalones', 'acceso sin escalones', 'nivel', 'elevador', 'ascensor'],
+  firm_surface: ['firm_surface', 'superficie firme', 'pavimento', 'piso firme', 'liso', 'terreno'],
+  rest_benches: ['rest_bench', 'banca', 'descanso', 'asiento', 'silla'],
+  braille_or_large_print: ['braille', 'letra grande', 'macrotipo', 'tactil'],
+  audio_guide_support: ['audioguia', 'audio', 'guia auditiva', 'voz'],
+  high_contrast_signage: ['senal', 'contraste', 'senalizacion', 'rotulo'],
+  subtitles_visual_support: ['subtitulo', 'caption', 'apoyo visual'],
+  lsm_or_visual_alerts: ['lsm', 'lengua de senas', 'alerta visual'],
+  quiet_acoustics: ['acustica', 'silencio', 'tranquilo', 'bajo ruido', 'ruido'],
+  low_crowd_pace: ['afluencia', 'baja concurrencia', 'ritmo tranquilo', 'multitud'],
+  family_friendly_space: ['familiar', 'familia', 'infancia', 'ninos'],
+  senior_comfortable_pace: ['adulto mayor', 'senior', 'recorrido comodo'],
+  pet_friendly_area: ['mascota', 'pet', 'perro', 'asistencia'],
+  varied_menu_transparency: ['menu', 'alergen', 'dieta', 'vegetariano', 'sin gluten'],
+  local_gastronomy: ['gastronomia', 'comida', 'cocina local', 'tradicional'],
+  accessible_restroom: ['bano', 'sanitario', 'wc', 'aseo'],
+  clear_hours_contact: ['horario', 'contacto', 'telefono', 'whatsapp'],
+  interest_culture_museums: ['museo', 'cultura', 'historia', 'patrimonio'],
+  interest_scenic_routes: ['mirador', 'panoramica', 'ruta', 'sendero', 'paisaje'],
+  interest_music_events: ['musica', 'concierto', 'teatro', 'evento'],
+  central_easy_transfer: ['centro', 'traslado', 'transporte', 'estacionamiento'],
+  moderate_or_free_budget: ['gratuito', 'economico', 'costo', 'entrada'],
+};
+
+function interpretObservationSignal(obs: {
+  observed_value: unknown;
+  verification_status: string;
+  public_summary: string | null;
+}): CriterionSignal {
+  const verif = normalizeText(String(obs.verification_status || ''));
+  const summary = normalizeText(String(obs.public_summary || ''));
+  const rawVal = obs.observed_value;
+  const valStr = normalizeText(String(rawVal ?? ''));
+
+  const isNegativeValue =
+    rawVal === false ||
+    valStr === 'false' ||
+    valStr === 'no' ||
+    valStr === '0' ||
+    valStr === 'no disponible' ||
+    valStr === 'inaccesible' ||
+    valStr === 'ausente' ||
+    summary.includes('no cuenta con') ||
+    summary.includes('sin acceso') ||
+    summary.includes('no disponible') ||
+    summary.includes('inaccesible');
+
+  if (isNegativeValue) {
+    return 'confirmed_no';
+  }
+
+  const isPositiveValue =
+    rawVal === true ||
+    valStr === 'true' ||
+    valStr === 'si' ||
+    valStr === '1' ||
+    valStr === 'disponible' ||
+    valStr === 'accesible' ||
+    valStr === 'confirmado' ||
+    (typeof rawVal === 'number' && rawVal > 0) ||
+    (valStr.length > 0 && valStr !== 'null' && valStr !== 'undefined' && valStr !== 'pendiente');
+
+  if (!isPositiveValue) {
+    return 'unknown';
+  }
+
+  if (
+    verif === 'verified' ||
+    verif === 'evidence_reviewed' ||
+    verif === 'confirmed'
+  ) {
+    return 'confirmed_yes';
+  }
+  return 'declared_yes';
+}
+
+function evaluateCriterionFromObservations(
+  criterionId: string,
+  place: DiscoveryPlace
+): CriterionSignal | null {
+  const details = place.accessibilityDetails;
+  if (!details || details.length === 0) return null;
+
+  const keywords = CRITERION_KEYWORDS[criterionId] || [criterionId.replace(/_/g, ' ')];
+
+  for (const obs of details) {
+    const target = normalizeText(
+      [obs.code, obs.label, obs.public_summary || ''].join(' ')
+    );
+    const matches = keywords.some((kw) => target.includes(normalizeText(kw)));
+    if (matches) {
+      return interpretObservationSignal(obs);
+    }
+  }
+  return null;
+}
+
 function evaluateCriterionForPlace(
   criterionId: string,
   place: DiscoveryPlace
 ): CriterionSignal {
+  const observedSignal = evaluateCriterionFromObservations(criterionId, place);
+  if (observedSignal && observedSignal !== 'unknown') {
+    return observedSignal;
+  }
+
   const haystack = normalizeText(
     [
       place.title,
@@ -145,7 +255,7 @@ function evaluateCriterionForPlace(
     case 'varied_menu_transparency': {
       if (place.id === 'cafe-san-roque') return 'confirmed_yes';
       if (place.id === 'casa-mercedes' || place.id === 'vamos-con-lalo') return 'unknown';
-      return 'confirmed_no';
+      return 'unknown';
     }
     case 'local_gastronomy': {
       if (
@@ -155,16 +265,9 @@ function evaluateCriterionForPlace(
       ) {
         return isConfirmedPlace ? 'confirmed_yes' : 'declared_yes';
       }
-      return 'confirmed_no';
+      return 'unknown';
     }
     case 'accessible_restroom': {
-      if (
-        place.id === 'cafe-san-roque' ||
-        place.id === 'monumento-pipila' ||
-        place.id === 'cerro-bufa'
-      ) {
-        return 'unknown';
-      }
       return 'unknown';
     }
     case 'clear_hours_contact': {
@@ -179,19 +282,19 @@ function evaluateCriterionForPlace(
       ) {
         return isConfirmedPlace ? 'confirmed_yes' : 'declared_yes';
       }
-      return 'confirmed_no';
+      return 'unknown';
     }
     case 'interest_scenic_routes': {
       if (place.id === 'cerro-bufa' || place.id === 'monumento-pipila') {
         return 'confirmed_yes';
       }
-      return 'confirmed_no';
+      return 'unknown';
     }
     case 'interest_music_events': {
       if (place.id === 'concierto-teatro' || place.id === 'museo-iconografico-del-quijote') {
         return 'declared_yes';
       }
-      return 'confirmed_no';
+      return 'unknown';
     }
     case 'central_easy_transfer': {
       if (haystack.includes('centro') || haystack.includes('plaza')) {
@@ -237,30 +340,31 @@ export function evaluatePlaceCompatibility(
       if (signal === 'confirmed_yes') {
         score += 9;
         confirmedMatchCount += 1;
-        matchedReasons.push(`Indispensable confirmado: ${meta.label}.`);
+        matchedReasons.push(`Compatible confirmado: ${meta.label}.`);
       } else if (signal === 'declared_yes') {
         score += 5;
         declaredMatchCount += 1;
-        matchedReasons.push(`Indispensable declarado (sin verificación en sitio): ${meta.label}.`);
+        matchedReasons.push(`Parcialmente compatible (declarado): ${meta.label}.`);
       } else if (signal === 'confirmed_no') {
         score -= 38;
         hasIncompatibleIndispensable = true;
-        gaps.push(`No cumple criterio indispensable: ${meta.label}.`);
+        gaps.push(`Incompatibilidad documentada: ${meta.label}.`);
       } else {
         score -= 16;
         missingIndispensableCount += 1;
-        gaps.push(`Sin dato verificado para criterio indispensable: ${meta.label}.`);
+        unconfirmed.push(`Sin información verificada aún para: ${meta.label}.`);
       }
     } else if (level === 'desirable') {
       if (signal === 'confirmed_yes') {
         score += 5;
         confirmedMatchCount += 1;
-        matchedReasons.push(`Coincide con dato confirmado: ${meta.label}.`);
+        matchedReasons.push(`Coincide con característica confirmada: ${meta.label}.`);
       } else if (signal === 'declared_yes') {
         score += 3;
         declaredMatchCount += 1;
       } else if (signal === 'confirmed_no') {
         score -= 5;
+        gaps.push(`Limitación documentada para preferencia deseable: ${meta.label}.`);
       }
     }
   }
@@ -273,29 +377,30 @@ export function evaluatePlaceCompatibility(
 
   if (hasIncompatibleIndispensable) {
     status = 'incompatible';
-    statusLabel = 'Falta de compatibilidad';
+    statusLabel = 'Incompatibilidad documentada';
     statusDescription =
-      'Este lugar presenta incompatibilidad con al menos una necesidad indispensable activa en tu perfil.';
-  } else if (missingIndispensableCount > 0 || (!place.characteristics.accessConfirmed && confirmedMatchCount === 0 && declaredMatchCount === 0)) {
+      'Existen características documentadas del lugar que no cumplen con al menos un requisito indispensable de tu perfil.';
+  } else if (
+    missingIndispensableCount > 0 ||
+    (!place.characteristics.accessConfirmed && confirmedMatchCount === 0 && declaredMatchCount === 0)
+  ) {
     status = 'insufficient';
     statusLabel = 'Información insuficiente';
     statusDescription =
-      'Faltan datos verificados para evaluar criterios indispensables del perfil actual.';
-  } else if (place.characteristics.accessConfirmed && confirmedMatchCount > 0 && declaredMatchCount === 0) {
+      'Aún faltan datos verificados para confirmar este criterio. La ausencia de información no implica incompatibilidad.';
+  } else if (
+    (place.characteristics.accessConfirmed && confirmedMatchCount > 0 && declaredMatchCount === 0) ||
+    (place.characteristics.accessConfirmed && confirmedMatchCount >= declaredMatchCount)
+  ) {
     status = 'verified';
-    statusLabel = 'Compatibilidad verificada';
+    statusLabel = 'Compatible';
     statusDescription =
-      'Los criterios clave de tu perfil coinciden con información confirmada del establecimiento o ruta.';
-  } else if (place.characteristics.accessConfirmed && confirmedMatchCount >= declaredMatchCount) {
-    status = 'verified';
-    statusLabel = 'Compatibilidad verificada';
-    statusDescription =
-      'Coincidencia respaldada principalmente por atributos físicos o servicios confirmados.';
+      'Las características documentadas del lugar coinciden con tus preferencias activas.';
   } else {
     status = 'declared';
-    statusLabel = 'Compatibilidad declarada';
+    statusLabel = 'Parcialmente compatible';
     statusDescription =
-      'Coincidencia estimada con base en descripción declarada; algunos detalles de accesibilidad siguen pendientes.';
+      'Coincidencia parcial o declarada; algunas características aún requieren verificación completa en sitio.';
   }
 
   const verifiedInfoStatus = place.characteristics.accessConfirmed ? 'verified' : 'pending';
@@ -303,9 +408,26 @@ export function evaluatePlaceCompatibility(
     ? 'Distintivo D10 · Información de acceso confirmada'
     : 'Información del sitio pendiente de verificación';
 
+  const documentedFeatures: DocumentedCompatibilityFeature[] = (place.accessibilityDetails || []).map((obs) => {
+    const signal = interpretObservationSignal(obs);
+    const state: DocumentedCompatibilityFeature['state'] =
+      signal === 'confirmed_no'
+        ? 'incompatible'
+        : signal === 'confirmed_yes'
+          ? 'verified'
+          : signal === 'declared_yes'
+            ? 'declared'
+            : 'pending';
+    return {
+      label: obs.label,
+      summary: obs.public_summary || (obs.observed_value !== undefined && obs.observed_value !== null ? String(obs.observed_value) : 'Dato registrado'),
+      state,
+    };
+  });
+
   const combinedReasons =
     matchedReasons.length > 0
-      ? [...matchedReasons.slice(0, 3), ...place.reasons.slice(0, 2)]
+      ? [...matchedReasons.slice(0, 4), ...place.reasons.slice(0, 2)]
       : place.reasons;
 
   return {
@@ -317,6 +439,7 @@ export function evaluatePlaceCompatibility(
     verifiedInfoLabel,
     reasons: Array.from(new Set(combinedReasons)),
     unconfirmedItems: Array.from(new Set(unconfirmed)),
-    gaps,
+    gaps: Array.from(new Set(gaps)),
+    documentedFeatures,
   };
 }

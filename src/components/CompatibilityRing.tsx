@@ -2,116 +2,180 @@ import React from 'react';
 import { CompatibilityStatus } from '../services/compatibilityEngine';
 
 interface CompatibilityRingProps {
-  score: number;
+  score?: number;
   status?: CompatibilityStatus;
   size?: 'sm' | 'md' | 'lg';
   theme?: 'dark' | 'light';
   onClick?: () => void;
   ariaLabel?: string;
   ariaExpanded?: boolean;
+  showStatusText?: boolean;
 }
 
-const STATUS_STROKE: Record<CompatibilityStatus, string> = {
-  verified: '#FF4D5A',
-  declared: '#FF4D5A',
-  insufficient: '#D97706',
-  incompatible: '#71717A',
-};
-
-const STATUS_SHORT_TEXT: Record<CompatibilityStatus, string> = {
-  verified: 'Verif.',
-  declared: 'Decl.',
-  insufficient: 'Insuf.',
-  incompatible: 'Incomp.',
+export const D10_STATUS_META: Record<
+  CompatibilityStatus,
+  {
+    haloClass: string;
+    ringColorClass: string;
+    label: string;
+    shortLabel: string;
+    icon: string;
+    badgeTextClass: string;
+    pillClass: string;
+  }
+> = {
+  verified: {
+    haloClass: 'd10-halo-verified',
+    ringColorClass: 'ring-[#10B981]/50',
+    label: 'Compatible',
+    shortLabel: 'Compatible',
+    icon: 'check',
+    badgeTextClass: 'text-[#047857]',
+    pillClass: 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]',
+  },
+  declared: {
+    haloClass: 'd10-halo-declared',
+    ringColorClass: 'ring-[#F59E0B]/55',
+    label: 'Parcialmente compatible',
+    shortLabel: 'Parcial',
+    icon: 'contrast',
+    badgeTextClass: 'text-[#92400E]',
+    pillClass: 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]',
+  },
+  incompatible: {
+    haloClass: 'd10-halo-incompatible',
+    ringColorClass: 'ring-[#EF4444]/55',
+    label: 'Incompatibilidad documentada',
+    shortLabel: 'Incompatible',
+    icon: 'close',
+    badgeTextClass: 'text-[#991B1B]',
+    pillClass: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]',
+  },
+  insufficient: {
+    haloClass: 'd10-halo-insufficient',
+    ringColorClass: 'ring-[#A1A1AA]/55',
+    label: 'Información insuficiente',
+    shortLabel: 'Sin datos',
+    icon: 'question_mark',
+    badgeTextClass: 'text-[#3F3F46]',
+    pillClass: 'bg-[#F4F4F5] text-[#3F3F46] border-[#D4D4D8]',
+  },
 };
 
 export const CompatibilityRing: React.FC<CompatibilityRingProps> = ({
-  score,
-  status = 'declared',
+  status = 'insufficient',
   size = 'md',
   theme = 'light',
   onClick,
   ariaLabel,
   ariaExpanded,
+  showStatusText = false,
 }) => {
-  const circumference = 94.25;
-  const clamped = Math.max(0, Math.min(100, score));
-  const offset = +(circumference * (1 - clamped / 100)).toFixed(2);
+  const meta = D10_STATUS_META[status];
 
   const dims =
     size === 'sm'
-      ? 'w-12 h-12'
+      ? 'w-10 h-10'
       : size === 'lg'
         ? 'w-14 h-14'
-        : 'w-[52px] h-[52px]';
+        : 'w-12 h-12';
 
-  const trackColor = theme === 'dark' ? 'rgba(255,255,255,0.2)' : '#E4E4E7';
-  const textColor = theme === 'dark' ? 'text-white' : 'text-[#121214]';
-  const ringStroke = STATUS_STROKE[status];
+  const d10Font =
+    size === 'sm'
+      ? 'text-[12px]'
+      : size === 'lg'
+        ? 'text-[16px]'
+        : 'text-[14px]';
 
-  const content = (
-    <div className={`relative ${dims} flex items-center justify-center`}>
-      <svg viewBox="0 0 36 36" className={`${dims} -rotate-90`} aria-hidden="true">
-        <circle
-          cx="18"
-          cy="18"
-          r="15"
-          fill="none"
-          stroke={trackColor}
-          strokeWidth="3"
-        />
-        <circle
-          cx="18"
-          cy="18"
-          r="15"
-          fill="none"
-          stroke={ringStroke}
-          strokeWidth="3"
-          strokeDasharray={status === 'insufficient' ? '4 2.5' : circumference}
-          strokeDashoffset={status === 'insufficient' ? 0 : offset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-        <span
-          className={`font-headline ${size === 'sm' ? 'text-[10px]' : 'text-[10.5px]'} font-extrabold ${textColor} tracking-tight`}
-        >
+  const cueSize =
+    size === 'sm'
+      ? 'w-4 h-4 text-[10px]'
+      : size === 'lg'
+        ? 'w-5 h-5 text-[12px]'
+        : 'w-[18px] h-[18px] text-[11px]';
+
+  const d10TextColor = status === 'declared' ? 'text-[#1F1604]' : 'text-white';
+  const defaultAria = `Distintivo D10: ${meta.label}. ${
+    onClick ? 'Toca para ver las características documentadas de compatibilidad.' : ''
+  }`.trim();
+
+  const badgeCircle = (
+    <span className={`relative ${dims} rounded-full inline-flex items-center justify-center shrink-0`}>
+      <span
+        aria-hidden="true"
+        className={`w-full h-full rounded-full ${meta.haloClass} ring-2 ${meta.ringColorClass} flex items-center justify-center`}
+      >
+        <span className={`font-headline ${d10Font} font-extrabold tracking-tight ${d10TextColor}`}>
           D10
         </span>
-        <span
-          className={`font-mono ${size === 'sm' ? 'text-[10px]' : size === 'lg' ? 'text-[11.5px]' : 'text-[10px]'} font-semibold ${textColor} tabular-nums`}
-        >
-          {clamped}%
-        </span>
-        {size === 'lg' && (
-          <span className="font-body text-[7.5px] font-semibold text-[#52525B] leading-none mt-0.5">
-            {STATUS_SHORT_TEXT[status]}
-          </span>
-        )}
       </span>
-    </div>
+      <span
+        aria-hidden="true"
+        className={`absolute -bottom-0.5 -right-0.5 ${cueSize} rounded-full bg-white border border-black/10 shadow-sm flex items-center justify-center`}
+      >
+        <span className={`material-symbols-outlined font-bold ${meta.badgeTextClass}`} style={{ fontSize: 'inherit' }}>
+          {meta.icon}
+        </span>
+      </span>
+    </span>
   );
 
   if (onClick) {
+    if (showStatusText) {
+      return (
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={ariaLabel || defaultAria}
+          aria-expanded={ariaExpanded}
+          className={`inline-flex items-center gap-2 pr-3 pl-1 py-1 rounded-full border transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A] ${
+            theme === 'dark'
+              ? 'bg-[#121214]/90 border-white/15 text-white'
+              : 'bg-white border-[#E4E4E7] text-[#121214] shadow-sm'
+          }`}
+        >
+          {badgeCircle}
+          <span className="flex flex-col text-left leading-tight">
+            <span className="font-headline text-[11.5px] font-bold">
+              {meta.label}
+            </span>
+            <span
+              className={`font-body text-[10px] ${
+                theme === 'dark' ? 'text-white/75' : 'text-[#5E5E66]'
+              }`}
+            >
+              Ver detalle D10
+            </span>
+          </span>
+        </button>
+      );
+    }
+
     return (
       <button
         type="button"
         onClick={onClick}
-        aria-label={ariaLabel || `${clamped}% de compatibilidad D10 (${STATUS_SHORT_TEXT[status]})`}
+        aria-label={ariaLabel || defaultAria}
         aria-expanded={ariaExpanded}
-        className={`${theme === 'dark' ? 'd10-ring-halo bg-[#121214]/80' : 'd10-ring-halo bg-white'} relative rounded-full flex items-center justify-center active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]`}
+        className="relative rounded-full inline-flex items-center justify-center active:scale-95 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D5A]"
       >
-        {content}
+        {badgeCircle}
       </button>
     );
   }
 
   return (
     <div
-      className="d10-ring-halo rounded-full relative flex items-center justify-center"
-      aria-label={ariaLabel || `${clamped}% de compatibilidad personal D10`}
+      className="relative rounded-full inline-flex items-center gap-2"
+      role="img"
+      aria-label={ariaLabel || defaultAria}
     >
-      {content}
+      {badgeCircle}
+      {showStatusText && (
+        <span className={`px-2 py-0.5 rounded-full border font-body text-[11px] font-semibold ${meta.pillClass}`}>
+          {meta.label}
+        </span>
+      )}
     </div>
   );
 };
