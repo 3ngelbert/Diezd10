@@ -1,0 +1,183 @@
+// Run only as an explicitly started private worker on EasyPanel. Nothing is started by importing this module.
+import pg from 'pg';
+import { randomUUID, createHash } from 'node:crypto';
+import { AwsClient } from 'aws4fetch';
+import { scopedContent } from './integrationRouter.js';
+import { createStages } from './publish/b3-stages.cjs';
+import { createPrivateMedia } from './publish/b3-media.cjs';
+import { planPublish, captionFiles } from './publish/publish-core.cjs';
+
+const MAX=100*1024*1024;
+const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const sha=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex');
+function need(x:unknown,code='REVIEW_REQUIRED'):asserts x {if(!x)throw new Error(code)}
+const enabled=(n:string)=>process.env[n]==='1';
+const env=(n:string)=>{const v=process.env[n];need(v,'CONFIG');return v};
+async function bytes(r:Response,max:number,mime?:string){
+  need(r.ok&&r.body&&(!mime||r.headers.get('content-type')?.split(';')[0]===mime),'UPSTREAM');
+  const chunks:Buffer[]=[];let len=0;const reader=r.body.getReader();
+  try {while(true){const {value,done}=await reader.read();if(done)break;len+=value.length;need(len<=max,'SIZE');chunks.push(Buffer.from(value))}}
+  catch(e){await reader.cancel().catch(()=>{});throw e}finally{reader.releaseLock()}
+  need(len>0,'EMPTY');return Buffer.concat(chunks,len);
+}
+function storage(){
+  const a=env('D10_R2_ACCOUNT_ID');need(/^[a-f0-9]{32}$/.test(a),'CONFIG');
+  const r2=new AwsClient({accessKeyId:env('D10_R2_ACCESS_KEY_ID'),secretAccessKey:env('D10_R2_SECRET_ACCESS_KEY'),region:'auto',service:'s3',retries:0});
+  const url=(key:string)=>{need(/^d10-media-(originals|processed)\/[a-zA-Z0-9_./-]+$/.test(key)&&key.split('/').every(s=>s&&s!=='.'&&s!=='..'),'KEY');return new URL('https://'+a+'.r2.cloudflarestorage.com/'+key)};
+  return {
+    get:async(key:string,max=MAX)=>bytes(await r2.fetch(url(key),{redirect:'error',signal:AbortSignal.timeout(40000)}),max),
+    put:async(key:string,data:Buffer)=>{
+      const r=await r2.fetch(url(key),{method:'PUT',aws:{allHeaders:true},headers:{'If-None-Match':'*','Content-Type':'video/mp4'},body:new Uint8Array(data),redirect:'error',signal:AbortSignal.timeout(40000)});
+      need(r.ok||r.status===412,'R2');await r.body?.cancel();
+    }
+  };
+}
+async function ff(path:'/probe'|'/extract-audio',video:Buffer){
+  return bytes(await fetch('http://diezd10_d10-ffmpeg:8000'+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(path==='/probe'?30000:100000),
+    headers:{Authorization:'Bearer '+env('D10_FFMPEG_SERVER_TOKEN'),'Content-Type':'application/octet-stream'},body:new Uint8Array(video)}),
+    path==='/probe'?64000:4*1024*1024,path==='/probe'?'application/json':'audio/wav');
+}
+const fields=['hook','introduction','first_body','first_open_loop','second_body','second_open_loop','final_body','call_to_action'] as const;
+type Job={id:string;actor_id:string;organization_id:string;content_id:string;action:'speech'|'publish'|'admin_import';payload:any};
+
+async function runAdmin(job:Job){
+  // The existing Admin workflow must expose an authenticated, private invoker that accepts this contract.
+  // No new workflow or public publishing is created here.
+  const endpoint=new URL(env('D10_ADMIN_PRIVATE_INVOKER_URL'));
+  need(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.hash,'CONFIG');
+  const token=env('D10_ADMIN_PRIVATE_INVOKER_TOKEN');need(token.length>=32,'CONFIG');
+  const body={requestId:job.id,youtubeUrl:job.payload.youtubeUrl,city:job.payload.city,mode:'editorial_draft'};
+  const r=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(120000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const result=JSON.parse((await bytes(r,256*1024,'application/json')).toString());
+  need(result.requestId===job.id&&result.status==='review_required'&&result.candidate&&typeof result.candidate==='object','ADMIN_CONTRACT');
+  // Allowlist only editorial candidate fields. Never trust a returned published flag.
+  const c=result.candidate;const candidate:Record<string,string>={};
+  for(const k of ['placeName','category','description','address','postalCode','phone','website','transcript']){
+    if(typeof c[k]==='string')candidate[k]=c[k].slice(0,k==='transcript'?30000:2000);
+  }
+  need(candidate.placeName&&candidate.description,'ADMIN_CONTRACT');
+  return {candidate,status:'review_required'};
+}
+async function finish(db:pg.Pool,job:Job,result:unknown,save?:(c:pg.PoolClient)=>Promise<void>){
+  const c=await db.connect();
+  try{
+    await c.query('BEGIN');
+    if(job.organization_id){
+      await c.query('SELECT 1 FROM core.organizations WHERE id=$1 FOR UPDATE',[job.organization_id]);
+      await scopedContent(c as any,job.actor_id,job.organization_id,job.content_id,job.action==='speech'?'d10_speech':'video_processing');
+    }
+    if(save)await save(c);
+    if(job.organization_id)await c.query('SELECT api.finalize_usage($1,$2,true)',[job.organization_id,'preview:'+job.id]);
+    const q=await c.query("UPDATE private.d10_preview_jobs SET status='review_required',result=$2::jsonb,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify(result)]);
+    need(q.rowCount===1);await c.query('COMMIT');
+  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
+}
+async function work(db:pg.Pool,job:Job){
+  if(job.action==='admin_import'){await finish(db,job,await runAdmin(job));return}
+  const feature=job.action==='speech'?'d10_speech':'video_processing';
+  const scope=await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
+  const plan=scope.plan_code;
+  const reservation=await db.query(`SELECT 1 FROM commerce.usage_records u WHERE u.organization_id=$1 AND u.request_key=$2 AND u.status='reserved' AND u.period_end>now()`,[job.organization_id,'preview:'+job.id]);
+  need(reservation.rowCount===1,'RESERVATION');
+  const authorize=()=>scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
+  const journal={
+    async claim(s:any){
+      await authorize();const lease=randomUUID();
+      const q=await db.query(`INSERT INTO private.d10_stage_journal(key,job_id,lease,status) VALUES($1,$2,$3,'claimed') ON CONFLICT(key) DO NOTHING RETURNING lease`,[s.key,job.id,lease]);
+      return q.rowCount===1?{status:'claimed',lease}:{status:'uncertain'};
+    },
+    async complete(s:any){
+      const q=await db.query(`UPDATE private.d10_stage_journal SET status='completed',result=$4::jsonb WHERE key=$1 AND job_id=$2 AND lease=$3 AND status='claimed'`,[s.key,job.id,s.lease,JSON.stringify(s.result)]);
+      need(q.rowCount===1);
+    },
+    async uncertain(s:any){await db.query("UPDATE private.d10_stage_journal SET status='uncertain' WHERE key=$1 AND job_id=$2 AND lease=$3 AND status='claimed'",[s.key,job.id,s.lease])}
+  };
+  const stages=createStages({journal,inspectAudio:undefined,groqKey:process.env.D10_GROQ_KEY,routerKey:process.env.D10_OPENROUTER_KEY});
+  if(job.action==='speech'){
+    // Only reviewed facts from eligible, currently active public sources about this content's place.
+    need(scope.place_id,'PLACE');
+    const q=await db.query(`SELECT f.fact_value FROM knowledge.facts f JOIN knowledge.sources s ON s.id=f.source_id
+      JOIN knowledge.documents d ON d.source_id=s.id AND d.id::text=f.fact_value->>'document_id'
+      WHERE s.place_id=$1 AND 'speech'=ANY(s.purposes) AND api.know04_public_source_allowed(s.id)
+      AND d.status='active' AND (d.retention_until IS NULL OR d.retention_until>now())
+      AND f.status='confirmed' AND f.verification_status IN ('verified','evidence_reviewed') AND f.reviewed_by IS NOT NULL AND f.reviewed_at IS NOT NULL
+      AND (f.valid_until IS NULL OR f.valid_until>now()) ORDER BY f.observed_at DESC NULLS LAST,f.id LIMIT 30`,[scope.place_id]);
+    const approvedFacts=q.rows.map(x=>JSON.stringify(x.fact_value?.claim)).filter(x=>typeof x==='string'&&x.length<=500);
+    need(approvedFacts.length>0,'FACTS');
+    need(job.payload.durationLimit<=(['free','personal_free'].includes(plan)?60:120),'SCRIPT_DURATION');
+    const input={language:job.payload.language,durationLimit:job.payload.durationLimit,approvedFacts,objective:job.payload.objective,audience:job.payload.audience,tone:job.payload.tone};
+    const script=await stages.speech({organizationId:job.organization_id,subjectId:job.content_id,materialSha:sha(JSON.stringify(approvedFacts))},input);
+    const scriptId=randomUUID();
+    await finish(db,job,{scriptId,status:'draft'},async c=>{
+      await c.query(`INSERT INTO content.scripts(id,organization_id,content_id,place_id,title,objective,input_parameters,
+      hook,introduction,first_body,first_open_loop,second_body,second_open_loop,final_body,call_to_action,full_script,estimated_seconds,status,model,prompt_version,created_by)
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'draft',$18,$19,$20)`,
+      [scriptId,job.organization_id,job.content_id,scope.place_id,scope.title,input.objective,JSON.stringify({language:input.language,audience:input.audience,tone:input.tone}),
+       ...fields.map(k=>script[k]),script.full_script,script.estimated_seconds,script.model,script.prompt_version,job.actor_id]);
+    });return;
+  }
+  const asset=job.payload.originalAssetId;need(id.test(asset),'ASSET');
+  const q=await db.query(`SELECT a.storage_path,a.file_size_bytes,a.duration_seconds FROM content.media_assets a
+    WHERE a.id=$1 AND a.content_id=$2 AND a.asset_role='original' AND a.visibility='private' AND a.hosting_provider='r2'
+    AND a.deleted_at IS NULL AND (a.retention_until IS NULL OR a.retention_until>now()) AND EXISTS(
+      SELECT 1 FROM content.processing_jobs j WHERE j.organization_id=$3 AND j.asset_id=a.id AND j.action='compress_video' AND j.status='succeeded')`,[asset,job.content_id,job.organization_id]);
+  need(q.rowCount===1,'ORIGINAL');const original=q.rows[0];
+  const prefix='d10-media-originals/originals/'+job.organization_id+'/'+job.content_id+'/'+asset;
+  need([prefix+'.mp4',prefix+'.mov'].includes(original.storage_path),'ORIGINAL_KEY');
+  const r2=storage();const manifest=JSON.parse((await r2.get('d10-media-originals/_pub02/manifest/'+job.organization_id+'/'+asset+'.json',4096)).toString());
+  const video=await r2.get(original.storage_path);
+  need(manifest.org===job.organization_id&&manifest.content===job.content_id&&manifest.upload===asset&&manifest.sha256===sha(video)&&manifest.bytes===video.length&&video.length===Number(original.file_size_bytes),'INTEGRITY');
+  const meta=JSON.parse((await ff('/probe',video)).toString());
+  need(meta.sha256===manifest.sha256&&meta.file_size_bytes===video.length&&meta.duration_seconds===Number(original.duration_seconds)&&meta.has_audio===true,'MEDIA');
+  planPublish({plan,durationSeconds:meta.duration_seconds,hasAudio:meta.has_audio,variants:job.payload.variants,commercial:{description:false,hashtags:false,cta:false},voiceSource:null});
+  const scopeArgs={organizationId:job.organization_id,subjectId:asset,materialSha:manifest.sha256};
+  const stt=await stages.transcribe(scopeArgs,{wav:await ff('/extract-audio',video),hasAudio:true,durationMs:Math.round(meta.duration_seconds*1000)});
+  need(stt.status==='draft'&&stt.segments.length>0,'CAPTIONS');
+  const media=createPrivateMedia({token:env('D10_FFMPEG_SERVER_TOKEN')});
+  const results:any[]=[];
+  for(const v of job.payload.variants){
+    await authorize();
+    const tracks=stt.language===v.language?captionFiles(stt.segments):await stages.translate(scopeArgs,{segments:stt.segments,target:v.language,sourceLanguage:stt.language});
+    const rendered=await media.render({video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),mode:'original',segments:tracks.segments,voice:undefined,alignment:undefined});
+    const checked=JSON.parse((await ff('/probe',rendered.data)).toString());
+    need(checked.sha256===rendered.sha256&&checked.video_codec==='h264'&&checked.has_audio===true&&Math.abs(checked.duration_seconds-meta.duration_seconds)<=0.5,'RENDER');
+    const outputId=randomUUID();
+    results.push({outputId,language:v.language,rendered,checked,segments:tracks.segments,storagePath:'d10-media-processed/processed/'+job.organization_id+'/'+job.content_id+'/'+outputId+'.mp4'});
+  }
+  await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256}))})]);
+  await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),status:'review_required'},async c=>{
+    // Serialize capacity checks with the existing organization's quota lock.
+    const cap=await c.query(`SELECT l.quantity FROM commerce.plans p JOIN commerce.plan_limits l ON l.plan_id=p.id
+      WHERE p.code=$1 AND l.resource_code='video_storage_bytes'`,[plan]);
+    const used=await c.query(`SELECT coalesce(sum(a.file_size_bytes),0) AS bytes FROM content.media_assets a JOIN content.content_items i ON i.id=a.content_id
+      WHERE i.organization_id=$1 AND a.hosting_provider='r2' AND a.deleted_at IS NULL`,[job.organization_id]);
+    const total=results.reduce((n,r)=>n+r.rendered.data.length,0);
+    need(cap.rowCount===1&&BigInt(used.rows[0].bytes)+BigInt(total)<=BigInt(cap.rows[0].quantity),'STORAGE_CAPACITY');
+    for(const r of results){
+      await r2.put(r.storagePath,r.rendered.data);need(sha(await r2.get(r.storagePath))===r.rendered.sha256,'OUTPUT_INTEGRITY');
+      await c.query(`INSERT INTO content.media_assets(id,content_id,parent_asset_id,asset_role,hosting_provider,storage_path,playback_type,playback_status,processing_status,visibility,mime_type,duration_seconds,file_size_bytes,width_px,height_px,language,retention_until)
+       VALUES($1,$2,$3,'processed','r2',$4,'none','restricted','ready','private','video/mp4',$5,$6,$7,$8,$9,now()+interval '7 days')`,
+       [r.outputId,job.content_id,asset,r.storagePath,r.checked.duration_seconds,r.rendered.data.length,r.checked.display_width_px,r.checked.display_height_px,r.language]);
+      const track=await c.query(`INSERT INTO content.caption_tracks(content_id,asset_id,language,kind,status) VALUES($1,$2,$3,'captions','draft') RETURNING id`,[job.content_id,r.outputId,r.language]);
+      for(const s of r.segments)await c.query('INSERT INTO content.caption_segments(track_id,sequence,start_ms,end_ms,body) VALUES($1,$2,$3,$4,$5)',[track.rows[0].id,s.sequence,s.start_ms,s.end_ms,s.body]);
+    }
+  });
+}
+export async function runOne(db:pg.Pool){
+  // No automatic reclamation: a crash after a provider request requires explicit reconciliation.
+  const kinds=[...(enabled('D10_ADMIN_QUEUE_PREVIEW')?['admin_import']:[]),...(enabled('D10_SPEECH_QUEUE_PREVIEW')?['speech']:[]),...(enabled('D10_PUBLISH_QUEUE_PREVIEW')?['publish']:[])];
+  if(!enabled('D10_INTEGRATION_PREVIEW')||!kinds.length)return false;
+  const job=await db.query(`UPDATE private.d10_preview_jobs SET status='running',updated_at=now() WHERE id=(
+    SELECT id FROM private.d10_preview_jobs WHERE status='queued' AND action=ANY($1::text[]) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING *`,[kinds]);
+  if(!job.rowCount)return false;
+  const row=job.rows[0] as Job;
+  try{
+    need((process.env.D10_INTEGRATION_OPERATOR_IDS||'').split(',').map(x=>x.trim()).includes(row.actor_id),'OPERATOR');
+    await work(db,row);
+  }catch{
+    // Keep the reservation for reconciliation. Do not retry or grant paid work blindly.
+    await db.query("UPDATE private.d10_preview_jobs SET status='uncertain',updated_at=now() WHERE id=$1 AND status='running'",[row.id]);
+  }
+  return true;
+}

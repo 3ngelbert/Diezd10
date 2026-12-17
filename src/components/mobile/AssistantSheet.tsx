@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { D10_IMAGES, DISCOVERY_PLACES, DiscoveryPlace } from '../../data/diezd10Data';
 import { AssistantVoiceStatus, useVoiceAssistant } from '../../hooks/useVoiceAssistant';
 import { AssistantOutputMode } from '../../services/preferencesService';
+import { discoverPrivate } from '../../services/privateIntegrationService';
 import { D10ButtonState } from './MobileBottomNav';
 
 interface AssistantMessage {
@@ -25,85 +26,6 @@ interface AssistantSheetProps {
 }
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-
-function buildAssistantReply(
-  query: string,
-  contextPlace?: DiscoveryPlace | null,
-  hasAttachment = false
-): { reply: string; suggestedPlaceId?: string } {
-  const lower = query.toLowerCase();
-
-  if (hasAttachment && !query.trim()) {
-    return {
-      reply:
-        'Recibí la imagen de forma local en este dispositivo. El análisis visual inteligente estará disponible cuando se conecte el servicio de IA. Mientras tanto, puedes preguntarme por texto o voz sobre lugares y accesibilidad en Guanajuato.',
-      suggestedPlaceId: contextPlace?.id,
-    };
-  }
-
-  let reply =
-    'Encontré opciones en Guanajuato incluyendo Casa Mercedes, Vamos con Lalo, el Museo Iconográfico del Quijote y el Museo de las Momias de Guanajuato.';
-  let suggestedPlaceId: string | undefined = contextPlace?.id || 'casa-mercedes';
-
-  if (
-    lower.includes('mercedes') ||
-    lower.includes('restaurante') ||
-    lower.includes('cenar') ||
-    lower.includes('comer')
-  ) {
-    reply =
-      'Casa Mercedes en San Javier, Guanajuato ha sido considerado entre las 100 Experiencias Imperdibles y uno de los 120 mejores restaurantes de México.';
-    suggestedPlaceId = 'casa-mercedes';
-  } else if (lower.includes('lalo') || lower.includes('brunch') || lower.includes('desayun')) {
-    reply =
-      'Vamos con Lalo en El Cerrito, Guanajuato ofrece brunch y desayunos. Puedes ver su contenido audiovisual directamente en el feed.';
-    suggestedPlaceId = 'vamos-con-lalo';
-  } else if (
-    lower.includes('quijote') ||
-    lower.includes('iconog') ||
-    lower.includes('arte') ||
-    lower.includes('literatura')
-  ) {
-    reply =
-      'El Museo Iconográfico del Quijote (Cantarranas 1, Zona Centro) reúne la mayor colección inspirada en don Quijote de la Mancha y cartelera cultural.';
-    suggestedPlaceId = 'museo-iconografico-del-quijote';
-  } else if (
-    lower.includes('momia') ||
-    lower.includes('panteón') ||
-    lower.includes('panteon') ||
-    lower.includes('histór') ||
-    lower.includes('histor')
-  ) {
-    reply =
-      'El Museo de las Momias de Guanajuato se ubica en Explanada del Panteón Municipal s/n y documenta la historia patrimonial iniciada en la década de 1860.';
-    suggestedPlaceId = 'momias-de-guanajuato';
-  } else if (lower.includes('pípila') || lower.includes('pipila') || lower.includes('funicular')) {
-    reply =
-      'El Monumento al Pípila cuenta con acceso confirmado por funicular con plataforma amplia y vista panorámica del centro histórico.';
-    suggestedPlaceId = 'monumento-pipila';
-  } else if (lower.includes('café') || lower.includes('cafe') || lower.includes('braille') || lower.includes('tranquilo')) {
-    reply =
-      'Café San Roque en Plaza San Roque ofrece terraza tranquila sin escalones y menú en braille confirmado. El baño interior aún está por confirmar.';
-    suggestedPlaceId = 'cafe-san-roque';
-  } else if (lower.includes('teatro') || lower.includes('concierto') || lower.includes('sábado') || lower.includes('evento')) {
-    reply =
-      'Este sábado a las 19:00 h hay un recital acústico de cámara en el Teatro Juárez. Ten en cuenta que los palcos bajos están por confirmar.';
-    suggestedPlaceId = 'concierto-teatro';
-  } else if (lower.includes('tour') || lower.includes('centro') || lower.includes('audiodescripción')) {
-    reply =
-      'El Tour por el centro histórico incluye audiodescripción portátil y guía confirmada con salidas desde Plaza de la Paz a las 10:00 y 17:00 h.';
-    suggestedPlaceId = 'tour-centro';
-  } else if (lower.includes('accesib') && contextPlace) {
-    reply = `${contextPlace.title}: ${contextPlace.characteristics.accessInfo}. ${contextPlace.characteristics.accessibility}`;
-    suggestedPlaceId = contextPlace.id;
-  }
-
-  if (hasAttachment) {
-    reply = `${reply} (Nota: la imagen se adjuntó solo en memoria local; el análisis visual con IA estará disponible al conectar el servicio correspondiente).`;
-  }
-
-  return { reply, suggestedPlaceId };
-}
 
 export const AssistantSheet: React.FC<AssistantSheetProps> = ({
   open,
@@ -297,21 +219,19 @@ export const AssistantSheet: React.FC<AssistantSheetProps> = ({
     setAttachmentError(null);
   };
 
-  const submitQuery = (rawText: string, speakResponse = false) => {
+  const pendingQueryRef = useRef(false);
+  const submitQuery = async (rawText: string, speakResponse = false) => {
     const trimmed = rawText.trim();
     const currentAttachment = attachment;
-    if (!trimmed && !currentAttachment) return;
+    if ((!trimmed && !currentAttachment) || pendingQueryRef.current) return;
+    pendingQueryRef.current = true;
 
     if (speakResponse) {
       setVoiceStatus('processing');
     }
 
-    const { reply, suggestedPlaceId } = buildAssistantReply(
-      trimmed,
-      contextPlace,
-      Boolean(currentAttachment)
-    );
-
+    let reply = '';
+    let suggestedPlaceId: string | undefined;
     const userDisplayText = trimmed || `Imagen adjunta: ${currentAttachment?.name}`;
     setMessages((prev) => [
       ...prev,
@@ -322,17 +242,24 @@ export const AssistantSheet: React.FC<AssistantSheetProps> = ({
         attachmentName: currentAttachment?.name,
         attachmentPreviewUrl: currentAttachment?.previewUrl,
       },
-      {
-        id: `a-${Date.now() + 1}`,
-        sender: 'assistant',
-        text: reply,
-        suggestedPlaceId,
-      },
     ]);
-
     setInput('');
     setAttachment(null);
     setFinalTranscript('');
+    try {
+      if (!trimmed) reply = 'La imagen se conserva localmente. El análisis visual aún no está disponible.';
+      else {
+        const result=await discoverPrivate(trimmed);
+        if(result.ok && result.data) {
+          const cards=result.data.cards;
+          suggestedPlaceId=cards[0]?.placeId;
+          reply=cards.length?cards.map(card=>[card.name,card.address,...card.prices.map(p=>p.item+': $'+p.mxn+' MXN'),...card.sources.map(s=>s.title?'Fuente: '+s.title:null)].filter(Boolean).join(' · ')).join('\n\n'):'No encontré lugares que coincidan con tu consulta y tus criterios guardados.';
+        } else reply='El asistente de conocimiento aún está en integración privada. Puedes buscar lugares en el buscador de Diezd10.';
+        if(currentAttachment)reply+=' La imagen se conserva localmente y no se analizó.';
+      }
+    } catch {reply='No fue posible consultar el asistente en este momento.'}
+    finally {pendingQueryRef.current=false;}
+    setMessages(prev=>[...prev,{id:`a-${Date.now()}`,sender:'assistant',text:reply,suggestedPlaceId}]);
 
     const shouldSpeak =
       speakResponse || outputMode === 'audio' || outputMode === 'both';

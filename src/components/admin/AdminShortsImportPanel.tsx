@@ -1,3 +1,4 @@
+import { PrivateAdminImport } from './PrivateAdminImport';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AdminImportStatus,
@@ -231,6 +232,7 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      <PrivateAdminImport />
       {/* Estado real de contratos */}
       <div className="rounded-[16px] border border-[#FDE68A] bg-[#FFFBEB] p-4 flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1 max-w-3xl">

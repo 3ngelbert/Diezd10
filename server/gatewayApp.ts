@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { createIntegrationRouter, createProviderWebhookRouter } from './integrationRouter.js';
 import { createPub02Router } from './pub02.js';
 import { getCorrelationId, recordAuthStageEvent } from './authTelemetry.js';
 import { getSafeRuntimeDiagnostics, getServerConfig, getServiceReadiness } from './config.js';
@@ -248,6 +249,7 @@ export function createGatewayApp(): express.Express {
     console.info('[d10-gateway] initialized', JSON.stringify(getSafeRuntimeDiagnostics()));
   }
 
+  app.use('/api/providers', createProviderWebhookRouter());
   app.use(
     express.json({
       limit: '512kb',
@@ -2803,6 +2805,9 @@ export function createGatewayApp(): express.Express {
     });
   });
 
+  app.use('/api/internal/pub02', createPub02Router(async req => (await resolveAuthenticatedUser(req))?.userId ?? null));
+  app.use('/api/integration', createIntegrationRouter(resolveAuthenticatedUser));
+
   // Catch unknown /api routes cleanly as JSON (never fall through to HTML index)
   app.use('/api', (_req, res) => {
     sendError(res, 404, 'ENDPOINT_NOT_FOUND', 'Ruta del Gateway no encontrada.');
@@ -2835,6 +2840,5 @@ export function createGatewayApp(): express.Express {
     );
   });
 
-  app.use('/api/internal/pub02', createPub02Router(async req => (await resolveAuthenticatedUser(req))?.userId ?? null));
   return app;
 }
