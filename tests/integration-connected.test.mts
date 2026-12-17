@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto';
 import { createGatewayApp } from '../server/gatewayApp.ts';
 import { createIntegrationRouter, readRagFilters, insertStripeEvent, discover } from '../server/integrationRouter.ts';
 import express from 'express';
-import { runOne } from '../server/previewWorker.ts';
+import { runOne, parseAdminDraft } from '../server/previewWorker.ts';
 
 const id='11111111-1111-4111-8111-111111111111';
 const withEnv=async (values:Record<string,string|undefined>,fn:()=>Promise<void>)=>{
@@ -68,4 +68,16 @@ test('Stripe inserta inbox idempotente y no cambia suscripción',async()=>{
 });
 test('worker apagado no consulta base, ni IA ni n8n',async()=>{
  await withEnv({D10_INTEGRATION_PREVIEW:undefined,D10_ADMIN_QUEUE_PREVIEW:'1'},async()=>assert.equal(await runOne({query:()=>{throw Error('unexpected')}} as any),false));
+});
+
+test('WF26 real contract accepts only matching video and city and never exposes resume URL',()=>{
+ const expected={youtubeId:'abcdefghijk',city:'Guanajuato'};
+ const draft={estado:'pendiente_aprobacion',import_id:'123',ciudad_referencia:'Guanajuato',
+   video:{external_video_id:'abcdefghijk',hosting_provider:'youtube',transcripcion:'Texto'},
+   establecimiento:{nombre_comercial:'Café',descripcion:'Lugar',evidencias:[{campo:'nombre',extracto:'Café',fuente_id:'video'}]},
+   aprobacion_url:'https://example.com/private-resume'};
+ assert.deepEqual(parseAdminDraft(draft,expected),{candidate:{placeName:'Café',description:'Lugar',transcript:'Texto'},status:'review_required',importId:'123',evidence:[{field:'nombre',excerpt:'Café',sourceId:'video'}]});
+ assert.throws(()=>parseAdminDraft({...draft,estado:'publicado'},expected));
+ assert.throws(()=>parseAdminDraft({...draft,video:{...draft.video,external_video_id:'12345678901'}},expected));
+ assert.throws(()=>parseAdminDraft({...draft,ciudad_referencia:'León'},expected));
 });

@@ -40,23 +40,34 @@ async function ff(path:'/probe'|'/extract-audio',video:Buffer){
 const fields=['hook','introduction','first_body','first_open_loop','second_body','second_open_loop','final_body','call_to_action'] as const;
 type Job={id:string;actor_id:string;organization_id:string;content_id:string;action:'speech'|'publish'|'admin_import';payload:any};
 
-async function runAdmin(job:Job){
-  // The existing Admin workflow must expose an authenticated, private invoker that accepts this contract.
-  // No new workflow or public publishing is created here.
-  const endpoint=new URL(env('D10_ADMIN_PRIVATE_INVOKER_URL'));
-  need(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.hash,'CONFIG');
-  const token=env('D10_ADMIN_PRIVATE_INVOKER_TOKEN');need(token.length>=32,'CONFIG');
-  const body={requestId:job.id,youtubeUrl:job.payload.youtubeUrl,city:job.payload.city,mode:'editorial_draft'};
-  const r=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(120000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const result=JSON.parse((await bytes(r,256*1024,'application/json')).toString());
-  need(result.requestId===job.id&&result.status==='review_required'&&result.candidate&&typeof result.candidate==='object','ADMIN_CONTRACT');
-  // Allowlist only editorial candidate fields. Never trust a returned published flag.
-  const c=result.candidate;const candidate:Record<string,string>={};
-  for(const k of ['placeName','category','description','address','postalCode','phone','website','transcript']){
-    if(typeof c[k]==='string')candidate[k]=c[k].slice(0,k==='transcript'?30000:2000);
+// WF26 v0.3.1, inspected in the existing n8n editor (b9UVPmT0etPLBFUs).
+// Exact response fields are mapped to a private draft; resume URLs never leave n8n.
+export function parseAdminDraft(result:any,expected:{youtubeId:string;city:string}){
+  need(result?.estado==='pendiente_aprobacion'&&typeof result.import_id==='string'&&/^\d{1,30}$/.test(result.import_id),'ADMIN_CONTRACT');
+  need(result.video?.external_video_id===expected.youtubeId&&result.video?.hosting_provider==='youtube'&&result.ciudad_referencia===expected.city,'ADMIN_CONTRACT');
+  const c=result.establecimiento;
+  need(c&&typeof c==='object'&&!Array.isArray(c),'ADMIN_CONTRACT');
+  const candidate:Record<string,string>={};
+  for(const [to,from] of Object.entries({placeName:'nombre_comercial',category:'categoria',description:'descripcion',address:'direccion',postalCode:'codigo_postal',phone:'telefono',website:'sitio_web'})){
+    if(typeof c[from]==='string')candidate[to]=c[from].slice(0,2000);
   }
+  if(typeof result.video.transcripcion==='string')candidate.transcript=result.video.transcripcion.slice(0,30000);
   need(candidate.placeName&&candidate.description,'ADMIN_CONTRACT');
-  return {candidate,status:'review_required'};
+  const evidence=(Array.isArray(c.evidencias)?c.evidencias:[]).slice(0,40).flatMap((e:any)=>
+    e&&typeof e.campo==='string'&&typeof e.extracto==='string'&&typeof e.fuente_id==='string'?
+      [{field:e.campo.slice(0,100),excerpt:e.extracto.slice(0,1000),sourceId:e.fuente_id.slice(0,100)}]:[]);
+  return {candidate,status:'review_required',importId:result.import_id,evidence};
+}
+async function runAdmin(job:Job){
+  const endpoint=new URL(env('D10_ADMIN_PRIVATE_INVOKER_URL'));
+  need(endpoint.origin==='https://diezd10-n8n.m3mwdo.easypanel.host'&&endpoint.pathname==='/webhook/wf26-importar'&&!endpoint.username&&!endpoint.password&&!endpoint.hash&&!endpoint.search,'CONFIG');
+  // Match the existing Header Auth credential exactly, not an assumed Bearer scheme.
+  const header=env('D10_ADMIN_PRIVATE_INVOKER_HEADER').toLowerCase();
+  const token=env('D10_ADMIN_PRIVATE_INVOKER_TOKEN');need(token.length>=16&&!/[\r\n]/.test(token)&&/^(authorization|api-key|x-[a-z0-9-]+)$/.test(header),'CONFIG');
+  const body={url:job.payload.youtubeUrl,ciudad:job.payload.city};
+  const r=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(120000),headers:{[header]:token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const result=JSON.parse((await bytes(r,256*1024,'application/json')).toString());
+  return parseAdminDraft(result,{youtubeId:job.payload.youtubeId,city:job.payload.city});
 }
 async function finish(db:pg.Pool,job:Job,result:unknown,save?:(c:pg.PoolClient)=>Promise<void>){
   const c=await db.connect();
