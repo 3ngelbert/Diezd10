@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { createPub02Router } from './pub02.js';
 import { getCorrelationId, recordAuthStageEvent } from './authTelemetry.js';
 import { getSafeRuntimeDiagnostics, getServerConfig, getServiceReadiness } from './config.js';
 import {
@@ -276,6 +277,11 @@ export function createGatewayApp(): express.Express {
   // =========================================================================
   // HEALTH & READINESS
   // =========================================================================
+  // B3 advertises no live functionality until its private worker and contracts are verified.
+  app.get('/api/publish/capabilities', (_req, res) => {
+    sendOk(res, { contractVersion: 1, publish: false, speech: false, voiceover: false, render: false, commercialText: false });
+  });
+
   app.get('/api/health', (_req, res) => {
     const readiness = getServiceReadiness();
     sendOk(res, {
@@ -2829,5 +2835,6 @@ export function createGatewayApp(): express.Express {
     );
   });
 
+  app.use('/api/internal/pub02', createPub02Router(async req => (await resolveAuthenticatedUser(req))?.userId ?? null));
   return app;
 }

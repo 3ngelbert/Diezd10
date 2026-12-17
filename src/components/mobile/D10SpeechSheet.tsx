@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DISCOVERY_PLACES } from '../../data/diezd10Data';
+import { useB3Capabilities } from '../../hooks/useB3Capabilities';
 import {
   checkScriptQuota,
   PermissionsResolution,
@@ -39,6 +40,7 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
   onNotify,
 }) => {
   const spaceId = permissions.context.spaceId;
+  const b3 = useB3Capabilities(open);
   const [workspace, setWorkspace] = useState<SpeechWorkspaceState>(() =>
     loadSpeechWorkspace(spaceId, permissions.context.spaceLabel)
   );
@@ -146,7 +148,7 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
 
   const { limits, consumption } = permissions;
   const remainingScripts = Math.max(0, limits.maxScriptsPerMonth - consumption.scriptsCount);
-  const canShowVoiceoverTab = permissions.permissions.canUseVoiceoverGeneration;
+  const canShowVoiceoverTab = b3.voiceover && permissions.permissions.canUseVoiceoverGeneration;
 
   const approvedScripts = workspace.scripts.filter((s) => s.status === 'aprobado');
   const draftScripts = workspace.scripts.filter((s) => s.status === 'borrador');

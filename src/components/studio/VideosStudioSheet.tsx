@@ -23,6 +23,7 @@ import {
   VideoProject,
 } from '../../services/videosStudioService';
 import { NativeVideoPlayer } from '../media/NativeVideoPlayer';
+import { useB3Capabilities } from '../../hooks/useB3Capabilities';
 
 export type VideosStudioTab = 'biblioteca' | 'carga' | 'edicion' | 'subtitulos' | 'publicacion';
 
@@ -53,6 +54,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
   onNotify,
 }) => {
   const spaceId = permissions.context.spaceId;
+  const b3 = useB3Capabilities(open);
   const [activeTab, setActiveTab] = useState<VideosStudioTab>(initialTab);
   const [projects, setProjects] = useState<VideoProject[]>(() => loadVideoProjects(spaceId));
   const [activeProjectId, setActiveProjectId] = useState<string>(
@@ -983,7 +985,8 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
           {activeTab === 'publicacion' && activeProject && (
             <div className="space-y-3.5">
               <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 text-[12px] text-[#52525B]">
-                Revisión previa local. Ninguna red social se encuentra conectada ni publicará automáticamente en esta etapa.
+                Revisión previa local. {!b3.render && 'El procesamiento remoto todavía no está disponible. '}
+                Ninguna red social se encuentra conectada ni publicará automáticamente en esta etapa.
               </div>
 
               <div className="space-y-2">
