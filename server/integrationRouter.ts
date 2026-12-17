@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import pg, { type Pool, type PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import { createIntegrationPool } from './integrationDb.js';
 import Stripe from 'stripe';
 import { getSupabaseAdmin, createUserSupabaseClient } from './supabaseAdmin.js';
 import { checkRateLimit } from './security.js';
@@ -35,7 +36,7 @@ let pool: Pool|undefined;
 function getDb(): Pool {
   need(process.env.D10_INTEGRATION_DATABASE_URL,503,'UNAVAILABLE');
   // A dedicated least-privilege database credential, kept exclusively on the server.
-  pool ||= new pg.Pool({connectionString:process.env.D10_INTEGRATION_DATABASE_URL,max:3,connectionTimeoutMillis:4000,statement_timeout:8000});
+  pool ||= createIntegrationPool(process.env.D10_INTEGRATION_DATABASE_URL);
   return pool;
 }
 async function tx<T>(db:DB, fn:(client:PoolClient)=>Promise<T>):Promise<T>{
