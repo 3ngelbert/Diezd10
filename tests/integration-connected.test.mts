@@ -65,9 +65,9 @@ test('web y WhatsApp reutilizan exactamente KNOW-04 y límite de tres',async()=>
  });
 });
 test('Stripe inserta inbox idempotente y no cambia suscripción',async()=>{
- let calls=0;const db={query:async(sql:string,params:any[])=>{assert.match(sql,/ON CONFLICT\(provider,external_event_id\) DO NOTHING/);assert.equal(params[0],'evt_test');assert(!sql.includes('subscriptions'));return{rowCount:++calls===1?1:0}}} as any;
+ let calls=0;const receive=async(name:string,params:Record<string,unknown>)=>{assert.equal(name,'d10_preview_stripe_receive');assert.deepEqual(params,{p_event_id:'evt_test',p_event_type:'invoice.paid',p_object_id:'in_test'});return ++calls===1?'stored':'duplicate'};
  const e={external_event_id:'evt_test',event_type:'invoice.paid',payload:{objectId:'in_test'}};
- assert.equal(await insertStripeEvent(db,e),'stored');assert.equal(await insertStripeEvent(db,e),'duplicate');
+ assert.equal(await insertStripeEvent(receive,e),'stored');assert.equal(await insertStripeEvent(receive,e),'duplicate');
 });
 test('worker apagado no consulta base, ni IA ni n8n',async()=>{
  await withEnv({D10_INTEGRATION_PREVIEW:undefined,D10_ADMIN_QUEUE_PREVIEW:'1'},async()=>assert.equal(await runOne({query:()=>{throw Error('unexpected')}} as any),false));

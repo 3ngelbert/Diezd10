@@ -100,11 +100,10 @@ function stripeClient(){
   need(key.startsWith('sk_test_')||key.startsWith('rk_test_'),503,'UNAVAILABLE');
   return new Stripe(key,{maxNetworkRetries:0,timeout:8000});
 }
-export const insertStripeEvent = async (db:Pick<DB,'query'>,e:any) => {
-  const a=await db.query(`INSERT INTO commerce.webhook_events(provider,external_event_id,event_type,livemode,signature_verified,status,payload)
-   VALUES('stripe',$1,$2,false,true,'pending',$3::jsonb) ON CONFLICT(provider,external_event_id) DO NOTHING RETURNING id`,
-   [e.external_event_id,e.event_type,JSON.stringify(e.payload)]);
-  return a.rowCount===1?'stored':'duplicate';
+export const insertStripeEvent = async (receive:typeof rpc,e:any) => {
+  const outcome=await receive('d10_preview_stripe_receive',{p_event_id:e.external_event_id,p_event_type:e.event_type,p_object_id:e.payload.objectId});
+  need(outcome==='stored'||outcome==='duplicate',502,'UNAVAILABLE');
+  return outcome;
 };
 // Webhooks must be mounted before express.json; signature is over the original bytes.
 export function createProviderWebhookRouter() {
@@ -133,15 +132,10 @@ export function createProviderWebhookRouter() {
           if(!isId(actorId)||!allowed(actorId))continue;
           const db=getDb();
           if(!checkRateLimit('meta-rag:'+actorId,30,60000))throw new Boundary(429,'RATE_LIMITED');
-          await tx(db,async c=>{
-            const inserted=await c.query(`INSERT INTO commerce.webhook_events(provider,external_event_id,event_type,livemode,signature_verified,status,payload)
-             VALUES('meta',$1,'rag_preview',false,true,'processing','{}'::jsonb) ON CONFLICT(provider,external_event_id) DO NOTHING RETURNING id`,[event.eventId]);
-            if(!inserted.rowCount)return;
-            // Lexical preview only. Roll back the inbox row if retrieval fails, allowing a safe retry.
-            const cards=await discover(c,actorId,'whatsapp',{query:event.query});
-            await c.query(`UPDATE commerce.webhook_events SET status='processed',processed_at=now(),payload=$2::jsonb WHERE id=$1`,
-              [inserted.rows[0].id,JSON.stringify({cards,delivery:'disabled'})]);
-          });
+          // Lexical retrieval is read-only; duplicate webhook deliveries may repeat it
+          // but never spend provider credit or send WhatsApp messages.
+          const cards=await discover(db,actorId,'whatsapp',{query:event.query});
+          await rpc('d10_preview_meta_receive',{p_event_hash:hash(event.eventId),p_result_count:cards.length});
         }
       }
       res.status(200).send('EVENT_RECEIVED');
@@ -155,7 +149,7 @@ export function createProviderWebhookRouter() {
       try {
         outcome=await stripePreview(req.body,req.get('Stripe-Signature'),{
           stripe,webhookSecret:process.env.D10_STRIPE_TEST_WEBHOOK_SECRET,
-          inbox:{putOnce:(e:any)=>insertStripeEvent(getDb(),e)}
+          inbox:{putOnce:(e:any)=>insertStripeEvent(rpc,e)}
         });
       } catch(e) {
         if(e instanceof Stripe.errors.StripeSignatureVerificationError || (e instanceof Error && ['TEST_ONLY','PAYLOAD','CONFIG'].includes(e.message)))throw new Boundary(400,'INVALID_INPUT');
