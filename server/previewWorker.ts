@@ -127,7 +127,7 @@ async function work(db:pg.Pool,job:Job){
        ...fields.map(k=>script[k]),script.full_script,script.estimated_seconds,script.model,script.prompt_version,job.actor_id]);
     });return;
   }
-  await requireVideoStorageCapacity(db,plan);
+  await requireVideoStorageCapacity(db,job.actor_id,job.organization_id,plan);
   const asset=job.payload.originalAssetId;need(id.test(asset),'ASSET');
   const q=await db.query(`SELECT a.storage_path,a.file_size_bytes,a.duration_seconds FROM content.media_assets a
     WHERE a.id=$1 AND a.content_id=$2 AND a.asset_role='original' AND a.visibility='private' AND a.hosting_provider='r2'
@@ -159,7 +159,8 @@ async function work(db:pg.Pool,job:Job){
   await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256}))})]);
   await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),status:'review_required'},async c=>{
     // Serialize capacity checks with the existing organization's quota lock.
-    const cap=await requireVideoStorageCapacity(c,plan);
+    const current=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,feature);
+    const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,current.plan_code);
     const used=await c.query(`SELECT coalesce(sum(a.file_size_bytes),0) AS bytes FROM content.media_assets a JOIN content.content_items i ON i.id=a.content_id
       WHERE i.organization_id=$1 AND a.hosting_provider='r2' AND a.deleted_at IS NULL`,[job.organization_id]);
     const total=results.reduce((n,r)=>n+r.rendered.data.length,0);

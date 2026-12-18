@@ -194,13 +194,23 @@ export async function scopedContent(db:Pick<DB,'query'>, actorId:string, orgId:s
           ORDER BY recorded_at DESC,id DESC LIMIT 1),false)`,[contentId,orgId,feature]);
   need(q.rowCount===1,403,'DENIED');return q.rows[0];
 }
-// Capacity must be explicitly configured; a missing or invalid limit is never unlimited.
-export async function requireVideoStorageCapacity(db:Pick<DB,'query'>,plan:string):Promise<bigint>{
-  const q=await db.query(`SELECT l.quantity FROM commerce.plans p JOIN commerce.plan_limits l ON l.plan_id=p.id
-    WHERE p.code=$1 AND l.resource_code='video_storage_bytes'`,[plan]);
-  const raw=String(q.rows[0]?.quantity);
+// Private preview capacity is explicit per authorized actor/organization.
+// A configured plan limit can restrict, but never expand, the preview allocation.
+export async function requireVideoStorageCapacity(db:Pick<DB,'query'>,actorId:string,orgId:string,plan:string):Promise<bigint>{
+  const q=await db.query(`SELECT s.video_storage_limit_bytes AS preview_quantity,
+    l.quantity AS plan_quantity, l.plan_id IS NOT NULL AS plan_limit_present
+    FROM private.d10_preview_scope s
+    JOIN commerce.plans p ON p.code=$3 AND p.available
+    LEFT JOIN commerce.plan_limits l ON l.plan_id=p.id AND l.resource_code='video_storage_bytes'
+    WHERE s.actor_id=$1 AND s.organization_id=$2 AND s.enabled`,[actorId,orgId,plan]);
+  const row=q.rows[0], raw=String(row?.preview_quantity);
   need(q.rowCount===1&&/^\d+$/.test(raw)&&BigInt(raw)>0n,503,'UNAVAILABLE');
-  return BigInt(raw);
+  const preview=BigInt(raw);
+  if(row.plan_limit_present===false)return preview;
+  const planRaw=String(row.plan_quantity);
+  need(row.plan_limit_present===true&&/^\d+$/.test(planRaw)&&BigInt(planRaw)>0n,503,'UNAVAILABLE');
+  const limit=BigInt(planRaw);
+  return limit<preview?limit:preview;
 }
 function adminInput(body:unknown) {
   const b=only(body,['requestId','youtubeUrl','city']);need(isId(b.requestId));
@@ -275,7 +285,7 @@ export function createIntegrationRouter(resolve:Resolve){
     need(b.commercial&&Object.keys(b.commercial).length===3&&['description','hashtags','cta'].every(k=>b.commercial[k]===false)&&b.voiceSource==null);
     // hasAudio is determined again from /probe by the private worker, never from the browser.
     planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial:b.commercial,voiceSource:null});
-    await requireVideoStorageCapacity(db,scope.plan_code);
+    await requireVideoStorageCapacity(db,a.userId,b.organizationId,scope.plan_code);
     const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants};
     ok(res,await addJob(db,a.userId,'publish',payload,b.organizationId,b.contentId,{processed_pieces:b.variants.length}),202);
   }));

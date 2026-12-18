@@ -83,13 +83,19 @@ test('WF26 real contract accepts only matching video and city and never exposes 
 });
 
 
-test('publish requires an explicit positive bounded storage allocation before processing',async()=>{
+test('publish requires scoped preview capacity and respects stricter plan limits',async()=>{
+  const org='22222222-2222-4222-8222-222222222222';
   const db=(rows:any[])=>({query:async(sql:string,params:string[])=>{
-    assert.match(sql,/video_storage_bytes/);assert.deepEqual(params,['free']);
+    assert.match(sql,/video_storage_bytes/);assert.match(sql,/s.actor_id=\$1 AND s.organization_id=\$2 AND s.enabled/);
+    assert.deepEqual(params,[id,org,'free']);
     return {rowCount:rows.length,rows};
   }}) as any;
-  assert.equal(await requireVideoStorageCapacity(db([{quantity:'104857600'}]),'free'),104857600n);
-  for(const rows of [[],[{quantity:0}],[{quantity:-1}],[{quantity:'1.5'}],[{quantity:null}],[{quantity:'10'},{quantity:'20'}]]){
-    await assert.rejects(requireVideoStorageCapacity(db(rows),'free'),/UNAVAILABLE/);
+  const check=(rows:any[])=>requireVideoStorageCapacity(db(rows),id,org,'free');
+  const row={preview_quantity:'300000000',plan_limit_present:false,plan_quantity:null};
+  assert.equal(await check([row]),300000000n);
+  assert.equal(await check([{...row,plan_limit_present:true,plan_quantity:'100000000'}]),100000000n);
+  assert.equal(await check([{...row,plan_limit_present:true,plan_quantity:'900000000'}]),300000000n);
+  for(const rows of [[],[row,row],...[0,-1,'1.5',null].map(preview_quantity=>[{...row,preview_quantity}]),[{...row,plan_limit_present:true,plan_quantity:'0'}],[{...row,plan_limit_present:true,plan_quantity:null}]]){
+    await assert.rejects(check(rows),/UNAVAILABLE/);
   }
 });
