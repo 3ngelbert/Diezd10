@@ -107,6 +107,18 @@ export async function usedPreviewStorage(db:Pick<pg.Pool,'query'>,organizationId
   need(used.rowCount===1&&/^\d+$/.test(raw),'STORAGE_CAPACITY');
   return BigInt(raw);
 }
+export async function optionalSpeechFacts(db:Pick<pg.Pool,'query'>,placeId:string|null|undefined,allowEnrichment:boolean):Promise<string[]>{
+  if(!allowEnrichment||!placeId)return [];
+  try{
+    const q=await db.query(`SELECT f.fact_value FROM knowledge.facts f JOIN knowledge.sources s ON s.id=f.source_id
+      JOIN knowledge.documents d ON d.source_id=s.id AND d.id::text=f.fact_value->>'document_id'
+      WHERE s.place_id=$1 AND 'speech'=ANY(s.purposes) AND api.know04_public_source_allowed(s.id)
+      AND d.status='active' AND (d.retention_until IS NULL OR d.retention_until>now())
+      AND f.status='confirmed' AND f.verification_status IN ('verified','evidence_reviewed') AND f.reviewed_by IS NOT NULL AND f.reviewed_at IS NOT NULL
+      AND (f.valid_until IS NULL OR f.valid_until>now()) ORDER BY f.observed_at DESC NULLS LAST,f.id LIMIT 30`,[placeId]);
+    return q.rows.map(x=>JSON.stringify(x.fact_value?.claim)).filter(x=>typeof x==='string'&&x.length<=500);
+  }catch{return []} // No permission fallback to any broader role, private source or unverified evidence.
+}
 async function work(db:pg.Pool,job:Job){
   if(job.action==='admin_import'){await finish(db,job,await runAdmin(job));return}
   const feature=job.action==='speech'?'d10_speech':'video_processing';
@@ -129,25 +141,18 @@ async function work(db:pg.Pool,job:Job){
   };
   const stages=createStages({journal,inspectAudio:undefined,groqKey:process.env.D10_GROQ_KEY,routerKey:process.env.D10_OPENROUTER_KEY});
   if(job.action==='speech'){
-    // Only reviewed facts from eligible, currently active public sources about this content's place.
-    need(scope.place_id,'PLACE');
-    const q=await db.query(`SELECT f.fact_value FROM knowledge.facts f JOIN knowledge.sources s ON s.id=f.source_id
-      JOIN knowledge.documents d ON d.source_id=s.id AND d.id::text=f.fact_value->>'document_id'
-      WHERE s.place_id=$1 AND 'speech'=ANY(s.purposes) AND api.know04_public_source_allowed(s.id)
-      AND d.status='active' AND (d.retention_until IS NULL OR d.retention_until>now())
-      AND f.status='confirmed' AND f.verification_status IN ('verified','evidence_reviewed') AND f.reviewed_by IS NOT NULL AND f.reviewed_at IS NOT NULL
-      AND (f.valid_until IS NULL OR f.valid_until>now()) ORDER BY f.observed_at DESC NULLS LAST,f.id LIMIT 30`,[scope.place_id]);
-    const approvedFacts=q.rows.map(x=>JSON.stringify(x.fact_value?.claim)).filter(x=>typeof x==='string'&&x.length<=500);
-    need(approvedFacts.length>0,'FACTS');
+    // Creative generation does not require a place, knowledge source, or editorial access.
+    // Optional enrichment stays disabled until the separately scoped read permissions are installed.
+    const approvedFacts=await optionalSpeechFacts(db,scope.place_id,enabled('D10_SPEECH_FACTS_PREVIEW'));
     need(job.payload.durationLimit<=(['free','personal_free'].includes(plan)?60:120),'SCRIPT_DURATION');
-    const input={language:job.payload.language,durationLimit:job.payload.durationLimit,approvedFacts,objective:job.payload.objective,audience:job.payload.audience,tone:job.payload.tone};
-    const script=await stages.speech({organizationId:job.organization_id,subjectId:job.content_id,materialSha:sha(JSON.stringify(approvedFacts))},input);
+    const input={language:job.payload.language,durationLimit:job.payload.durationLimit,idea:job.payload.idea||job.payload.objective,approvedFacts,objective:job.payload.objective||'',audience:job.payload.audience||'',tone:job.payload.tone||''};
+    const script=await stages.speech({organizationId:job.organization_id,subjectId:job.content_id,materialSha:sha(JSON.stringify([input.idea,approvedFacts]))},input);
     const scriptId=randomUUID();
-    await finish(db,job,{scriptId,status:'draft'},async c=>{
+    await finish(db,job,{scriptId,status:'draft',draft:{text:script.full_script,estimatedSeconds:script.estimated_seconds,enriched:approvedFacts.length>0}},async c=>{
       await c.query(`INSERT INTO content.scripts(id,organization_id,content_id,place_id,title,objective,input_parameters,
       hook,introduction,first_body,first_open_loop,second_body,second_open_loop,final_body,call_to_action,full_script,estimated_seconds,status,model,prompt_version,created_by)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'draft',$18,$19,$20)`,
-      [scriptId,job.organization_id,job.content_id,scope.place_id,scope.title,input.objective,JSON.stringify({language:input.language,audience:input.audience,tone:input.tone}),
+      [scriptId,job.organization_id,job.content_id,scope.place_id,scope.title,input.objective,JSON.stringify({language:input.language,idea:input.idea,audience:input.audience,tone:input.tone,durationLimit:input.durationLimit,enriched:approvedFacts.length>0}),
        ...fields.map(k=>script[k]),script.full_script,script.estimated_seconds,script.model,script.prompt_version,job.actor_id]);
     });return;
   }

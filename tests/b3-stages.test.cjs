@@ -87,3 +87,16 @@ test('render con voz y subtítulos exige alineación de esos bytes antes de red'
  const media=createPrivateMedia({token:'x'.repeat(32),fetchImpl:()=>a.fail()});const video=Buffer.from('video');
  await a.rejects(media.render({video,videoSha:hash,maxMs:2000,mode:'replace',voice:{wav,sha256:digest(wav),aiGenerated:true},segments:[{sequence:0,start_ms:0,end_ms:500,body:'Hola'}]}),/NARRATION_ALIGNMENT_REQUIRED/);
 });
+
+test('Speech creativo con solo una idea, sin hechos ni ocho secciones obligatorias',async()=>{
+ let calls=0;
+ const s=createStages({routerKey:'fixture',journal:claim(),fetchImpl:async(_,opts)=>{
+   calls++;const data=JSON.parse(opts.body),input=JSON.parse(data.messages[1].content);
+   a.equal(input.idea,'Quiero explicar cómo preparar un paquete');a.deepEqual(input.approvedFacts,[]);
+   a.equal(input.audience,'');a.equal(input.tone,'');a.match(data.messages[0].content,/Puedes combinar u omitir piezas/);
+   return choice({full_script:'Antes de enviar tu paquete, revisa cómo protegerlo. Elige un embalaje adecuado y comprueba que esté cerrado.',estimated_seconds:12});
+ }});
+ const result=await s.speech(scope,{idea:'Quiero explicar cómo preparar un paquete',language:'es',durationLimit:20});
+ a.equal(result.status,'draft');a.equal(result.first_open_loop,'');a.match(result.prompt_version,/flex/);a.equal(calls,1);
+ await a.rejects(s.speech(scope,{idea:'',language:'es',durationLimit:20}),/SPEECH_INPUT/);a.equal(calls,1);
+});

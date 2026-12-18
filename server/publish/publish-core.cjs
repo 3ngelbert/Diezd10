@@ -88,9 +88,15 @@ function captionFiles(segments){
 }
 function validateSpeech(draft,durationLimit){
   need(Number.isSafeInteger(durationLimit)&&durationLimit>0&&durationLimit<=120,'SCRIPT_LIMIT');
-  need(draft&&SPEECH_FIELDS.every(k=>str(draft[k],2500)),'SCRIPT_EIGHT_PARTS');
+  need(draft&&typeof draft==='object'&&!Array.isArray(draft),'SCRIPT_RESPONSE');
+  // The eight fields are editorial guidance, not mandatory spoken sections.
+  // Empty strings keep compatibility with the existing NOT NULL script columns.
+  need(SPEECH_FIELDS.every(k=>draft[k]===undefined||draft[k]===null||(typeof draft[k]==='string'&&draft[k].length<=2500)),'SCRIPT_PARTS');
   need(Number.isSafeInteger(draft.estimated_seconds)&&draft.estimated_seconds>0&&draft.estimated_seconds<=durationLimit,'SCRIPT_DURATION');
-  const parts=Object.fromEntries(SPEECH_FIELDS.map(k=>[k,draft[k].trim()]));
-  return {...parts,full_script:SPEECH_FIELDS.map(k=>parts[k]).join('\n\n'),estimated_seconds:draft.estimated_seconds,status:'draft'};
+  const parts=Object.fromEntries(SPEECH_FIELDS.map(k=>[k,typeof draft[k]==='string'?draft[k].trim():'']));
+  need(draft.full_script===undefined||draft.full_script===null||(typeof draft.full_script==='string'&&draft.full_script.length<=8000),'SCRIPT_TEXT');
+  const full=typeof draft.full_script==='string'&&draft.full_script.trim()?draft.full_script.trim():SPEECH_FIELDS.map(k=>parts[k]).filter(Boolean).join('\n\n');
+  need(str(full,8000),'SCRIPT_TEXT');
+  return {...parts,full_script:full,estimated_seconds:draft.estimated_seconds,status:'draft'};
 }
 module.exports={PLANS,SPEECH_FIELDS,planPublish,normalizeSTT,applyTranslation,captionFiles,validateSpeech};

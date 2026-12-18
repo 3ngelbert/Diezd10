@@ -218,6 +218,21 @@ export async function requireVideoStorageCapacity(db:Pick<DB,'query'>,actorId:st
   const limit=BigInt(planRaw);
   return limit<preview?limit:preview;
 }
+export function parseSpeechBrief(body:unknown){
+  const b=only(body,['organizationId','contentId','requestId','language','idea','objective','audience','tone','durationLimit']);
+  need(isId(b.organizationId)&&isId(b.contentId)&&isId(b.requestId));
+  const optional=(value:unknown,max:number)=>{
+    if(value==null)return '';
+    need(typeof value==='string'&&value.length<=max);
+    const clean=value.replace(/[\r\n\t]+/g,' ').trim();
+    need(!/\p{Cc}/u.test(clean));return clean;
+  };
+  const objective=optional(b.objective,300),idea=optional(b.idea,2000)||objective;
+  need(idea.length>0);
+  const language=b.language??'es',durationLimit=b.durationLimit??60;
+  need(['es','en'].includes(language)&&Number.isInteger(durationLimit)&&durationLimit>=1&&durationLimit<=120);
+  return {organizationId:b.organizationId,contentId:b.contentId,payload:{requestId:b.requestId,language,idea,objective,audience:optional(b.audience,300),tone:optional(b.tone,300),durationLimit}};
+}
 function adminInput(body:unknown) {
   const b=only(body,['requestId','youtubeUrl','city']);need(isId(b.requestId));
   let url:URL;try{url=new URL(text(b.youtubeUrl,500))}catch{throw new Boundary(400,'INVALID_INPUT')}
@@ -278,11 +293,10 @@ export function createIntegrationRouter(resolve:Resolve){
   }));
   router.post('/speech/jobs',route(async(req,res)=>{
     const a=await operator(resolve,req);need(flag('D10_SPEECH_QUEUE_PREVIEW'),404,'DISABLED');
-    const b=only(req.body,['organizationId','contentId','requestId','language','objective','audience','tone','durationLimit']);
-    need(isId(b.organizationId)&&isId(b.contentId)&&isId(b.requestId)&&['es','en'].includes(b.language)&&Number.isInteger(b.durationLimit)&&b.durationLimit>=1&&b.durationLimit<=120);
-    const db=getDb();await scopedContent(db,a.userId,b.organizationId,b.contentId,'d10_speech');
-    const payload={requestId:b.requestId,language:b.language,objective:text(b.objective,300),audience:text(b.audience,300),tone:text(b.tone,300),durationLimit:b.durationLimit};
-    ok(res,await addJob(db,a.userId,'speech',payload,b.organizationId,b.contentId,{scripts:1}),202);
+    const {organizationId,contentId,payload}=parseSpeechBrief(req.body);
+    const db=getDb(),scope=await scopedContent(db,a.userId,organizationId,contentId,'d10_speech');
+    need(payload.durationLimit<=(['free','personal_free'].includes(scope.plan_code)?60:120),400,'INVALID_INPUT');
+    ok(res,await addJob(db,a.userId,'speech',payload,organizationId,contentId,{scripts:1}),202);
   }));
   router.post('/publish/jobs',route(async(req,res)=>{
     const a=await operator(resolve,req);need(flag('D10_PUBLISH_QUEUE_PREVIEW'),404,'DISABLED');

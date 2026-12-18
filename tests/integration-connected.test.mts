@@ -3,9 +3,9 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
 import { createGatewayApp } from '../server/gatewayApp.ts';
-import { createIntegrationRouter, readRagFilters, insertStripeEvent, discover, requireVideoStorageCapacity } from '../server/integrationRouter.ts';
+import { createIntegrationRouter, readRagFilters, insertStripeEvent, discover, requireVideoStorageCapacity, parseSpeechBrief } from '../server/integrationRouter.ts';
 import express from 'express';
-import { runOne, parseAdminDraft, usedPreviewStorage } from '../server/previewWorker.ts';
+import { runOne, parseAdminDraft, usedPreviewStorage, optionalSpeechFacts } from '../server/previewWorker.ts';
 
 const id='11111111-1111-4111-8111-111111111111';
 const withEnv=async (values:Record<string,string|undefined>,fn:()=>Promise<void>)=>{
@@ -114,4 +114,25 @@ test('shared preview capacity counts pending compressions and unreconciled rende
  }}) as any;
  assert.equal(await usedPreviewStorage(fake('219000000'),org,id),219000000n);
  for(const invalid of [null,-1,'4.1'])await assert.rejects(usedPreviewStorage(fake(invalid),org,id),/STORAGE_CAPACITY/);
+});
+
+test('Speech accepts an idea without mandatory form fields or source IDs',()=>{
+ const base={organizationId:id,contentId:id,requestId:id};
+ const brief=parseSpeechBrief({...base,idea:'Un video sobre\n cómo envolver un paquete'});
+ assert.equal(brief.payload.idea,'Un video sobre  cómo envolver un paquete');
+ assert.equal(brief.payload.audience,'');assert.equal(brief.payload.tone,'');
+ assert.equal(brief.payload.durationLimit,60);assert.equal(brief.payload.language,'es');
+ assert.equal(parseSpeechBrief({...base,objective:'Idea anterior'}).payload.idea,'Idea anterior');
+ assert.throws(()=>parseSpeechBrief({...base}),/INVALID_INPUT/);
+ assert.throws(()=>parseSpeechBrief({...base,idea:'test',approvedFacts:['precio falso']}),/INVALID_INPUT/);
+});
+test('Speech works without place, optional knowledge permission or approved sources',async()=>{
+ let queries=0;const forbidden={query:async()=>{queries++;throw Error('permission denied')}} as any;
+ assert.deepEqual(await optionalSpeechFacts(forbidden,null,true),[]);
+ assert.deepEqual(await optionalSpeechFacts(forbidden,id,false),[]);
+ assert.equal(queries,0);
+ assert.deepEqual(await optionalSpeechFacts(forbidden,id,true),[]);
+ assert.equal(queries,1);
+ const approved={query:async()=>({rows:[{fact_value:{claim:'Un hecho revisado'}}]})} as any;
+ assert.deepEqual(await optionalSpeechFacts(approved,id,true),['"Un hecho revisado"']);
 });

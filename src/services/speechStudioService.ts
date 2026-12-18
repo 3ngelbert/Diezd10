@@ -84,15 +84,15 @@ const SPEECH_WORKSPACE_PREFIX = 'd10_speech_workspace_v2';
 
 export function createDefaultBrief(): SpeechFormBrief {
   return {
-    objective: 'Compartir experiencia útil y verificada',
+    objective: '',
     topic: '',
     productOrService: '',
-    audience: 'Visitantes y acompañantes en Guanajuato',
+    audience: '',
     durationSec: 60,
     tone: 'Accesible',
     differentiators: '',
     confirmedInfo: '',
-    cta: 'Guarda el lugar o revisa su ficha en Diezd10',
+    cta: '',
     restrictions: 'No inventar precios, horarios ni promociones no confirmadas',
   };
 }
@@ -191,48 +191,32 @@ export function generateDemoSpeechReplyAndScript(params: {
     trimmedPrompt.toLowerCase().includes('breve') ||
     trimmedPrompt.toLowerCase().includes('15');
 
+  // Local demo only: use the user's idea first, not a forced destination or factual claim.
   const subject =
     brief.topic.trim() ||
     brief.productOrService.trim() ||
+    (trimmedPrompt ? trimmedPrompt.slice(0, 90) : '') ||
     place?.title ||
-    (trimmedPrompt.length > 4 ? trimmedPrompt.slice(0, 56) : 'Tu recomendación Diezd10');
-
-  const confirmedFact = place
-    ? `${place.characteristics.accessInfo} ${place.characteristics.terrain}. ${
-        place.characteristics.accessConfirmed
-          ? 'Datos verificados en ficha.'
-          : 'Algunos detalles de accesibilidad siguen pendientes de confirmación.'
-      }`
-    : brief.confirmedInfo.trim() ||
-      'Comparte únicamente detalles observados directamente por ti, sin inventar precios ni horarios.';
-
-  const ctaLine =
-    brief.cta.trim() || 'Guarda este contenido en Diezd10 para revisarlo con calma antes de salir.';
-
-  let scriptBody = '';
-  if (isShortFormat) {
-    scriptBody = [
-      `[Gancho] Si estás planeando salir hoy, esto es lo que conviene saber sobre ${subject}.`,
-      `[Valor directo] ${trimmedPrompt || brief.objective}. ${confirmedFact}`,
-      `[Cierre] ${ctaLine}`,
-    ].join('\n\n');
-  } else {
-    scriptBody = [
-      `1. Gancho\n¿Planeas visitar ${subject} y quieres saber cómo es llegar antes de salir de casa?`,
-      `2. Introducción\nSoy tu guía en Diezd10. Con un tono ${brief.tone.toLowerCase()}, te comparto lo esencial pensado para ${brief.audience || 'visitantes'}.`,
-      `3. Primer cuerpo de valor\n${
-        place ? `${place.title} en ${place.city}: ${place.shortDesc}` : trimmedPrompt || brief.objective
-      }`,
-      `4. Primer bucle abierto\nPero lo más importante antes de decidir el horario no es la vista, sino cómo se recorre el acceso principal.`,
-      `5. Segundo cuerpo de valor\n${confirmedFact}`,
-      `6. Segundo bucle abierto\nAdemás hay un detalle práctico que marca diferencia según con quién vayas.`,
-      `7. Último cuerpo\n${
-        brief.differentiators.trim() ||
-        'Llevar claras las pendientes, los descansos y qué parte sigue por confirmar evita sorpresas en ruta.'
-      }`,
-      `8. Llamada a la acción\n${ctaLine}`,
-    ].join('\n\n');
-  }
+    'Tu próxima historia';
+  const idea = trimmedPrompt || brief.objective.trim() || subject;
+  const confirmed = brief.confirmedInfo.trim();
+  const detail = brief.differentiators.trim();
+  const ctaLine = brief.cta.trim();
+  const paragraphs = isShortFormat
+    ? [
+        '¿Qué te gustaría que la gente recuerde de esto?',
+        idea,
+        confirmed || detail || '[Añade un consejo o ejemplo que conozcas.]',
+      ]
+    : [
+        'Hay una forma sencilla de contar esta historia.',
+        idea,
+        detail || '[Cuenta qué quieres mostrar y por qué te parece interesante.]',
+        confirmed || '[Incluye un ejemplo real o una experiencia propia.]',
+        '[Cierra con la idea que quieres que se lleve tu audiencia.]',
+      ];
+  if (ctaLine) paragraphs.push(ctaLine);
+  const scriptBody = paragraphs.join('\n\n');
 
   const estimatedDurationSec = estimateReadingSeconds(scriptBody);
   const customNote =
@@ -242,7 +226,7 @@ export function generateDemoSpeechReplyAndScript(params: {
 
   return {
     assistantText: `[Demo local D10 Speech${customNote}] Preparé una propuesta para "${subject}" (${
-      isShortFormat ? 'formato breve adaptado' : 'estructura en 8 pasos'
+      isShortFormat ? 'formato breve adaptado' : 'base narrativa flexible'
     }, ~${estimatedDurationSec} s). Puedes editarla, versionarla o aprobarla en la pestaña Guiones.`,
     scriptTitle: `Guion · ${subject}`,
     scriptBody,

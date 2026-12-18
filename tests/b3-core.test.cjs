@@ -10,3 +10,13 @@ test('sin pista no inventa discurso',()=>{a.equal(normalizeSTT(null,{durationMs:
 test('transcripción preserva marcas y traducción IDs',()=>{const x=normalizeSTT({text:'hola',language:'spanish',segments:[{start:0,end:0.8,text:'hola'}]},{durationMs:1000,hasAudio:true});const t=applyTranslation(x.segments,[{sequence:0,body:'hello'}]);a.equal(t[0].end_ms,800);a.match(captionFiles(t).vtt,/00:00:00.800/);a.match(captionFiles(t).srt,/00:00:00,800/);});
 test('rechaza tiempo fuera del audio',()=>a.throws(()=>normalizeSTT({text:'x',language:'es',segments:[{start:0,end:2,text:'x'}]},{durationMs:1000,hasAudio:true}),/TIMING/));
 test('guion orden determinista y borrador',()=>{let x=Object.fromEntries(SPEECH_FIELDS.map(k=>[k,k]));x.estimated_seconds=30;const s=validateSpeech(x,60);a.equal(s.status,'draft');a.equal(s.full_script.split('\n\n').length,8);});
+
+test('Speech admite narración continua y piezas opcionales sin relleno',()=>{
+ const v=validateSpeech({full_script:'Te cuento una idea. Prueba con un ejemplo sencillo.',hook:'Te cuento una idea.',estimated_seconds:10},20);
+ a.equal(v.full_script,'Te cuento una idea. Prueba con un ejemplo sencillo.');
+ a.equal(v.first_open_loop,'');a.equal(v.call_to_action,'');
+ a.equal(validateSpeech({first_body:'Un consejo útil.',estimated_seconds:5},20).full_script,'Un consejo útil.');
+ a.throws(()=>validateSpeech({estimated_seconds:5},20),/SCRIPT_TEXT/);
+ a.throws(()=>validateSpeech({full_script:'Prueba',estimated_seconds:61},60),/SCRIPT_DURATION/);
+ a.throws(()=>validateSpeech({full_script:'Prueba',hook:42,estimated_seconds:5},20),/SCRIPT_PARTS/);
+});
