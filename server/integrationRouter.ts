@@ -194,6 +194,14 @@ export async function scopedContent(db:Pick<DB,'query'>, actorId:string, orgId:s
           ORDER BY recorded_at DESC,id DESC LIMIT 1),false)`,[contentId,orgId,feature]);
   need(q.rowCount===1,403,'DENIED');return q.rows[0];
 }
+// Capacity must be explicitly configured; a missing or invalid limit is never unlimited.
+export async function requireVideoStorageCapacity(db:Pick<DB,'query'>,plan:string):Promise<bigint>{
+  const q=await db.query(`SELECT l.quantity FROM commerce.plans p JOIN commerce.plan_limits l ON l.plan_id=p.id
+    WHERE p.code=$1 AND l.resource_code='video_storage_bytes'`,[plan]);
+  const raw=String(q.rows[0]?.quantity);
+  need(q.rowCount===1&&/^\d+$/.test(raw)&&BigInt(raw)>0n,503,'UNAVAILABLE');
+  return BigInt(raw);
+}
 function adminInput(body:unknown) {
   const b=only(body,['requestId','youtubeUrl','city']);need(isId(b.requestId));
   let url:URL;try{url=new URL(text(b.youtubeUrl,500))}catch{throw new Boundary(400,'INVALID_INPUT')}
@@ -267,6 +275,7 @@ export function createIntegrationRouter(resolve:Resolve){
     need(b.commercial&&Object.keys(b.commercial).length===3&&['description','hashtags','cta'].every(k=>b.commercial[k]===false)&&b.voiceSource==null);
     // hasAudio is determined again from /probe by the private worker, never from the browser.
     planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial:b.commercial,voiceSource:null});
+    await requireVideoStorageCapacity(db,scope.plan_code);
     const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants};
     ok(res,await addJob(db,a.userId,'publish',payload,b.organizationId,b.contentId,{processed_pieces:b.variants.length}),202);
   }));

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
 import { createGatewayApp } from '../server/gatewayApp.ts';
-import { createIntegrationRouter, readRagFilters, insertStripeEvent, discover } from '../server/integrationRouter.ts';
+import { createIntegrationRouter, readRagFilters, insertStripeEvent, discover, requireVideoStorageCapacity } from '../server/integrationRouter.ts';
 import express from 'express';
 import { runOne, parseAdminDraft } from '../server/previewWorker.ts';
 
@@ -80,4 +80,16 @@ test('WF26 real contract accepts only matching video and city and never exposes 
  assert.throws(()=>parseAdminDraft({...draft,estado:'publicado'},expected));
  assert.throws(()=>parseAdminDraft({...draft,video:{...draft.video,external_video_id:'12345678901'}},expected));
  assert.throws(()=>parseAdminDraft({...draft,ciudad_referencia:'León'},expected));
+});
+
+
+test('publish requires an explicit positive bounded storage allocation before processing',async()=>{
+  const db=(rows:any[])=>({query:async(sql:string,params:string[])=>{
+    assert.match(sql,/video_storage_bytes/);assert.deepEqual(params,['free']);
+    return {rowCount:rows.length,rows};
+  }}) as any;
+  assert.equal(await requireVideoStorageCapacity(db([{quantity:'104857600'}]),'free'),104857600n);
+  for(const rows of [[],[{quantity:0}],[{quantity:-1}],[{quantity:'1.5'}],[{quantity:null}],[{quantity:'10'},{quantity:'20'}]]){
+    await assert.rejects(requireVideoStorageCapacity(db(rows),'free'),/UNAVAILABLE/);
+  }
 });
