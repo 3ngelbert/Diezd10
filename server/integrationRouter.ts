@@ -54,12 +54,18 @@ async function operator(resolve:Resolve, req:Request) {
 // Same trusted profile and retrieval contract for web and WhatsApp. No caller-provided filters.
 export async function readRagFilters(db:Pick<DB,'query'>, actorId:string) {
   const {rows}=await db.query(`
-    SELECT ep.id AS profile_id, r.criterion_id,r.importance,r.comparison,r.desired_value,c.value_type,c.active,
+    WITH authorized_actor AS (
+      SELECT DISTINCT actor_id FROM private.d10_preview_scope WHERE actor_id=$1 AND enabled
+    )
+    SELECT a.actor_id, ep.id AS profile_id, r.criterion_id,r.importance,r.comparison,r.desired_value,c.value_type,c.active,
       coalesce((SELECT granted FROM private.user_consents u WHERE u.user_id=$1 AND u.purpose='personalization'
         ORDER BY recorded_at DESC,id DESC LIMIT 1),false) AS consent
-    FROM private.experience_profiles ep LEFT JOIN private.user_requirements r ON r.profile_id=ep.id
-      LEFT JOIN accessibility.criteria c ON c.id=r.criterion_id WHERE ep.user_id=$1 ORDER BY ep.id LIMIT 52`,[actorId]);
-  const profiles=new Set(rows.map(r=>r.profile_id));
+    FROM authorized_actor a LEFT JOIN private.experience_profiles ep ON ep.user_id=a.actor_id
+      LEFT JOIN private.user_requirements r ON r.profile_id=ep.id
+      LEFT JOIN accessibility.criteria c ON c.id=r.criterion_id ORDER BY ep.id LIMIT 52`,[actorId]);
+  // A missing authorized scope must not be confused with a user who has no profile.
+  need(rows.length>0 && rows.every(r=>r.actor_id===actorId),403,'DENIED');
+  const profiles=new Set(rows.map(r=>r.profile_id).filter(Boolean));
   // Multiple profiles need a trusted selection mechanism. Never silently drop a required criterion.
   need(profiles.size<=1 && rows.length<=50,409,'CONFLICT');
   const requirements=rows.filter(r=>r.criterion_id!=null);
@@ -222,6 +228,14 @@ function adminInput(body:unknown) {
 }
 async function addJob(db:DB,actorId:string,kind:'admin_import'|'speech'|'publish',payload:any,organizationId:string|null,contentId:string|null,amounts?:Record<string,number>){
   const key=hash(JSON.stringify([kind,payload,organizationId,contentId]));
+  if(amounts&&organizationId&&contentId){
+    // Service-only transaction reuses the established global quota and org locks.
+    // The restricted database login never reads other organizations' usage records.
+    const result=await rpc('d10_preview_enqueue_metered',{p_actor:actorId,p_org:organizationId,p_content:contentId,p_action:kind,p_request:payload.requestId,p_hash:key,p_payload:payload});
+    need(isId(result?.jobId)&&['queued','running','review_required','failed','uncertain'].includes(result?.status),502,'UNAVAILABLE');
+    return {jobId:result.jobId,status:result.status};
+  }
+  need(kind==='admin_import'&&organizationId===null&&contentId===null&&!amounts,400,'INVALID_INPUT');
   return tx(db,async c=>{
     const insert=await c.query(`INSERT INTO private.d10_preview_jobs(actor_id,organization_id,content_id,action,request_id,request_hash,payload)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT(actor_id,request_id) DO NOTHING RETURNING id,status,request_hash`,
@@ -231,7 +245,6 @@ async function addJob(db:DB,actorId:string,kind:'admin_import'|'speech'|'publish
       need(old.rows[0]?.request_hash===key,409,'CONFLICT');return {jobId:old.rows[0].id,status:old.rows[0].status};
     }
     const job=insert.rows[0];
-    if(amounts&&organizationId)await c.query('SELECT api.reserve_usage($1,$2,$3::jsonb)',[organizationId,'preview:'+job.id,JSON.stringify(amounts)]);
     return {jobId:job.id,status:job.status};
   });
 }

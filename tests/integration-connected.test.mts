@@ -44,17 +44,20 @@ test('operador autenticado requerido antes de acceso a base o proveedor',async()
  await listen(app,async base=>{const r=await fetch(base+'/api/integration/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"query":"café"}'});assert.equal(r.status,403)});
  });
 });
-const requirement={profile_id:id,criterion_id:id,importance:'required',comparison:'eq',desired_value:true,value_type:'boolean',active:true,consent:true};
+const requirement={actor_id:id,profile_id:id,criterion_id:id,importance:'required',comparison:'eq',desired_value:true,value_type:'boolean',active:true,consent:true};
 test('filtros de Rag 10 no ignoran necesidades exigidas ni consentimiento',async()=>{
  const db=(rows:any[])=>({query:async()=>({rows})}) as any;
  assert.deepEqual(await readRagFilters(db([requirement]),id),{strictAccessibility:true,requirements:[{criterion_id:id,importance:'required',comparison:'eq',desired_value:true}]});
  await assert.rejects(readRagFilters(db([{...requirement,consent:false}]),id));
+ await assert.rejects(readRagFilters(db([]),id),/DENIED/);
+ await assert.rejects(readRagFilters(db([{...requirement,actor_id:'other'}]),id),/DENIED/);
+ assert.deepEqual(await readRagFilters(db([{actor_id:id,profile_id:null,criterion_id:null}]),id),{strictAccessibility:true,requirements:[]});
  await assert.rejects(readRagFilters(db([requirement,{...requirement,profile_id:'different'}]),id));
  await assert.rejects(readRagFilters(db([{...requirement,active:false}]),id));
 });
 test('web y WhatsApp reutilizan exactamente KNOW-04 y límite de tres',async()=>{
  await withEnv({D10_INTEGRATION_OPERATOR_IDS:id},async()=>{
- const calls:any[]=[];const fakeDb={query:async()=>({rows:[]})} as any;
+ const calls:any[]=[];const fakeDb={query:async()=>({rows:[{actor_id:id,profile_id:null,criterion_id:null}]})} as any;
  const client={schema:(schema:string)=>({rpc:async(name:string,args:any)=>{calls.push({schema,name,args});return {data:{places:[],count:0,strictAccessibility:true},error:null}}})} as any;
  assert.deepEqual(await discover(fakeDb,id,'web',{query:'café'},client),[]);
  assert.deepEqual(await discover(fakeDb,id,'whatsapp',{query:'café'},client),[]);

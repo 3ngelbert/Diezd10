@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import express, { type Request } from 'express';
 import { AwsClient } from 'aws4fetch';
-import pg from 'pg';
+import { createIntegrationPool } from './integrationDb.js';
 
 const LIMIT = 100 * 1024 * 1024;
 const ORIGINAL = 'd10-media-originals';
@@ -47,7 +47,7 @@ export function createPub02Router(resolveUser: (req: Request) => Promise<string 
   const router = express.Router();
   if (process.env.D10_PUB02_PREVIEW !== '1') return router;
   const env = (name: string) => process.env[name] || fail('PUB02_NOT_CONFIGURED', 503);
-  const db = new pg.Pool({ connectionString: env('D10_PUB02_READONLY_DATABASE_URL'), max: 3, connectionTimeoutMillis: 5000, statement_timeout: 5000 });
+  const db = createIntegrationPool(env('D10_PUB02_READONLY_DATABASE_URL'));
   const r2 = new AwsClient({ accessKeyId: env('D10_R2_ACCESS_KEY_ID'), secretAccessKey: env('D10_R2_SECRET_ACCESS_KEY'), region: 'auto', service: 's3', retries: 0 });
   const account = env('D10_R2_ACCOUNT_ID');
   if (!/^[a-f0-9]{32}$/.test(account)) fail('PUB02_NOT_CONFIGURED', 503);

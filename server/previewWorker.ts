@@ -74,11 +74,20 @@ async function finish(db:pg.Pool,job:Job,result:unknown,save?:(c:pg.PoolClient)=
   try{
     await c.query('BEGIN');
     if(job.organization_id){
-      await c.query('SELECT 1 FROM core.organizations WHERE id=$1 FOR UPDATE',[job.organization_id]);
+      // A private storage lock serializes preview renders without write access to core organizations.
+      if(job.action==='publish')await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['d10-preview-storage:'+job.organization_id]);
       await scopedContent(c as any,job.actor_id,job.organization_id,job.content_id,job.action==='speech'?'d10_speech':'video_processing');
     }
     if(save)await save(c);
-    if(job.organization_id)await c.query('SELECT api.finalize_usage($1,$2,true)',[job.organization_id,'preview:'+job.id]);
+    if(job.organization_id){
+      // Reserved -> consumed keeps both the tenant and global budget totals unchanged.
+      // No release, other resource, or other tenant is accessible to the worker.
+      const resource=job.action==='speech'?'scripts':'processed_pieces';
+      const amount=job.action==='speech'?1:job.payload.variants.length;
+      const consumed=await c.query(`UPDATE commerce.usage_records SET status='consumed',finalized_at=now()
+        WHERE organization_id=$1 AND request_key=$2 AND resource_code=$3 AND amount=$4 AND status='reserved' AND period_end>now()`,[job.organization_id,'preview:'+job.id,resource,amount]);
+      need(consumed.rowCount===1,'RESERVATION');
+    }
     const q=await c.query("UPDATE private.d10_preview_jobs SET status='review_required',result=$2::jsonb,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify(result)]);
     need(q.rowCount===1);await c.query('COMMIT');
   }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
@@ -158,7 +167,7 @@ async function work(db:pg.Pool,job:Job){
   }
   await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256}))})]);
   await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),status:'review_required'},async c=>{
-    // Serialize capacity checks with the existing organization's quota lock.
+    // Serialize private render capacity checks with the preview storage transaction lock.
     const current=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,feature);
     const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,current.plan_code);
     const used=await c.query(`SELECT coalesce(sum(a.file_size_bytes),0) AS bytes FROM content.media_assets a JOIN content.content_items i ON i.id=a.content_id
