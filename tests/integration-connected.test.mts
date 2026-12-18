@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto';
 import { createGatewayApp } from '../server/gatewayApp.ts';
 import { createIntegrationRouter, readRagFilters, insertStripeEvent, discover, requireVideoStorageCapacity } from '../server/integrationRouter.ts';
 import express from 'express';
-import { runOne, parseAdminDraft } from '../server/previewWorker.ts';
+import { runOne, parseAdminDraft, usedPreviewStorage } from '../server/previewWorker.ts';
 
 const id='11111111-1111-4111-8111-111111111111';
 const withEnv=async (values:Record<string,string|undefined>,fn:()=>Promise<void>)=>{
@@ -101,4 +101,17 @@ test('publish requires scoped preview capacity and respects stricter plan limits
   for(const rows of [[],[row,row],...[0,-1,'1.5',null].map(preview_quantity=>[{...row,preview_quantity}]),[{...row,plan_limit_present:true,plan_quantity:'0'}],[{...row,plan_limit_present:true,plan_quantity:null}]]){
     await assert.rejects(check(rows),/UNAVAILABLE/);
   }
+});
+
+
+test('shared preview capacity counts pending compressions and unreconciled renders',async()=>{
+ const org='22222222-2222-4222-8222-222222222222';
+ const fake=(bytes:unknown)=>({query:async(sql:string,args:unknown[])=>{
+   assert.match(sql,/count\(\*\)\*104857600/);
+   assert.match(sql,/pendingObjects/);
+   assert.match(sql,/j.id<>\$2/);
+   assert.deepEqual(args,[org,id]);return {rows:[{bytes}],rowCount:1};
+ }}) as any;
+ assert.equal(await usedPreviewStorage(fake('219000000'),org,id),219000000n);
+ for(const invalid of [null,-1,'4.1'])await assert.rejects(usedPreviewStorage(fake(invalid),org,id),/STORAGE_CAPACITY/);
 });

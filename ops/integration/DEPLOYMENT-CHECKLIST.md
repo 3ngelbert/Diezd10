@@ -4,13 +4,13 @@ Do not enable production flags, send WhatsApp messages, charge Stripe live accou
 ## Database
 - Private scope and queue installed; storage capacity is scoped to the verified personal test workspace, separately from the Business test organization. The 300 MB allocation is not a plan-wide setting.
 - Gateway RAG preference reads are scoped to enabled operators. Worker reservation and compression reads are scoped to preview jobs.
-- Service-only metered queue RPC atomically creates work and calls the existing reserve_usage, including global free budget. Worker may consume only its running job's existing reservation; no release permission. SQL function is documented in APPLIED-metered-enqueue.sql.
+- Service-only metered queue RPC atomically creates work and calls the existing reserve_usage, including global free budget. Worker may consume only its running job's existing reservation; no release permission. Draft writes are tied to an active personal job, its reserved usage, and exact output identifiers. No update/delete/publish permissions. SQL function is documented in APPLIED-metered-enqueue.sql.
 - Source candidates exist only as drafts, pending rights/knowledge consent and editorial review. No embeddings or active documents generated.
 
 ## Deployment order
 1. Deploy the review branch to Vercel Preview. Keep private flags disabled. Check commit status and build.
 2. Deploy EasyPanel private Gateway/PUB-02 (not Vercel for binary uploads) and Worker using the same review commit. Both database connection URLs must use sslmode=verify-full. Keep FFmpeg internal and use existing authenticated bridge.
-3. Confirm role access in the actual host. Before enabling publish, complete private storage serialization across PUB-02 uploads/outputs and Worker renders, plus scoped draft writes. Before enabling speech, complete scoped fact reads and script writes. Verify only the authorized personal organization can consume. No synthetic jobs against real providers at this stage.
+3. Confirm role access in the actual host. PUB-02 and Publish share private storage serialization and account for outstanding output capacity; scoped personal draft insert policies have been installed. Before enabling either, confirm the new commit is deployed on the actual Gateway and Worker with secure credentials. Before enabling speech, complete scoped reads of eligible editorial facts. Verify only the authorized personal organization can consume. No synthetic jobs against real providers at this stage.
 4. Admin: existing WF26 must be published with only authenticated editorial invoker and real Exa credential; no public forms or auto-publishing.
 5. KNOW-01/02/03: confirm adapted inputs, one authorized invoker, rights and consent on a concrete source. Activate only after editorial approval; lexical RAG has no provider cost.
 6. Meta: register HTTPS test callback, configure original-body signature and test identifiers; no outbound messages or change to real number. Stripe: use test credentials, actual matching test price map, webhook test endpoint and subscription reconciliation before paid plans.

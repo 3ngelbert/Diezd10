@@ -73,7 +73,7 @@ export function createPub02Router(resolveUser: (req: Request) => Promise<string 
     await r.body?.cancel();
     return r.status !== 412;
   };
-  const rpc = async (name: 'pub02_reserve_compression'|'pub02_confirm_and_claim'|'pub02_finish_compression', params: Record<string, unknown>) => {
+  const rpc = async (name: 'd10_preview_pub02_reserve'|'pub02_confirm_and_claim'|'pub02_finish_compression', params: Record<string, unknown>) => {
     const token = env('SUPABASE_SERVICE_ROLE_KEY');
     const r = await fetch(new URL(`/rest/v1/rpc/${name}`, supabase), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000), headers: { apikey: token, Authorization: `Bearer ${token}`, 'Content-Profile': 'api', 'Content-Type': 'application/json' }, body: JSON.stringify(params) });
     if (!r.ok) { await r.body?.cancel(); return fail('PUB02_RPC_REJECTED_OR_UNAVAILABLE'); }
@@ -127,7 +127,7 @@ export function createPub02Router(resolveUser: (req: Request) => Promise<string 
       const prior = await db.query('SELECT 1 FROM content.media_assets WHERE id=$1', [upload]);
       if (!prior.rowCount) await createOnly(ORIGINAL, manifestKey, manifest, 'application/json');
       if (!(await get(ORIGINAL, manifestKey, 4096)).equals(manifest)) return fail('UPLOAD_ID_CONFLICT', 409);
-      const c = await rpc('pub02_reserve_compression', { p_actor:s.actor, p_organization_id:s.org, p_content_id:s.content, p_original_asset_id:upload, p_extension:ext, p_original_bytes:p.bytes, p_duration_seconds:p.duration });
+      const c = await rpc('d10_preview_pub02_reserve', { p_actor:s.actor, p_organization_id:s.org, p_content_id:s.content, p_original_asset_id:upload, p_extension:ext, p_original_bytes:p.bytes, p_duration_seconds:p.duration });
       if (c.organizationId !== s.org || c.contentId !== s.content || c.originalAssetId !== upload || c.requestKey !== `pub02:${upload}` || !validId(c.jobId)) return fail('INVALID_RESERVATION');
       const originalKey = nonEmpty(c.originalKey);
       if (originalKey.startsWith('_pub02/')) return fail('INVALID_STORAGE_KEY');

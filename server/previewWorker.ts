@@ -92,6 +92,21 @@ async function finish(db:pg.Pool,job:Job,result:unknown,save?:(c:pg.PoolClient)=
     need(q.rowCount===1);await c.query('COMMIT');
   }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
 }
+// A single snapshot counts registered media, outstanding compression capacity and
+// unreconciled render objects. The shared advisory lock protects new PUB-02 reservations.
+export async function usedPreviewStorage(db:Pick<pg.Pool,'query'>,organizationId:string,jobId:string):Promise<bigint>{
+  const used=await db.query(`SELECT
+    (SELECT coalesce(sum(a.file_size_bytes),0) FROM content.media_assets a JOIN content.content_items i ON i.id=a.content_id
+      WHERE i.organization_id=$1 AND a.hosting_provider='r2' AND a.deleted_at IS NULL)
+    + (SELECT count(*)*104857600::bigint FROM content.processing_jobs j
+      WHERE j.organization_id=$1 AND j.action='compress_video' AND j.status<>'succeeded')
+    + (SELECT coalesce(sum(CASE WHEN obj->>'bytes' ~ '^[1-9][0-9]{0,8}$' THEN greatest(1,(obj->>'bytes')::bigint) ELSE 104857600 END),0)
+      FROM private.d10_preview_jobs j CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(j.result->'pendingObjects')='array' THEN j.result->'pendingObjects' ELSE '[]'::jsonb END) obj
+      WHERE j.organization_id=$1 AND j.id<>$2 AND j.action='publish' AND j.status IN ('running','uncertain','failed')) AS bytes`,[organizationId,jobId]);
+  const raw=String(used.rows[0]?.bytes);
+  need(used.rowCount===1&&/^\d+$/.test(raw),'STORAGE_CAPACITY');
+  return BigInt(raw);
+}
 async function work(db:pg.Pool,job:Job){
   if(job.action==='admin_import'){await finish(db,job,await runAdmin(job));return}
   const feature=job.action==='speech'?'d10_speech':'video_processing';
@@ -136,7 +151,8 @@ async function work(db:pg.Pool,job:Job){
        ...fields.map(k=>script[k]),script.full_script,script.estimated_seconds,script.model,script.prompt_version,job.actor_id]);
     });return;
   }
-  await requireVideoStorageCapacity(db,job.actor_id,job.organization_id,plan);
+  const previewCap=await requireVideoStorageCapacity(db,job.actor_id,job.organization_id,plan);
+  need(await usedPreviewStorage(db,job.organization_id,job.id)<previewCap,'STORAGE_CAPACITY');
   const asset=job.payload.originalAssetId;need(id.test(asset),'ASSET');
   const q=await db.query(`SELECT a.storage_path,a.file_size_bytes,a.duration_seconds FROM content.media_assets a
     WHERE a.id=$1 AND a.content_id=$2 AND a.asset_role='original' AND a.visibility='private' AND a.hosting_provider='r2'
@@ -165,15 +181,14 @@ async function work(db:pg.Pool,job:Job){
     const outputId=randomUUID();
     results.push({outputId,language:v.language,rendered,checked,segments:tracks.segments,storagePath:'d10-media-processed/processed/'+job.organization_id+'/'+job.content_id+'/'+outputId+'.mp4'});
   }
-  await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256}))})]);
+  await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256,bytes:r.rendered.data.length}))})]);
   await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),status:'review_required'},async c=>{
     // Serialize private render capacity checks with the preview storage transaction lock.
     const current=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,feature);
     const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,current.plan_code);
-    const used=await c.query(`SELECT coalesce(sum(a.file_size_bytes),0) AS bytes FROM content.media_assets a JOIN content.content_items i ON i.id=a.content_id
-      WHERE i.organization_id=$1 AND a.hosting_provider='r2' AND a.deleted_at IS NULL`,[job.organization_id]);
+    const used=await usedPreviewStorage(c,job.organization_id,job.id);
     const total=results.reduce((n,r)=>n+r.rendered.data.length,0);
-    need(BigInt(used.rows[0].bytes)+BigInt(total)<=cap,'STORAGE_CAPACITY');
+    need(used+BigInt(total)<=cap,'STORAGE_CAPACITY');
     for(const r of results){
       await r2.put(r.storagePath,r.rendered.data);need(sha(await r2.get(r.storagePath))===r.rendered.sha256,'OUTPUT_INTEGRITY');
       await c.query(`INSERT INTO content.media_assets(id,content_id,parent_asset_id,asset_role,hosting_provider,storage_path,playback_type,playback_status,processing_status,visibility,mime_type,duration_seconds,file_size_bytes,width_px,height_px,language,retention_until)
