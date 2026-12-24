@@ -1,0 +1,52 @@
+{
+  "name": "D10-KNOW-02 | Adaptador de normalización",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "0bdc0f77-07ff-433d-9e8d-23643cedce91",
+      "name": "Entrada de invocador autorizado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "'use strict';\n// Pure transformation: no credentials, fetch, file IO, LLM, database or authorization.\n// Pass only material approved for processing by an authenticated server invoker.\n// The output is NEVER publication approval or proof of rights.\nconst UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;\nconst kinds = new Set(['video','document','merchant','editorial','website','denue','community','assessment']);\nconst factTypes = new Set(['identity','product','price','hours','mobility','accessibility','inclusion','tourism','experience','service']);\nfunction fail(code) { throw new Error(code); }\nfunction assert(test, code) { if (!test) fail(code); }\nfunction clean(v,max=100000) {\n  assert(typeof v==='string','TEXT_REQUIRED');\n  const out=v.normalize('NFC').replace(/\\r\\n?/g,'\\n').trim();\n  assert(out.length>0&&out.length<=max&&!/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(out),'TEXT_INVALID');\n  return out;\n}\nfunction uuid(v) { assert(typeof v==='string'&&UUID.test(v),'UUID_INVALID');return v.toLowerCase(); }\nfunction optionalUuid(v) { return v==null?null:uuid(v); }\nfunction timestamp(v) {\n  if(v==null)return null;\n  assert(typeof v==='string'&&/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:\\d\\d)$/.test(v)&&Number.isFinite(Date.parse(v)),'DATE_INVALID');\n  return new Date(v).toISOString();\n}\nfunction sourceUrl(v) {\n  if(v==null)return null;\n  assert(typeof v==='string'&&v.length<=2048&&/^https:\\/\\/[^\\s]+$/i.test(v)&&!v.includes('@'),'URL_INVALID');\n  // Store only provider/editor-approved public canonical links, never presigned URLs.\n  assert(!/[?&](?:x-amz-[^=]+|token|signature|sig|key|access_token)=/i.test(v),'URL_SECRET');\n  return v;\n}\nfunction normalizeSource(s) {\n  assert(s&&typeof s==='object'&&kinds.has(s.kind),'SOURCE_INVALID');\n  // Explicit public urban candidate only. Private material stays outside this module.\n  assert(s.scope==='urban_public_candidate','SCOPE_DENIED');\n  const placeId=uuid(s.placeId), org=optionalUuid(s.organizationId), content=optionalUuid(s.contentId), personal=optionalUuid(s.personalOriginContentId);\n  assert(!personal||(!org&&!content&&s.kind==='video'),'PERSONAL_ORIGIN_INVALID');\n  const observed=timestamp(s.observedAt), valid=timestamp(s.validUntil);\n  assert(!observed||!valid||Date.parse(valid)>Date.parse(observed),'VALIDITY_INVALID');\n  return {organization_id:org,place_id:placeId,content_id:content,personal_origin_content_id:personal,\n    source_type:s.kind,title:clean(s.title,300),source_url:sourceUrl(s.sourceUrl),\n    visibility:'public',status:'draft',verification_status:'unreviewed',rights_status:'pending',\n    purposes:['urban'],observed_at:observed,valid_until:valid};\n}\nfunction normalizeUnits(units) {\n  assert(Array.isArray(units)&&units.length>0&&units.length<=300,'UNITS_INVALID');\n  const ids=new Set();let total=0;\n  return units.map((u)=>{\n    assert(u&&typeof u.id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(u.id)&&!ids.has(u.id),'UNIT_ID_INVALID');\n    ids.add(u.id);\n    const text=clean(u.text,60000);total+=text.length;assert(total<=250000,'DOCUMENT_TOO_LARGE');\n    const out={id:u.id,text};\n    if(u.page!=null){assert(Number.isInteger(u.page)&&u.page>0&&u.page<=10000,'PAGE_INVALID');out.page=u.page;}\n    if(u.startMs!=null||u.endMs!=null){\n      assert(Number.isSafeInteger(u.startMs)&&Number.isSafeInteger(u.endMs)&&u.startMs>=0&&u.endMs>u.startMs,'TIME_INVALID');\n      out.startMs=u.startMs;out.endMs=u.endMs;\n    }\n    return out;\n  });\n}\n// KNOW-02: accepts text directly or pages already extracted by a trusted PDF/OCR adapter.\n// Images and binary docs are NOT parsed here; never accept arbitrary URL downloads.\nfunction normalizeEvidence(input) {\n  assert(input&&['text','pdf_text','ocr_text'].includes(input.extractionKind),'EXTRACTION_REQUIRED');\n  assert(input.source&&['document','merchant','community','assessment','editorial'].includes(input.source.kind),'EVIDENCE_SOURCE_INVALID');\n  normalizeSource(input.source);\n  let units;\n  if(input.extractionKind==='text'){\n    units=[{id:'text-1',text:clean(input.text,60000)}];\n  }else{\n    assert(Array.isArray(input.pages)&&input.pages.length>0&&input.pages.length<=300,'PAGES_REQUIRED');\n    units=input.pages.map(p=>({id:'page-'+p.page,page:p.page,text:p.text}));\n    assert(input.pages.every(p=>Number.isInteger(p.page)&&p.page>0),'PAGE_INVALID');\n  }\n  return {source:input.source,units:normalizeUnits(units),facts:[],\n    extractionKind:input.extractionKind,requiresReview:true};\n}\n// KNOW-01: prepare common material, validate each candidate against an exact quote.\n// Facts remain unreviewed. A quote match does NOT prove the proposed interpretation.\nfunction normalizeKnowledge(input){\n  assert(input&&typeof input==='object','INPUT_INVALID');\n  const sourceDraft=normalizeSource(input.source);\n  const units=normalizeUnits(input.units);\n  const unitMap=new Map(units.map(u=>[u.id,u]));\n  const candidates=input.facts??[];\n  assert(Array.isArray(candidates)&&candidates.length<=200,'FACTS_INVALID');\n  const seen=new Set();\n  const factDrafts=candidates.map(f=>{\n    assert(f&&factTypes.has(f.category),'FACT_CATEGORY_INVALID');\n    assert(typeof f.code==='string'&&/^[a-z][a-z0-9_.-]{0,99}$/.test(f.code),'FACT_CODE_INVALID');\n    const unit=unitMap.get(f.unitId);\n    assert(unit,'CITATION_UNIT_MISSING');\n    const quote=clean(f.quote,2000);assert(unit.text.includes(quote),'CITATION_NOT_FOUND');\n    assert(f.value&&typeof f.value==='object'&&!Array.isArray(f.value),'FACT_VALUE_INVALID');\n    const value=JSON.stringify(f.value);assert(value&&value.length<=4000,'FACT_VALUE_TOO_LARGE');\n    const key=JSON.stringify([f.code,f.unitId,quote,value]);assert(!seen.has(key),'DUPLICATE_FACT');seen.add(key);\n    return {fact_code:f.code,fact_value:{category:f.category,claim:f.value,citation:{unit_id:unit.id,quote,\n      ...(unit.page!=null?{page:unit.page}:{}),...(unit.startMs!=null?{start_ms:unit.startMs,end_ms:unit.endMs}:{})}},\n      status:'pending',verification_status:'unreviewed',observed_at:sourceDraft.observed_at,valid_until:sourceDraft.valid_until};\n  });\n  return {sourceDraft,documentDraft:{title:sourceDraft.title,body:units.map(u=>u.text).join('\\n\\n'),status:'draft'},\n    units,factDrafts,requiresReview:true,publicationAuthorized:false,embeddingRequested:false};\n}\n\nconst items=$input.all(); if(items.length!==1) throw new Error(\"D10_ENTRADA_UNICA\");\nreturn [{json:normalizeEvidence(items[0].json)}];\n"
+      },
+      "id": "7a8aef3d-1df5-4800-af51-d0576bd00ddb",
+      "name": "Normalizar texto y páginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada de invocador autorizado": {
+      "main": [
+        [
+          {
+            "node": "Normalizar texto y páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,164 @@
+{
+  "name": "DEV | Puente privado B1 hacia PUB-01 (deshabilitado)",
+  "nodes": [
+    {
+      "id": "d7aa7d56-ae58-484f-82fb-db5fe76a7074",
+      "name": "Entrada privada deshabilitada",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "d10-pub02-bridge",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true,
+          "binaryPropertyName": "video"
+        }
+      },
+      "disabled": true,
+      "webhookId": "a6e28254-123c-434a-b0e5-23ae2c3bb051"
+    },
+    {
+      "id": "3f23d031-ef96-4776-9111-a142d861ec51",
+      "name": "Validar entrada privada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const i=$input.first();\nconst ext=i.json.headers?.['x-d10-file-extension'];\nif (!['mov','mp4'].includes(ext) || !i.binary?.video) throw Error('D10_INVALID_INPUT');\nconst bytes=(await this.helpers.getBinaryDataBuffer(0,'video')).length;\nif (!bytes || bytes>104857600 || Number(i.json.headers?.['content-length'])!==bytes) throw Error('D10_INVALID_SIZE');\nreturn [{json:{},binary:{video:{...i.binary.video,fileName:`original.${ext}`,fileExtension:ext,mimeType:ext==='mov'?'video/quicktime':'video/mp4'}}}];"
+      }
+    },
+    {
+      "id": "cce29c21-58f0-49c7-80f3-5740346d182a",
+      "name": "Comprimir con D10-PUB-01",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "MTfSJdpTdt35j68g"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b02d943f-f1c3-472c-a0ca-5f28a172c5ec",
+      "name": "Validar respuesta de PUB-01",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const i=$input.first();\nif (!i.binary?.optimized || i.binary.optimized.mimeType!=='video/mp4') throw Error('D10_INVALID_OUTPUT');\nconst size=(await this.helpers.getBinaryDataBuffer(0,'optimized')).length;\nif (!size || size>104857600 || size!==i.json.outputBytes) throw Error('D10_INVALID_SIZE');\nreturn [{json:{},binary:{optimized:i.binary.optimized}}];"
+      }
+    },
+    {
+      "id": "bb1b6e6a-58de-4b96-81ec-1be34252f059",
+      "name": "Responder MP4 privado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "respondWith": "binary",
+        "responseDataSource": "set",
+        "inputFieldName": "optimized",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "video/mp4"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "private, no-store"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Entrada privada deshabilitada": {
+      "main": [
+        [
+          {
+            "node": "Validar entrada privada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar entrada privada": {
+      "main": [
+        [
+          {
+            "node": "Comprimir con D10-PUB-01",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comprimir con D10-PUB-01": {
+      "main": [
+        [
+          {
+            "node": "Validar respuesta de PUB-01",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar respuesta de PUB-01": {
+      "main": [
+        [
+          {
+            "node": "Responder MP4 privado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "none",
+    "availableInMCP": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 340
+  },
+  "pinData": {}
+}

@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { createIntegrationRouter, createProviderWebhookRouter } from './integrationRouter.js';
+import { createPub02Router } from './pub02.js';
 import { getCorrelationId, recordAuthStageEvent } from './authTelemetry.js';
 import { getSafeRuntimeDiagnostics, getServerConfig, getServiceReadiness } from './config.js';
 import {
@@ -262,6 +264,7 @@ export function createGatewayApp(): express.Express {
     console.info('[d10-gateway] initialized', JSON.stringify(getSafeRuntimeDiagnostics()));
   }
 
+  app.use('/api/providers', createProviderWebhookRouter());
   app.use(
     express.json({
       limit: '512kb',
@@ -308,6 +311,11 @@ export function createGatewayApp(): express.Express {
   // =========================================================================
   // HEALTH & READINESS
   // =========================================================================
+  // B3 advertises no live functionality until its private worker and contracts are verified.
+  app.get('/api/publish/capabilities', (_req, res) => {
+    sendOk(res, { contractVersion: 1, publish: false, speech: false, voiceover: false, render: false, commercialText: false });
+  });
+
   app.get('/api/health', (_req, res) => {
     const readiness = getServiceReadiness();
     sendOk(res, {
@@ -2832,6 +2840,17 @@ export function createGatewayApp(): express.Express {
   // =========================================================================
   // PRIVATE VIDEO PIPELINE (R2 + FFmpeg + Groq + OpenRouter + Supabase)
   // =========================================================================
+  // Preserve the experimental pipeline for integration work, but keep its routes
+  // unavailable until they share the metered queue and private draft contract.
+  app.use('/api/videos', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para utilizar el estudio de video.');
+      return;
+    }
+    sendError(res, 503, 'VIDEO_PIPELINE_PREVIEW_DISABLED', 'Procesamiento remoto pendiente de habilitación.');
+  });
+
   async function resolveVideoOwnerScope(
     authUser: NonNullable<Awaited<ReturnType<typeof resolveAuthenticatedUser>>>,
     requestedOrgId?: string | null
@@ -3251,6 +3270,8 @@ export function createGatewayApp(): express.Express {
 
     sendOk(res, { deleted: true, jobId });
   });
+  app.use('/api/internal/pub02', createPub02Router(async req => (await resolveAuthenticatedUser(req))?.userId ?? null));
+  app.use('/api/integration', createIntegrationRouter(resolveAuthenticatedUser));
 
   // Catch unknown /api routes cleanly as JSON (never fall through to HTML index)
   app.use('/api', (_req, res) => {
@@ -3286,3 +3307,4 @@ export function createGatewayApp(): express.Express {
 
   return app;
 }
+

@@ -17,6 +17,8 @@ import {
   StudioDemoPreviewState,
 } from '../../services/permissionsQuotaService';
 import { loadVisitorSession, VisitorSessionSnapshot } from '../../services/visitorAuthService';
+import { PrivateBusinessPanel } from './PrivateBusinessPanel';
+import { getIntegrationCapabilities,type IntegrationCapabilities } from '../../services/privateIntegrationService';
 import { BusinessAssistantView } from './BusinessAssistantView';
 import { BusinessEvidencesView } from './BusinessEvidencesView';
 import { BusinessLayout } from './BusinessLayout';
@@ -52,6 +54,8 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     [propDemoPreview]
   );
 
+  const [privateCapabilities,setPrivateCapabilities]=useState<IntegrationCapabilities|null>(null);
+  useEffect(()=>{let live=true;void getIntegrationCapabilities().then(r=>{if(live&&r.ok&&r.data?.business)setPrivateCapabilities(r.data)});return()=>{live=false}},[visitorSession]);
   const [bizState, setBizState] = useState(() => loadBusinessState());
   const [activeNav, setActiveNav] = useState<BusinessNavSection>('inicio');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -308,6 +312,7 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     }));
   };
 
+  if(privateCapabilities?.business) return <PrivateBusinessPanel capabilities={privateCapabilities} onBack={onBackToPersonalProfile}/>;
   return (
     <>
       <BusinessLayout

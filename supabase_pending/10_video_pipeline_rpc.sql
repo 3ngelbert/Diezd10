@@ -1,3 +1,7 @@
+-- HOLD: migration preserved for review; do not apply in this preview.
+-- The experimental pipeline must use the existing metered jobs and private draft contract.
+DO $$ BEGIN RAISE EXCEPTION 'D10 experimental video migration is not approved for deployment'; END $$;
+
 -- ============================================================================
 -- Diezd10 — Migración 10: RPC de persistencia del pipeline privado de video
 -- Ejecutar manualmente en Supabase SQL Editor antes de habilitar en producción
