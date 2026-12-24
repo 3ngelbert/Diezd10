@@ -11,7 +11,7 @@ const r2={...present('D10_R2_ACCESS_KEY_ID','D10_R2_SECRET_ACCESS_KEY'),D10_R2_A
 const api=present('SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY');
 const checks:[string,string,Requirements][]=[
  ['Gateway/RAG','D10_INTEGRATION_PREVIEW',{...db,...api}],
- ['PUB-02','D10_PUB02_PREVIEW',{...api,...r2,D10_PUB02_READONLY_DATABASE_URL:tls,D10_PUB02_OPERATOR_IDS:uuidList,D10_FFMPEG_PRIVATE_URL:s=>s==='http://diezd10_d10-ffmpeg:8000/',D10_PUB02_PRIVATE_BRIDGE_URL:s=>s==='https://pub02-bridge.internal/d10/pub02/compress',D10_PUB02_BRIDGE_TOKEN:s=>s.length>=32,...present('D10_FFMPEG_SERVER_TOKEN')}],
+ ['PUB-02','D10_PUB02_PREVIEW',{...api,...r2,D10_PUB02_READONLY_DATABASE_URL:tls,D10_PUB02_OPERATOR_IDS:uuidList,D10_FFMPEG_PRIVATE_URL:s=>s==='http://diezd10_d10-ffmpeg:8000/',D10_PUB02_PRIVATE_BRIDGE_URL:s=>s==='https://diezd10_d10-pub02-proxy/d10/pub02/compress',NODE_EXTRA_CA_CERTS:s=>s==='/usr/local/share/ca-certificates/d10-pub02-root.crt',D10_PUB02_BRIDGE_TOKEN:s=>s.length>=32,...present('D10_FFMPEG_SERVER_TOKEN')}],
  ['Knowledge embeddings','D10_KNOW03_PREVIEW',{...db,...api,...present('D10_KNOW03_OPENAI_KEY')}],
  ['Admin worker','D10_ADMIN_QUEUE_PREVIEW',{...db,D10_ADMIN_PRIVATE_INVOKER_URL:s=>s==='https://diezd10-n8n.m3mwdo.easypanel.host/webhook/wf26-importar',...present('D10_ADMIN_PRIVATE_INVOKER_HEADER','D10_ADMIN_PRIVATE_INVOKER_TOKEN')}],
  ['Speech worker','D10_SPEECH_QUEUE_PREVIEW',{...db,...present('D10_OPENROUTER_KEY')}],

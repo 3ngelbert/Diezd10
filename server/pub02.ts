@@ -55,7 +55,8 @@ export function createPub02Router(resolveUser: (req: Request) => Promise<string 
   if (supabase.origin !== 'https://pcdlacldxbfgmqblgnbh.supabase.co' || supabase.username || supabase.password) fail('PUB02_WRONG_PROJECT', 503);
   const ff = new URL(env('D10_FFMPEG_PRIVATE_URL'));
   const invoke = new URL(env('D10_PUB02_PRIVATE_BRIDGE_URL'));
-  if (ff.href !== 'http://diezd10_d10-ffmpeg:8000/' || invoke.href !== 'https://pub02-bridge.internal/d10/pub02/compress') fail('PUB02_NOT_PRIVATE', 503);
+  if (process.env.NODE_EXTRA_CA_CERTS !== '/usr/local/share/ca-certificates/d10-pub02-root.crt') fail('PUB02_NOT_CONFIGURED', 503);
+  if (ff.href !== 'http://diezd10_d10-ffmpeg:8000/' || invoke.href !== 'https://diezd10_d10-pub02-proxy/d10/pub02/compress') fail('PUB02_NOT_PRIVATE', 503);
   const bridgeToken = env('D10_PUB02_BRIDGE_TOKEN');
   if (bridgeToken.length < 32) fail('PUB02_NOT_CONFIGURED', 503);
   const operators = new Set(env('D10_PUB02_OPERATOR_IDS').split(',').map(s => s.trim()).filter(validId));
