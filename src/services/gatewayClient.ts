@@ -14,6 +14,20 @@ export interface GatewayResult<T> {
   error?: GatewayError;
 }
 
+export function buildGatewayUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const rawBase =
+    typeof import.meta !== 'undefined' &&
+    typeof (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ===
+      'string'
+      ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env!.VITE_API_BASE_URL!.trim()
+      : '';
+  if (!rawBase) return path;
+  const cleanBase = rawBase.replace(/\/+$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+}
+
 export interface GatewayRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   skipAuth?: boolean;
@@ -49,7 +63,7 @@ export async function gatewayRequest<T>(
       : undefined;
 
   try {
-    const response = await fetch(path, {
+    const response = await fetch(buildGatewayUrl(path), {
       ...rest,
       headers,
       credentials: 'include',

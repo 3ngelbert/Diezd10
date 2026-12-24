@@ -293,8 +293,65 @@ export function verifyStandardWebhookSignature(params: {
 }
 
 /**
- * Validates that mutating browser requests originate from our host or allowed AI Studio / Vercel hosts.
+ * Validates that browser requests originate from our host or allowed Diezd10 / Vercel / preview hosts.
+ * Supports comma-separated `D10_ALLOWED_ORIGIN` values. Never returns wildcard `*`.
  */
+function isHostExplicitlyAllowed(originHost: string, hostHeader: string): boolean {
+  if (!originHost) return false;
+  if (hostHeader && originHost === hostHeader) return true;
+  if (
+    originHost === 'diezd10.com' ||
+    originHost === 'www.diezd10.com' ||
+    originHost === 'diezd10.vercel.app' ||
+    originHost.endsWith('.vercel.app') ||
+    originHost.endsWith('.run.app') ||
+    originHost.endsWith('.googleusercontent.com') ||
+    originHost.startsWith('localhost:') ||
+    originHost.startsWith('127.0.0.1:')
+  ) {
+    return true;
+  }
+
+  const extraRaw = (process.env.D10_ALLOWED_ORIGIN || '').trim();
+  if (!extraRaw) return false;
+  for (const item of extraRaw.split(',')) {
+    const cleaned = item.trim();
+    if (!cleaned) continue;
+    try {
+      const parsedHost = cleaned.includes('://')
+        ? new URL(cleaned).host.toLowerCase()
+        : cleaned.toLowerCase();
+      if (parsedHost === originHost) return true;
+    } catch {
+      // ignore invalid origin config entry
+    }
+  }
+  return false;
+}
+
+export function getAllowedCorsOrigin(req: Request): string | null {
+  const origin = req.headers.origin;
+  if (!origin || typeof origin !== 'string') return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+
+  const hostHeader = (
+    (req.headers['x-forwarded-host'] as string) ||
+    req.headers.host ||
+    ''
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+  return isHostExplicitlyAllowed(parsed.host.toLowerCase(), hostHeader) ? parsed.origin : null;
+}
+
 export function isAllowedMutatingOrigin(req: Request): boolean {
   const origin = req.headers.origin;
   if (!origin) return true; // Same-origin non-browser or proxy omit Origin
@@ -313,18 +370,7 @@ export function isAllowedMutatingOrigin(req: Request): boolean {
     .trim()
     .toLowerCase();
 
-  if (hostHeader && originHost === hostHeader) return true;
-  if (
-    originHost === 'diezd10.vercel.app' ||
-    originHost.endsWith('.vercel.app') ||
-    originHost.endsWith('.run.app') ||
-    originHost.endsWith('.googleusercontent.com') ||
-    originHost.startsWith('localhost:') ||
-    originHost.startsWith('127.0.0.1:')
-  ) {
-    return true;
-  }
-  return false;
+  return isHostExplicitlyAllowed(originHost, hostHeader);
 }
 
 // Lightweight per-process rate limiter (layered on top of SQL rate limits in DB)

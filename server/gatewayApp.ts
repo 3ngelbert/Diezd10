@@ -21,6 +21,7 @@ import {
   encryptOtpForDb,
   generateRandomHex,
   generateWhatsAppChallengeToken,
+  getAllowedCorsOrigin,
   getClientRateKey,
   isAllowedMutatingOrigin,
   isCrossSiteIframeRequest,
@@ -39,6 +40,20 @@ import {
   getSupabaseAdmin,
   mapSupabaseError,
 } from './supabaseAdmin.js';
+import {
+  createR2PresignedUrl,
+  privateProviderReadiness,
+  r2Object,
+  redactSecrets,
+} from './privateProviders.js';
+import {
+  checkFfmpegCapabilities,
+  getVideoJobById,
+  isValidVideoMimeType,
+  listVideoJobsForUser,
+  runVideoPipelineJob,
+  sanitizeUploadFilename,
+} from './videoPipeline.js';
 
 type RawBodyRequest = Request & { rawBody?: string };
 
@@ -256,13 +271,30 @@ export function createGatewayApp(): express.Express {
     })
   );
 
-  // Security headers and Origin validation on mutating browser requests
+  // Security headers, explicit CORS (for split Vercel -> EasyPanel Gateway), and Origin validation
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
+
+    const corsOrigin = getAllowedCorsOrigin(req);
+    if (corsOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With, X-Video-Title, X-Video-City, X-Video-Filename, X-Organization-Id, X-Place-Id, X-Run-Pipeline'
+      );
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(corsOrigin || !req.headers.origin ? 204 : 403).end();
+      return;
+    }
+
     if (
       req.method !== 'GET' &&
       req.method !== 'HEAD' &&
-      req.method !== 'OPTIONS' &&
       req.path !== '/auth/whatsapp/send-sms-hook'
     ) {
       if (!isAllowedMutatingOrigin(req)) {
@@ -2795,6 +2827,429 @@ export function createGatewayApp(): express.Express {
         publishedInPublicFeed: publishedSet.has(item.youtubeId),
       })),
     });
+  });
+
+  // =========================================================================
+  // PRIVATE VIDEO PIPELINE (R2 + FFmpeg + Groq + OpenRouter + Supabase)
+  // =========================================================================
+  async function resolveVideoOwnerScope(
+    authUser: NonNullable<Awaited<ReturnType<typeof resolveAuthenticatedUser>>>,
+    requestedOrgId?: string | null
+  ): Promise<{ organizationId: string | null; ownerScope: string; forbiddenOrg: boolean }> {
+    const cleanOrg = typeof requestedOrgId === 'string' ? requestedOrgId.trim() : '';
+    if (!cleanOrg) {
+      return { organizationId: null, ownerScope: `user-${authUser.userId}`, forbiddenOrg: false };
+    }
+    if (!UUID_REGEX.test(cleanOrg)) {
+      return { organizationId: null, ownerScope: `user-${authUser.userId}`, forbiddenOrg: true };
+    }
+    const { data: orgs, error } = await authUser.userClient
+      .from('my_organizations')
+      .select('id, status')
+      .eq('id', cleanOrg);
+
+    if (error || !Array.isArray(orgs) || orgs.length === 0) {
+      return { organizationId: null, ownerScope: `user-${authUser.userId}`, forbiddenOrg: true };
+    }
+    return {
+      organizationId: cleanOrg,
+      ownerScope: `org-${cleanOrg}`,
+      forbiddenOrg: false,
+    };
+  }
+
+  app.get('/api/videos/capabilities', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para consultar las capacidades de video.');
+      return;
+    }
+    const cfg = getServerConfig();
+    const ffmpegCaps = await checkFfmpegCapabilities();
+    sendOk(res, {
+      ...ffmpegCaps,
+      providers: privateProviderReadiness(),
+      limits: {
+        maxUploadMb: cfg.videoMaxUploadMb,
+        maxDurationSec: cfg.videoMaxDurationSec,
+      },
+    });
+  });
+
+  app.post('/api/videos/upload-url', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para solicitar enlace de carga.');
+      return;
+    }
+    if (!checkRateLimit(getClientRateKey(req, `video-upload-url:${authUser.userId}`), 15, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Demasiadas solicitudes de carga. Espera un minuto.');
+      return;
+    }
+
+    const readiness = privateProviderReadiness();
+    if (!readiness.r2) {
+      sendError(
+        res,
+        503,
+        'R2_NOT_CONFIGURED',
+        'El almacenamiento privado de video (R2) no está configurado en el Gateway.'
+      );
+      return;
+    }
+
+    const cfg = getServerConfig();
+    const body = (req.body || {}) as {
+      filename?: string;
+      contentType?: string;
+      sizeBytes?: number;
+      organizationId?: string;
+    };
+
+    const contentType = (body.contentType || 'video/mp4').split(';')[0].trim().toLowerCase();
+    if (!isValidVideoMimeType(contentType)) {
+      sendError(res, 400, 'INVALID_VIDEO_TYPE', 'Formato de video no permitido. Usa MP4, MOV o WebM.');
+      return;
+    }
+
+    const maxBytes = cfg.videoMaxUploadMb * 1024 * 1024;
+    if (typeof body.sizeBytes !== 'number' || !Number.isFinite(body.sizeBytes) || body.sizeBytes <= 0 || body.sizeBytes > maxBytes) {
+      sendError(
+        res,
+        400,
+        'INVALID_VIDEO_SIZE',
+        `El tamaño del video debe ser mayor a 0 y menor o igual a ${cfg.videoMaxUploadMb} MB.`
+      );
+      return;
+    }
+
+    const scope = await resolveVideoOwnerScope(authUser, body.organizationId);
+    if (scope.forbiddenOrg) {
+      sendError(res, 403, 'FORBIDDEN_ORGANIZATION', 'No tienes acceso a la organización indicada.');
+      return;
+    }
+
+    const jobId = crypto.randomUUID();
+    const sanitized = sanitizeUploadFilename(body.filename || 'video.mp4');
+    const r2Key = `originals/${scope.ownerScope}/${jobId}/${sanitized.filename}`;
+
+    const signed = createR2PresignedUrl({
+      method: 'PUT',
+      bucket: 'originals',
+      key: r2Key,
+      contentType,
+      expiresInSeconds: 300,
+    });
+
+    sendOk(res, {
+      jobId,
+      r2Key,
+      uploadUrl: signed.url,
+      method: 'PUT',
+      headers: {
+        'Content-Type': contentType,
+      },
+      expiresInSeconds: signed.expiresInSeconds,
+      expiresAt: signed.expiresAt,
+    });
+  });
+
+  app.post(
+    '/api/videos/upload-direct',
+    express.raw({
+      type: ['video/*', 'application/octet-stream'],
+      limit: `${getServerConfig().videoMaxUploadMb + 5}mb`,
+    }),
+    async (req, res) => {
+      const authUser = await resolveAuthenticatedUser(req);
+      if (!authUser) {
+        sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para subir y procesar videos.');
+        return;
+      }
+      if (!checkRateLimit(getClientRateKey(req, `video-upload-direct:${authUser.userId}`), 6, 60_000)) {
+        sendError(res, 429, 'RATE_LIMITED', 'Límite de subidas alcanzado. Espera un momento.');
+        return;
+      }
+
+      const cfg = getServerConfig();
+      const maxBytes = cfg.videoMaxUploadMb * 1024 * 1024;
+      const contentType = String(req.headers['content-type'] || 'video/mp4')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+
+      if (!isValidVideoMimeType(contentType)) {
+        sendError(res, 400, 'INVALID_VIDEO_TYPE', 'Tipo MIME de video no soportado.');
+        return;
+      }
+
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        sendError(res, 400, 'EMPTY_UPLOAD', 'No se recibieron bytes de video en la solicitud.');
+        return;
+      }
+
+      if (req.body.byteLength > maxBytes) {
+        sendError(
+          res,
+          413,
+          'VIDEO_TOO_LARGE',
+          `El video excede el límite permitido de ${cfg.videoMaxUploadMb} MB.`
+        );
+        return;
+      }
+
+      const orgHeader = typeof req.headers['x-organization-id'] === 'string' ? req.headers['x-organization-id'] : '';
+      const scope = await resolveVideoOwnerScope(authUser, orgHeader);
+      if (scope.forbiddenOrg) {
+        sendError(res, 403, 'FORBIDDEN_ORGANIZATION', 'No tienes acceso a la organización indicada.');
+        return;
+      }
+
+      const rawFilename =
+        typeof req.headers['x-video-filename'] === 'string' ? req.headers['x-video-filename'] : 'video.mp4';
+      const sanitized = sanitizeUploadFilename(rawFilename);
+      const rawTitle =
+        typeof req.headers['x-video-title'] === 'string' ? req.headers['x-video-title'] : sanitized.filename;
+      const rawCity =
+        typeof req.headers['x-video-city'] === 'string' ? req.headers['x-video-city'] : '';
+      const rawPlaceId =
+        typeof req.headers['x-place-id'] === 'string' ? req.headers['x-place-id'].trim() : '';
+
+      if (rawPlaceId && !UUID_REGEX.test(rawPlaceId)) {
+        sendError(res, 400, 'INVALID_PLACE_ID', 'El identificador de lugar es inválido.');
+        return;
+      }
+
+      const runPipeline = String(req.headers['x-run-pipeline'] || '').toLowerCase() === 'true';
+
+      if (!runPipeline) {
+        if (!privateProviderReadiness().r2) {
+          sendError(res, 503, 'R2_NOT_CONFIGURED', 'R2 no está configurado para guardar el original.');
+          return;
+        }
+        const jobId = crypto.randomUUID();
+        const r2Key = `originals/${scope.ownerScope}/${jobId}/${sanitized.filename}`;
+        await r2Object('PUT', 'originals', r2Key, new Uint8Array(req.body), contentType);
+        sendOk(res, { jobId, r2Key, sizeBytes: req.body.byteLength }, 201);
+        return;
+      }
+
+      try {
+        const job = await runVideoPipelineJob({
+          userId: authUser.userId,
+          organizationId: scope.organizationId,
+          ownerScope: scope.ownerScope,
+          placeId: rawPlaceId || null,
+          title: rawTitle,
+          cityHint: rawCity,
+          sourceType: 'upload',
+          uploadedBuffer: new Uint8Array(req.body),
+          uploadedContentType: contentType,
+          uploadedFilename: sanitized.filename,
+        });
+        sendOk(res, { job }, 201);
+      } catch (err) {
+        const safeMsg = redactSecrets(
+          err instanceof Error ? err.message : 'No se pudo procesar el video.'
+        );
+        sendError(res, 502, 'VIDEO_PIPELINE_FAILED', safeMsg);
+      }
+    }
+  );
+
+  app.post('/api/videos/jobs', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para procesar un video.');
+      return;
+    }
+    if (!checkRateLimit(getClientRateKey(req, `video-jobs:${authUser.userId}`), 8, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Demasiados trabajos de video. Espera un momento.');
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      sourceType?: 'r2' | 'url';
+      r2Key?: string;
+      videoUrl?: string;
+      title?: string;
+      cityHint?: string;
+      placeId?: string;
+      organizationId?: string;
+      additionalInstructions?: string;
+      allowOpenAiFallback?: boolean;
+    };
+
+    if (body.sourceType !== 'r2' && body.sourceType !== 'url') {
+      sendError(res, 400, 'INVALID_SOURCE_TYPE', 'sourceType debe ser "r2" o "url".');
+      return;
+    }
+
+    if (body.placeId && !UUID_REGEX.test(body.placeId)) {
+      sendError(res, 400, 'INVALID_PLACE_ID', 'El identificador del lugar no es un UUID válido.');
+      return;
+    }
+
+    const scope = await resolveVideoOwnerScope(authUser, body.organizationId);
+    if (scope.forbiddenOrg) {
+      sendError(res, 403, 'FORBIDDEN_ORGANIZATION', 'No perteneces a la organización especificada.');
+      return;
+    }
+
+    if (body.sourceType === 'r2') {
+      const cleanKey = (body.r2Key || '').trim();
+      if (!cleanKey.startsWith(`originals/${scope.ownerScope}/`)) {
+        sendError(
+          res,
+          403,
+          'FORBIDDEN_R2_KEY',
+          'La clave de almacenamiento no pertenece al espacio de trabajo autorizado.'
+        );
+        return;
+      }
+    }
+
+    try {
+      const job = await runVideoPipelineJob({
+        userId: authUser.userId,
+        organizationId: scope.organizationId,
+        ownerScope: scope.ownerScope,
+        placeId: body.placeId || null,
+        title: body.title,
+        cityHint: body.cityHint,
+        additionalInstructions: body.additionalInstructions,
+        sourceType: body.sourceType,
+        r2Key: body.r2Key?.trim(),
+        videoUrl: body.videoUrl?.trim(),
+        allowOpenAiFallback: Boolean(body.allowOpenAiFallback),
+      });
+      sendOk(res, { job }, 201);
+    } catch (err) {
+      const safeMsg = redactSecrets(
+        err instanceof Error ? err.message : 'No se pudo completar el procesamiento de video.'
+      );
+      sendError(res, 502, 'VIDEO_PIPELINE_FAILED', safeMsg);
+    }
+  });
+
+  app.get('/api/videos/jobs', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para consultar tus trabajos de video.');
+      return;
+    }
+    const jobs = listVideoJobsForUser(authUser.userId);
+    sendOk(res, { jobs });
+  });
+
+  app.get('/api/videos/jobs/:id', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para consultar este trabajo.');
+      return;
+    }
+    const jobId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(jobId)) {
+      sendError(res, 400, 'INVALID_JOB_ID', 'Identificador de trabajo inválido.');
+      return;
+    }
+
+    const job = getVideoJobById(jobId);
+    if (!job || job.userId !== authUser.userId) {
+      sendError(res, 404, 'VIDEO_JOB_NOT_FOUND', 'Trabajo de video no encontrado.');
+      return;
+    }
+
+    if (job.processedR2Key && privateProviderReadiness().r2) {
+      const refreshed = createR2PresignedUrl({
+        method: 'GET',
+        bucket: 'processed',
+        key: job.processedR2Key,
+        expiresInSeconds: 300,
+      });
+      job.processedSignedUrl = refreshed.url;
+      job.processedSignedUrlExpiresAt = refreshed.expiresAt;
+    }
+
+    sendOk(res, { job });
+  });
+
+  app.get('/api/videos/signed-url', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para obtener un enlace firmado.');
+      return;
+    }
+    if (!privateProviderReadiness().r2) {
+      sendError(res, 503, 'R2_NOT_CONFIGURED', 'R2 no está configurado en el servidor.');
+      return;
+    }
+
+    const bucket = req.query.bucket === 'originals' ? 'originals' : req.query.bucket === 'processed' ? 'processed' : null;
+    const key = typeof req.query.key === 'string' ? req.query.key.trim() : '';
+    const orgId = typeof req.query.organizationId === 'string' ? req.query.organizationId.trim() : '';
+    if (!bucket || !key) {
+      sendError(res, 400, 'INVALID_SIGNED_URL_QUERY', 'Se requieren bucket y key.');
+      return;
+    }
+
+    const scope = await resolveVideoOwnerScope(authUser, orgId);
+    if (scope.forbiddenOrg) {
+      sendError(res, 403, 'FORBIDDEN_ORGANIZATION', 'No tienes acceso a la organización.');
+      return;
+    }
+
+    if (!key.startsWith(`${bucket}/${scope.ownerScope}/`)) {
+      sendError(res, 403, 'FORBIDDEN_R2_KEY', 'No tienes permiso para acceder a este objeto.');
+      return;
+    }
+
+    try {
+      const signed = createR2PresignedUrl({
+        method: 'GET',
+        bucket,
+        key,
+        expiresInSeconds: 300,
+      });
+      sendOk(res, signed);
+    } catch (err) {
+      sendError(
+        res,
+        400,
+        'SIGNED_URL_ERROR',
+        redactSecrets(err instanceof Error ? err.message : 'No se pudo generar enlace firmado.')
+      );
+    }
+  });
+
+  app.delete('/api/videos/jobs/:id', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      sendError(res, 401, 'UNAUTHENTICATED', 'Inicia sesión para eliminar recursos de video.');
+      return;
+    }
+    const jobId = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(jobId)) {
+      sendError(res, 400, 'INVALID_JOB_ID', 'Identificador de trabajo inválido.');
+      return;
+    }
+
+    const job = getVideoJobById(jobId);
+    if (!job || job.userId !== authUser.userId) {
+      sendError(res, 404, 'VIDEO_JOB_NOT_FOUND', 'Trabajo de video no encontrado.');
+      return;
+    }
+
+    if (privateProviderReadiness().r2) {
+      if (job.originalR2Key) {
+        await r2Object('DELETE', 'originals', job.originalR2Key).catch(() => null);
+      }
+      if (job.processedR2Key) {
+        await r2Object('DELETE', 'processed', job.processedR2Key).catch(() => null);
+      }
+    }
+
+    sendOk(res, { deleted: true, jobId });
   });
 
   // Catch unknown /api routes cleanly as JSON (never fall through to HTML index)

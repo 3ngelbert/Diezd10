@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { privateProviderReadiness } from './privateProviders.js';
 
 // Ephemeral fallback strictly when D10_SESSION_SECRET env var is omitted in local/unconfigured dev
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
@@ -13,6 +14,8 @@ export interface ServerConfig {
   reviewAccessKey: string;
   appUrl: string;
   isProduction: boolean;
+  videoMaxUploadMb: number;
+  videoMaxDurationSec: number;
 }
 
 export function getServerConfig(): ServerConfig {
@@ -48,6 +51,14 @@ export function getServerConfig(): ServerConfig {
   const appUrl = (process.env.APP_URL || '').trim();
   const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 
+  const rawMaxMb = Number(process.env.D10_VIDEO_MAX_UPLOAD_MB);
+  const videoMaxUploadMb =
+    Number.isFinite(rawMaxMb) && rawMaxMb >= 5 ? Math.min(250, Math.floor(rawMaxMb)) : 100;
+
+  const rawMaxDur = Number(process.env.D10_VIDEO_MAX_DURATION_SEC);
+  const videoMaxDurationSec =
+    Number.isFinite(rawMaxDur) && rawMaxDur >= 15 ? Math.min(600, Math.floor(rawMaxDur)) : 180;
+
   return {
     supabaseUrl,
     supabaseAnonKey,
@@ -58,6 +69,8 @@ export function getServerConfig(): ServerConfig {
     reviewAccessKey,
     appUrl,
     isProduction,
+    videoMaxUploadMb,
+    videoMaxDurationSec,
   };
 }
 
@@ -77,6 +90,7 @@ export function getServiceReadiness(cfg = getServerConfig()) {
   const supabaseAdminReady = Boolean(validUrl && cfg.supabaseServiceRoleKey);
   const sendSmsHookConfigured = Boolean(cfg.sendSmsHookSecret);
   const sessionSecretConfigured = Boolean(process.env.D10_SESSION_SECRET?.trim());
+  const providers = privateProviderReadiness();
 
   return {
     supabasePublicReady,
@@ -86,6 +100,12 @@ export function getServiceReadiness(cfg = getServerConfig()) {
     sendSmsHookConfigured,
     sessionSecretConfigured,
     whatsappReceiver: cfg.whatsappReceiver,
+    privateProviders: {
+      r2: providers.r2,
+      groq: providers.groq,
+      openrouter: providers.openrouter,
+      openaiFallback: providers.openaiFallback,
+    },
   };
 }
 

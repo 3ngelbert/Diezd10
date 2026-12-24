@@ -22,6 +22,11 @@ import {
   validateVideoUploadFile,
   VideoProject,
 } from '../../services/videosStudioService';
+import {
+  processVideoBlobThroughGateway,
+  processVideoUrlThroughGateway,
+  VideoPipelineJob,
+} from '../../services/videoPipelineService';
 import { NativeVideoPlayer } from '../media/NativeVideoPlayer';
 
 export type VideosStudioTab = 'biblioteca' | 'carga' | 'edicion' | 'subtitulos' | 'publicacion';
@@ -69,6 +74,10 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
   const [newSegStart, setNewSegStart] = useState('0');
   const [newSegEnd, setNewSegEnd] = useState('4');
   const [newSegText, setNewSegText] = useState('');
+  const [externalVideoUrlInput, setExternalVideoUrlInput] = useState('');
+  const [serverProcessing, setServerProcessing] = useState(false);
+  const [serverJob, setServerJob] = useState<VideoPipelineJob | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const activeVideoUrlRef = useRef<string | null>(null);
   const activeVoiceoverUrlRef = useRef<string | null>(null);
@@ -350,9 +359,105 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
     updateActiveProject({
       status: 'Pendiente de procesamiento',
       lastActionNote:
-        'Configuración de recorte, audio y subtítulos guardada. El render MP4 requiere integración con FFmpeg.',
+        'Configuración de recorte, audio y subtítulos guardada. Lista para procesar en el Gateway privado (FFmpeg + Groq + IA).',
     });
     onNotify?.('Borrador guardado como pendiente de procesamiento FFmpeg');
+  };
+
+  const applyPipelineJobToProject = (target: VideoProject, job: VideoPipelineJob) => {
+    const mappedSegments: SubtitleSegment[] = (job.transcription?.segments || [])
+      .filter((seg) => seg.text.trim() && seg.endSec > seg.startSec)
+      .map((seg, idx) => ({
+        id: `groq-${job.jobId}-${idx}`,
+        startSec: Math.round(seg.startSec * 10) / 10,
+        endSec: Math.round(seg.endSec * 10) / 10,
+        text: seg.text.trim(),
+      }));
+
+    const nextTitle =
+      job.insights?.publicationDraft.title ||
+      (target.title === 'Nuevo proyecto audiovisual' ? job.title : target.title);
+    const nextDescription =
+      job.insights?.description || job.insights?.summary || target.description;
+    const nextTags =
+      job.insights?.tags && job.insights.tags.length > 0
+        ? Array.from(new Set([...target.tags, ...job.insights.tags]))
+        : target.tags;
+
+    setTagsInput(nextTags.join(', '));
+    updateActiveProject({
+      title: nextTitle,
+      description: nextDescription,
+      tags: nextTags,
+      status: 'Resultado disponible',
+      subtitlesEnabled: mappedSegments.length > 0 ? true : target.subtitlesEnabled,
+      subtitleSegments:
+        mappedSegments.length > 0 ? mappedSegments : target.subtitleSegments,
+      durationSeconds: job.probe?.durationSeconds || target.durationSeconds,
+      lastActionNote: `Procesado en servidor (${job.stage}) · R2/FFmpeg · Supabase: ${job.supabasePersistence}`,
+    });
+  };
+
+  const handleProcessBlobOnGateway = async () => {
+    if (!activeProject || !activeProject.mediaBlobKey) {
+      setServerError('Selecciona primero un video local en la pestaña Carga.');
+      return;
+    }
+    setServerError(null);
+    setServerProcessing(true);
+    try {
+      const blob = await loadLocalMediaBlob(activeProject.mediaBlobKey);
+      if (!blob) {
+        setServerError('No se encontró el archivo local en IndexedDB.');
+        return;
+      }
+      const res = await processVideoBlobThroughGateway({
+        blob,
+        filename: activeProject.mediaFileName || 'video.mp4',
+        title: activeProject.title,
+        organizationId: permissions.context.organizationId || null,
+      });
+      if (!res.ok || !res.job) {
+        setServerError(res.error || 'No se pudo procesar el video en el Gateway.');
+        return;
+      }
+      setServerJob(res.job);
+      applyPipelineJobToProject(activeProject, res.job);
+      recordProcessedPieceConsumption(spaceId, activeProject.id);
+      onQuotaUpdated?.();
+      onNotify?.('Video procesado, transcrito y analizado correctamente.');
+    } finally {
+      setServerProcessing(false);
+    }
+  };
+
+  const handleProcessUrlOnGateway = async () => {
+    const cleanUrl = externalVideoUrlInput.trim();
+    if (!cleanUrl) {
+      setServerError('Ingresa una URL HTTPS directa a un video MP4/WebM/MOV.');
+      return;
+    }
+    const targetProject = activeProject || handleCreateProject(false);
+    setServerError(null);
+    setServerProcessing(true);
+    try {
+      const res = await processVideoUrlThroughGateway({
+        videoUrl: cleanUrl,
+        title: targetProject.title,
+        organizationId: permissions.context.organizationId || null,
+      });
+      if (!res.ok || !res.job) {
+        setServerError(res.error || 'No se pudo procesar el video desde la URL.');
+        return;
+      }
+      setServerJob(res.job);
+      applyPipelineJobToProject(targetProject, res.job);
+      recordProcessedPieceConsumption(spaceId, targetProject.id);
+      onQuotaUpdated?.();
+      onNotify?.('Video descargado, transcrito y estructurado desde URL.');
+    } finally {
+      setServerProcessing(false);
+    }
   };
 
   const handleSavePublishConfig = () => {
@@ -657,6 +762,34 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                   )}
                 </div>
               )}
+
+              <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2.5">
+                <p className="font-headline text-[12.5px] font-bold text-[#121214]">
+                  Procesar mediante URL HTTPS directa (Gateway privado)
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={externalVideoUrlInput}
+                    onChange={(e) => setExternalVideoUrlInput(e.target.value)}
+                    placeholder="https://.../video.mp4"
+                    className="flex-1 rounded-lg border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[12px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={serverProcessing}
+                    onClick={handleProcessUrlOnGateway}
+                    className="px-3 py-1.5 rounded-lg bg-[#BE1F23] text-white text-[12px] font-semibold disabled:opacity-50"
+                  >
+                    {serverProcessing ? 'Procesando...' : 'Procesar URL'}
+                  </button>
+                </div>
+                {serverError && (
+                  <p role="alert" className="rounded-lg bg-[#FEF2F2] text-[#991B1B] p-2 text-[12px] font-semibold">
+                    {serverError}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -838,13 +971,52 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleMarkPrepared}
-                    className="w-full py-2.5 rounded-xl bg-[#121214] text-white text-[13px] font-semibold"
-                  >
-                    Guardar borrador (Pendiente de procesamiento FFmpeg)
-                  </button>
+                  {serverError && (
+                    <p role="alert" className="rounded-xl bg-[#FEF2F2] text-[#991B1B] p-2.5 text-[12px] font-semibold">
+                      {serverError}
+                    </p>
+                  )}
+
+                  {serverJob && (
+                    <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-1.5 text-[12px]">
+                      <p className="font-headline font-bold text-[#121214]">
+                        Resultado del Gateway ({serverJob.stage})
+                      </p>
+                      {serverJob.insights?.summary && (
+                        <p className="text-[#52525B]">{serverJob.insights.summary}</p>
+                      )}
+                      {serverJob.processedSignedUrl && (
+                        <a
+                          href={serverJob.processedSignedUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block font-semibold text-[#BE1F23] underline"
+                        >
+                          Abrir MP4 procesado (enlace temporal R2)
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      disabled={serverProcessing || !activeProject.mediaBlobKey}
+                      onClick={handleProcessBlobOnGateway}
+                      className="w-full py-2.5 rounded-xl bg-[#BE1F23] text-white text-[13px] font-semibold disabled:opacity-50"
+                    >
+                      {serverProcessing
+                        ? 'Procesando (R2 + FFmpeg + Groq + IA)...'
+                        : 'Procesar en servidor (FFmpeg + Groq + IA)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleMarkPrepared}
+                      className="w-full py-2.5 rounded-xl bg-[#121214] text-white text-[13px] font-semibold"
+                    >
+                      Guardar borrador local
+                    </button>
+                  </div>
                 </>
               )}
             </div>
