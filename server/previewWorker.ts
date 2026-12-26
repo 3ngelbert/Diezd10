@@ -142,7 +142,9 @@ async function work(db:pg.Pool,job:Job){
     },
     async uncertain(s:any){await db.query("UPDATE private.d10_stage_journal SET status='uncertain' WHERE key=$1 AND job_id=$2 AND lease=$3 AND status='claimed'",[s.key,job.id,s.lease])}
   };
-  const stages=createStages({journal,inspectAudio:undefined,groqKey:process.env.D10_GROQ_KEY,routerKey:process.env.D10_OPENROUTER_KEY});
+  // TTS transport is wired to the private FFmpeg adapter, but queued narration remains gated on the paid quota and reviewed versions.
+  const privateMedia=job.action==='publish'?createPrivateMedia({token:env('D10_FFMPEG_SERVER_TOKEN')}):undefined;
+  const stages=createStages({journal,inspectAudio:privateMedia?.inspectAudio,normalizeAudio:privateMedia?.normalizeAudio,voices:{es:(process.env.D10_TTS_VOICES_ES||'').split(',').map(v=>v.trim()).filter(Boolean),en:(process.env.D10_TTS_VOICES_EN||'').split(',').map(v=>v.trim()).filter(Boolean)},groqKey:process.env.D10_GROQ_KEY,routerKey:process.env.D10_OPENROUTER_KEY});
   if(job.action==='speech'){
     // Creative generation does not require a place, knowledge source, or editorial access.
     // Optional enrichment stays disabled until the separately scoped read permissions are installed.
@@ -179,7 +181,7 @@ async function work(db:pg.Pool,job:Job){
   const scopeArgs={organizationId:job.organization_id,subjectId:asset,materialSha:manifest.sha256};
   const stt=await stages.transcribe(scopeArgs,{wav:await ff('/extract-audio',video),hasAudio:true,durationMs:Math.round(meta.duration_seconds*1000)});
   need(stt.status==='draft'&&stt.segments.length>0,'CAPTIONS');
-  const media=createPrivateMedia({token:env('D10_FFMPEG_SERVER_TOKEN')});
+  const media=privateMedia!;
   const results:any[]=[];
   const copyDrafts: {language:string;draft:unknown}[]=[];
   for(const v of job.payload.variants){

@@ -54,15 +54,15 @@ async function body(res,type,max){
  catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
  need(size>0,'PROVIDER_EMPTY');return Buffer.concat(chunks,size);
 }
-function createStages({fetchImpl=globalThis.fetch,groqKey,routerKey,voices={},journal,inspectAudio}){
+function createStages({fetchImpl=globalThis.fetch,groqKey,routerKey,voices={},journal,inspectAudio,normalizeAudio}){
  // journal is a private, durable adapter, never a request flag. No in-memory fallback.
- async function once(scope,fn){
+ async function once(scope,fn,journalResult=x=>x){
   need(journal?.claim&&journal?.complete&&journal?.uncertain,'DURABLE_JOURNAL_REQUIRED');
   const key=durableKey(scope);
   const state=await journal.claim({...scope,key}); // must bind lease, rights, entitlement and budget transactionally
   if(state?.status==='cached')return state.result;
   need(state?.status==='claimed'&&plain(state.lease,200),'RECONCILE_REQUIRED');
-  try{const result=await fn();await journal.complete({key,lease:state.lease,result});return result;}
+  try{const result=await fn();await journal.complete({key,lease:state.lease,result:journalResult(result)});return result;}
   catch{try{await journal.uncertain({key,lease:state.lease});}catch{/* refuse replay even when journal is unavailable */}throw new Error('RECONCILE_REQUIRED');}
  }
  async function post(url,key,data,timeout=25000){
@@ -116,13 +116,17 @@ function createStages({fetchImpl=globalThis.fetch,groqKey,routerKey,voices={},jo
    // `approved` is the immutable reviewed snapshot retrieved by the private worker, not browser data.
    need(routerKey&&typeof inspectAudio==='function'&&['es','en'].includes(language)&&Array.isArray(voices[language])&&voices[language].includes(voiceId),'VOICE_DISABLED');
    need(approved?.status==='approved'&&approved.organizationId===scope.organizationId&&approved.language===language&&UUID.test(approved.id)&&Number.isSafeInteger(approved.version)&&approved.version>0&&plain(approved.text,4000)&&digest(approved.text)===approved.sha256&&Number.isSafeInteger(maxMs)&&maxMs>0&&maxMs<=120000,'VOICE_APPROVED_VERSION');
-   return once({...scope,action:'voice',language,model:VOICE_MODEL,options:[voiceId,approved.id,approved.version,approved.sha256,maxMs]},async()=>{
-    const res=await post(TTS,routerKey,{model:VOICE_MODEL,input:approved.text,voice:voiceId,response_format:'wav'},45000);
-    const wav=await body(res,['audio/wav','audio/x-wav','audio/wave'],12*1024*1024);
+   const result=await once({...scope,action:'voice',language,model:VOICE_MODEL,options:[voiceId,approved.id,approved.version,approved.sha256,maxMs,typeof normalizeAudio==='function'?'mp3-pcm16-v1':'wav']},async()=>{
+    const normalize=typeof normalizeAudio==='function';
+    const res=await post(TTS,routerKey,{model:VOICE_MODEL,input:approved.text,voice:voiceId,response_format:normalize?'mp3':'wav'},45000);
+    const raw=await body(res,normalize?['audio/mpeg','audio/mp3','audio/x-mpeg']:['audio/wav','audio/x-wav','audio/wave'],12*1024*1024);
+    const wav=normalize?await normalizeAudio(raw,maxMs):raw;
     need(wav.length>44&&wav.toString('ascii',0,4)==='RIFF'&&wav.toString('ascii',8,12)==='WAVE','VOICE_FORMAT');
     const meta=await inspectAudio(wav);need(meta?.sha256===digest(wav)&&Number.isFinite(meta.duration_seconds)&&meta.duration_seconds>0&&meta.duration_seconds*1000<=maxMs,'VOICE_DURATION_REVIEW');
     return {wav,sha256:meta.sha256,durationSeconds:meta.duration_seconds,characters:[...approved.text].length,language,aiGenerated:true,requiresSeparateAlignment:true};
-   });
+   },({wav,...metadata})=>metadata); // no raw audio bytes in the database journal
+   need(Buffer.isBuffer(result?.wav)&&digest(result.wav)===result.sha256,'VOICE_ARTIFACT_RECONCILE_REQUIRED');
+   return result;
   },
  };
 }

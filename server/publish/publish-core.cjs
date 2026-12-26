@@ -8,6 +8,8 @@ const SPEECH_FIELDS=['hook','introduction','first_body','first_open_loop','secon
 function need(ok,code){if(!ok)throw new Error(code);}
 function str(x,max){return typeof x==='string'&&x.trim()&&x.length<=max;}
 function bool(x){return typeof x==='boolean';}
+// Paid-plan allowance is counted in originals, not output languages or seconds.
+function voiceOriginalLimit(originals){need(Number.isSafeInteger(originals)&&originals>=0,'VOICE_QUOTA_INPUT');return Math.floor(originals/10)*3+Math.floor((originals%10)*3/10);}
 // Optional draft copy is bundled per reserved processed piece, not the commercial assistant.
 function publishCopyOptions(value){
   if(value===undefined)return {description:false,hashtags:false,cta:false};
@@ -106,4 +108,4 @@ function validateSpeech(draft,durationLimit){
   need(str(full,8000),'SCRIPT_TEXT');
   return {...parts,full_script:full,estimated_seconds:draft.estimated_seconds,status:'draft'};
 }
-module.exports={PLANS,SPEECH_FIELDS,publishCopyOptions,planPublish,normalizeSTT,applyTranslation,captionFiles,validateSpeech};
+module.exports={PLANS,SPEECH_FIELDS,voiceOriginalLimit,publishCopyOptions,planPublish,normalizeSTT,applyTranslation,captionFiles,validateSpeech};

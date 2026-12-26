@@ -117,3 +117,16 @@ test('opciones de copia de Publish estrictas y compatibles con trabajos antiguos
  a.deepEqual(publishCopyOptions({description:true,hashtags:false,cta:true}),{description:true,hashtags:false,cta:true});
  for(const x of [null,[],{description:true,hashtags:false},{description:true,hashtags:false,cta:1},{description:true,hashtags:false,cta:true,extra:true}])a.throws(()=>publishCopyOptions(x),/COMMERCIAL/);
 });
+
+test('OpenRouter MP3 normalizado por FFmpeg antes de medir; journal no guarda audio',async()=>{
+ const mp3=Buffer.from('fixture-mp3');let normalized=0,measured=0,stored;
+ const journal={...claim(),complete:async({result})=>{stored=result}};
+ const s=createStages({routerKey:'fixture',journal,voices:{es:['fixture-voice']},normalizeAudio:async(raw,max)=>{normalized++;a.deepEqual(raw,mp3);a.equal(max,1000);return wav},inspectAudio:async(raw)=>{measured++;a.deepEqual(raw,wav);return {duration_seconds:.6,sha256:digest(wav)}},fetchImpl:async(url,req)=>{a.equal(url,'https://openrouter.ai/api/v1/audio/speech');a.equal(JSON.parse(req.body).response_format,'mp3');return new Response(mp3,{headers:{'Content-Type':'audio/mpeg'}})}});
+ const result=await s.voice(scope,approved,voiceOptions);
+ a.equal(normalized,1);a.equal(measured,1);a.deepEqual(result.wav,wav);a.equal(stored.sha256,digest(wav));a.equal(stored.wav,undefined);
+});
+test('cuota de voz: 30% de originales, redondeada hacia abajo',()=>{
+ const {voiceOriginalLimit}=require('../server/publish/publish-core.cjs');
+ for(const [originals,expected] of [[2,0],[8,2],[10,3],[16,4],[24,7]])a.equal(voiceOriginalLimit(originals),expected);
+ for(const bad of [-1,3.5,null,'10'])a.throws(()=>voiceOriginalLimit(bad),/VOICE_QUOTA_INPUT/);
+});

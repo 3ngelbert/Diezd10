@@ -60,6 +60,8 @@ def inspect(directory, name, fmt, expected):
     audios = [s for s in streams if s.get('codec_type') == 'audio']
     if expected == 'audio' and (videos or len(audios) != 1 or audios[0].get('codec_name') not in ('pcm_s16le','pcm_s24le','pcm_f32le')):
         raise ReviewRequired('AUDIO_FORMAT')
+    if expected == 'mp3' and (videos or len(audios) != 1 or audios[0].get('codec_name') != 'mp3'):
+        raise ReviewRequired('AUDIO_FORMAT')
     if expected == 'video' and (len(videos) != 1 or videos[0].get('disposition',{}).get('attached_pic') or
            not (1 <= videos[0].get('width',0) <= 4096 and 1 <= videos[0].get('height',0) <= 4096) or
            videos[0].get('sample_aspect_ratio') not in (None, 'N/A', '1:1')):
@@ -103,12 +105,12 @@ def handle(handler, work):
         return handler.reply(401,{'error':'UNAUTHORIZED'})
     try:
         path = handler.path
-        if handler.headers.get('Transfer-Encoding') or handler.headers.get_content_type() != ('audio/wav' if path=='/probe-audio' else 'application/octet-stream'):
+        if handler.headers.get('Transfer-Encoding') or handler.headers.get_content_type() != ({'/probe-audio':'audio/wav','/normalize-audio':'audio/mpeg'}.get(path,'application/octet-stream')):
             return handler.reply(415,{'error':'INVALID_MEDIA_TYPE'})
         total = integer_header(handler,'Content-Length',VIDEO_MAX+AUDIO_MAX+CAPTIONS_MAX)
         audio = integer_header(handler,'X-D10-Audio-Bytes',AUDIO_MAX,0) if path=='/render' else 0
         caps = integer_header(handler,'X-D10-Caption-Bytes',CAPTIONS_MAX,0) if path=='/render' else 0
-        if not 0 < total-audio-caps <= (AUDIO_MAX if path=='/probe-audio' else VIDEO_MAX):
+        if not 0 < total-audio-caps <= (AUDIO_MAX if path in ('/probe-audio','/normalize-audio') else VIDEO_MAX):
             return handler.reply(413,{'error':'INVALID_MEDIA_SIZE'})
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             tmp=Path(tmp)
@@ -116,6 +118,18 @@ def handle(handler, work):
                 sha=receive(handler,tmp/'voice.wav',total)
                 seconds,_,track=inspect(tmp,'voice.wav','wav','audio')
                 return handler.reply(200,{'duration_seconds':seconds,'sha256':sha,'audio_codec':track['codec_name']})
+            if path=='/normalize-audio':
+                max_ms=integer_header(handler,'X-D10-Max-Ms',120000)
+                expected=handler.headers.get('X-D10-Audio-Sha256','')
+                if not max_ms or not re.fullmatch(r'[a-f0-9]{64}',expected) or receive(handler,tmp/'voice.mp3',total)!=expected:
+                    raise ReviewRequired('AUDIO_INTEGRITY')
+                inspect(tmp,'voice.mp3','mp3','mp3')
+                # Decode only a local MP3, no URLs/metadata/video; the extra 0.1s makes overshoot detectable, not silently trimmed.
+                run('ffmpeg',['-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-f','mp3','-i','voice.mp3','-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-ac','1','-ar','16000','-c:a','pcm_s16le','-threads','1','-t',str(max_ms/1000+0.1),'normalized.wav'],tmp,30)
+                seconds,_,track=inspect(tmp,'normalized.wav','wav','audio')
+                if seconds*1000>max_ms or track.get('sample_rate')!='16000' or track.get('channels')!=1:
+                    raise ReviewRequired('VOICE_TOO_LONG')
+                return deliver(handler,tmp/'normalized.wav','audio/wav',4*MIB)
             duration_limit=integer_header(handler,'X-D10-Max-Ms',120000)
             if not duration_limit:
                 raise ReviewRequired('MEDIA_DURATION')

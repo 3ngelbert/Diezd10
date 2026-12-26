@@ -25,7 +25,12 @@ function createPrivateMedia({token,fetchImpl=fetch}){
   requireThat(Buffer.isBuffer(video)&&video.length>0&&video.length<=100*mib&&digest(video)===videoSha&&Number.isSafeInteger(maxMs)&&maxMs>0&&maxMs<=120000,'VIDEO_INPUT');
   return {'Content-Type':'application/octet-stream','X-D10-Video-Sha256':videoSha,'X-D10-Max-Ms':String(maxMs)};
  }
- return {inspectAudio,
+ async function normalizeAudio(mp3,maxMs){
+  requireThat(Buffer.isBuffer(mp3)&&mp3.length>0&&mp3.length<=12*mib&&Number.isSafeInteger(maxMs)&&maxMs>0&&maxMs<=120000,'AUDIO_INPUT');
+  const wav=await post('/normalize-audio',mp3,{'Content-Type':'audio/mpeg','X-D10-Audio-Sha256':digest(mp3),'X-D10-Max-Ms':String(maxMs)},'audio/wav',4*mib,45000);
+  requireThat(wav.length>44&&wav.toString('ascii',0,4)==='RIFF'&&wav.toString('ascii',8,12)==='WAVE','VOICE_FORMAT');return wav;
+ }
+ return {inspectAudio,normalizeAudio,
   async render({video,videoSha,maxMs,mode='original',voice,alignment,segments}){
    const headers=videoArgs(video,videoSha,maxMs);
    requireThat(['original','replace','duck'].includes(mode)&&(mode==='original')===(!voice),'AUDIO_MODE');
