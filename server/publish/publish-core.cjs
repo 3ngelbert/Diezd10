@@ -8,6 +8,13 @@ const SPEECH_FIELDS=['hook','introduction','first_body','first_open_loop','secon
 function need(ok,code){if(!ok)throw new Error(code);}
 function str(x,max){return typeof x==='string'&&x.trim()&&x.length<=max;}
 function bool(x){return typeof x==='boolean';}
+// Optional draft copy is bundled per reserved processed piece, not the commercial assistant.
+function publishCopyOptions(value){
+  if(value===undefined)return {description:false,hashtags:false,cta:false};
+  const keys=['description','hashtags','cta'];
+  need(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===3&&keys.every(k=>Object.hasOwn(value,k)&&bool(value[k])),'COMMERCIAL');
+  return {description:value.description,hashtags:value.hashtags,cta:value.cta};
+}
 // For server-side planning only. No authorization, reservation or provider calls.
 function planPublish({plan,durationSeconds,hasAudio,variants,commercial,voiceSource}){
   if(plan==='personal_free')plan='free';
@@ -99,4 +106,4 @@ function validateSpeech(draft,durationLimit){
   need(str(full,8000),'SCRIPT_TEXT');
   return {...parts,full_script:full,estimated_seconds:draft.estimated_seconds,status:'draft'};
 }
-module.exports={PLANS,SPEECH_FIELDS,planPublish,normalizeSTT,applyTranslation,captionFiles,validateSpeech};
+module.exports={PLANS,SPEECH_FIELDS,publishCopyOptions,planPublish,normalizeSTT,applyTranslation,captionFiles,validateSpeech};

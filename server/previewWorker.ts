@@ -5,7 +5,7 @@ import { AwsClient } from 'aws4fetch';
 import { scopedContent, requireVideoStorageCapacity } from './integrationRouter.js';
 import { createStages } from './publish/b3-stages.cjs';
 import { createPrivateMedia } from './publish/b3-media.cjs';
-import { planPublish, captionFiles } from './publish/publish-core.cjs';
+import { planPublish, captionFiles, publishCopyOptions } from './publish/publish-core.cjs';
 
 const MAX=100*1024*1024;
 const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -124,7 +124,10 @@ async function work(db:pg.Pool,job:Job){
   const feature=job.action==='speech'?'d10_speech':'video_processing';
   const scope=await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
   const plan=scope.plan_code;
-  const reservation=await db.query(`SELECT 1 FROM commerce.usage_records u WHERE u.organization_id=$1 AND u.request_key=$2 AND u.status='reserved' AND u.period_end>now()`,[job.organization_id,'preview:'+job.id]);
+  const resource=job.action==='speech'?'scripts':'processed_pieces';
+  const amount=job.action==='speech'?1:job.payload.variants?.length;
+  need(Number.isSafeInteger(amount)&&amount>=1&&amount<=2,'RESERVATION');
+  const reservation=await db.query(`SELECT 1 FROM commerce.usage_records u WHERE u.organization_id=$1 AND u.request_key=$2 AND u.resource_code=$3 AND u.amount=$4 AND u.status='reserved' AND u.period_end>now()`,[job.organization_id,'preview:'+job.id,resource,amount]);
   need(reservation.rowCount===1,'RESERVATION');
   const authorize=()=>scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
   const journal={
@@ -171,23 +174,30 @@ async function work(db:pg.Pool,job:Job){
   need(manifest.org===job.organization_id&&manifest.content===job.content_id&&manifest.upload===asset&&manifest.sha256===sha(video)&&manifest.bytes===video.length&&video.length===Number(original.file_size_bytes),'INTEGRITY');
   const meta=JSON.parse((await ff('/probe',video)).toString());
   need(meta.sha256===manifest.sha256&&meta.file_size_bytes===video.length&&meta.duration_seconds===Number(original.duration_seconds)&&meta.has_audio===true,'MEDIA');
-  planPublish({plan,durationSeconds:meta.duration_seconds,hasAudio:meta.has_audio,variants:job.payload.variants,commercial:{description:false,hashtags:false,cta:false},voiceSource:null});
+  const commercial=publishCopyOptions(job.payload.commercial);
+  const publishPlan=planPublish({plan,durationSeconds:meta.duration_seconds,hasAudio:meta.has_audio,variants:job.payload.variants,commercial,voiceSource:null});
   const scopeArgs={organizationId:job.organization_id,subjectId:asset,materialSha:manifest.sha256};
   const stt=await stages.transcribe(scopeArgs,{wav:await ff('/extract-audio',video),hasAudio:true,durationMs:Math.round(meta.duration_seconds*1000)});
   need(stt.status==='draft'&&stt.segments.length>0,'CAPTIONS');
   const media=createPrivateMedia({token:env('D10_FFMPEG_SERVER_TOKEN')});
   const results:any[]=[];
+  const copyDrafts: {language:string;draft:unknown}[]=[];
   for(const v of job.payload.variants){
     await authorize();
     const tracks=stt.language===v.language?captionFiles(stt.segments):await stages.translate(scopeArgs,{segments:stt.segments,target:v.language,sourceLanguage:stt.language});
     const rendered=await media.render({video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),mode:'original',segments:tracks.segments,voice:undefined,alignment:undefined});
     const checked=JSON.parse((await ff('/probe',rendered.data)).toString());
     need(checked.sha256===rendered.sha256&&checked.video_codec==='h264'&&checked.has_audio===true&&Math.abs(checked.duration_seconds-meta.duration_seconds)<=0.5,'RENDER');
+    if(publishPlan.requiresCommercialText){
+      await authorize();
+      const draft=await stages.copy(scopeArgs,{language:v.language,approvedFacts:[],transcript:stt.segments.map(s=>s.body).join(' '),requested:commercial});
+      copyDrafts.push({language:v.language,draft});
+    }
     const outputId=randomUUID();
     results.push({outputId,language:v.language,rendered,checked,segments:tracks.segments,storagePath:'d10-media-processed/processed/'+job.organization_id+'/'+job.content_id+'/'+outputId+'.mp4'});
   }
   await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256,bytes:r.rendered.data.length}))})]);
-  await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),status:'review_required'},async c=>{
+  await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),...(copyDrafts.length?{copyDrafts}:{}),status:'review_required'},async c=>{
     // Serialize private render capacity checks with the preview storage transaction lock.
     const current=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,feature);
     const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,current.plan_code);

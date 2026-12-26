@@ -19,3 +19,6 @@ Do not enable production flags, send WhatsApp messages, charge Stripe live accou
 7. Deploy AI Studio frontend after reviewing integration branch changes and production gates. Run grouped functional testing only after these prerequisites.
 
 A successful build or hosted preview is not evidence that workflows/credentials/real data are connected.
+
+### Publish: borradores de texto incluidos
+La cola privada admite descripción, hashtags y CTA opcionales por variante procesada, también en español para Free/personal_free. Se incluyen en la reserva de `processed_pieces`, no habilitan `commercial_assistant` ni voz, branding, publicación o permisos adicionales. El worker exige el original autorizado, la reserva exacta, el ámbito privado, la transcripción acotada y el journal duradero; devuelve texto de revisión únicamente en el resultado privado del trabajo. Los trabajos anteriores sin `commercial` conservan su comportamiento. Requiere Gateway y Worker actualizados al mismo commit y `D10_PUBLISH_QUEUE_PREVIEW=1`, además de las condiciones ya documentadas. No confundir pruebas de proveedor simulado con validación de EasyPanel.

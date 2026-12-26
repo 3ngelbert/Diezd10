@@ -100,3 +100,20 @@ test('Speech creativo con solo una idea, sin hechos ni ocho secciones obligatori
  a.equal(result.status,'draft');a.equal(result.first_open_loop,'');a.match(result.prompt_version,/flex/);a.equal(calls,1);
  await a.rejects(s.speech(scope,{idea:'',language:'es',durationLimit:20}),/SPEECH_INPUT/);a.equal(calls,1);
 });
+
+test('texto de Publish desde transcripción no verificada, acotado y sólo en borrador',async()=>{
+ let calls=0;
+ const s=createStages({routerKey:'fixture',journal:claim(),fetchImpl:async(_,opts)=>{calls++;const body=JSON.parse(opts.body);a.equal(body.max_tokens,900);a.match(body.messages[0].content,/no verificado/);a.deepEqual(JSON.parse(body.messages[1].content),{language:'es',approvedFacts:[],transcript:'Te cuento mi paseo',fields:['description','cta']});return choice({description:'Un paseo para descubrir',cta:'Explora más'});}});
+ const requested={description:true,hashtags:false,cta:true};
+ const copy=await s.copy(scope,{language:'es',transcript:'Te cuento mi paseo',requested});a.equal(copy.status,'draft');a.equal(copy.cta,'Explora más');a.equal(calls,1);
+ await a.rejects(s.copy(scope,{language:'es',transcript:' ',requested}),/COPY_INPUT/);
+ await a.rejects(s.copy(scope,{language:'es',transcript:'a'.repeat(12001),requested}),/COPY_INPUT/);a.equal(calls,1);
+ const bad=createStages({routerKey:'fixture',journal:claim(),fetchImpl:async()=>choice({description:'Paseo',cta:'Explora',hashtags:['#NoPedido']})});
+ await a.rejects(bad.copy(scope,{language:'es',transcript:'Paseo',requested}),/RECONCILE_REQUIRED/);
+});
+test('opciones de copia de Publish estrictas y compatibles con trabajos antiguos',()=>{
+ const {publishCopyOptions}=require('../server/publish/publish-core.cjs');
+ a.deepEqual(publishCopyOptions(undefined),{description:false,hashtags:false,cta:false});
+ a.deepEqual(publishCopyOptions({description:true,hashtags:false,cta:true}),{description:true,hashtags:false,cta:true});
+ for(const x of [null,[],{description:true,hashtags:false},{description:true,hashtags:false,cta:1},{description:true,hashtags:false,cta:true,extra:true}])a.throws(()=>publishCopyOptions(x),/COMMERCIAL/);
+});

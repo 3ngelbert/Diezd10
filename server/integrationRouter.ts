@@ -8,7 +8,7 @@ import { checkRateLimit } from './security.js';
 import { retrieveD10, parseEditorialActivation, RagBoundaryError, RAG_MODEL, RAG_DIMENSIONS } from './ragContracts.js';
 import { know04Port } from './know04.mjs';
 import { metaMessages, stripePreview } from './b4.mjs';
-import { planPublish } from './publish/publish-core.cjs';
+import { planPublish, publishCopyOptions } from './publish/publish-core.cjs';
 
 type Actor = {userId: string; whatsappVerified: boolean; userClient: NonNullable<ReturnType<typeof createUserSupabaseClient>>};
 type Resolve = (req: Request) => Promise<Actor|null>;
@@ -299,15 +299,16 @@ export function createIntegrationRouter(resolve:Resolve){
     const db=getDb(), scope=await scopedContent(db,a.userId,b.organizationId,b.contentId,'video_processing');
     const media=await db.query(`SELECT duration_seconds FROM content.media_assets WHERE id=$1 AND content_id=$2 AND asset_role='original' AND hosting_provider='r2' AND deleted_at IS NULL AND visibility='private'`,[b.originalAssetId,b.contentId]);
     need(media.rowCount===1,403,'DENIED');
-    // The initial worker supports only original-audio subtitles/render. Voice, branding and commercial copy
-    // are intentionally unavailable until narration versions, entitlements and alignment are installed.
+    // Private processing includes optional draft copy within the reserved processed piece.
+    // Voice and branding remain unavailable until their separate entitlements and alignment are installed.
     need(Array.isArray(b.variants)&&b.variants.length>=1&&b.variants.length<=2&&b.variants.every((v:any)=>
       v && Object.keys(v).every(k=>['language','subtitles','voiceover','logo','cover','endScreen','burnIn','audioMode'].includes(k))&&v.subtitles===true&&v.voiceover===false&&v.logo===false&&v.cover===false&&v.endScreen===false&&v.burnIn===true&&v.audioMode==='original'));
-    need(b.commercial&&Object.keys(b.commercial).length===3&&['description','hashtags','cta'].every(k=>b.commercial[k]===false)&&b.voiceSource==null);
+    need(b.commercial!=null&&b.voiceSource==null);
+    const commercial=publishCopyOptions(b.commercial);
     // hasAudio is determined again from /probe by the private worker, never from the browser.
-    planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial:b.commercial,voiceSource:null});
+    planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial,voiceSource:null});
     await requireVideoStorageCapacity(db,a.userId,b.organizationId,scope.plan_code);
-    const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants};
+    const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants,...(Object.values(commercial).some(Boolean)?{commercial}:{})};
     ok(res,await addJob(db,a.userId,'publish',payload,b.organizationId,b.contentId,{processed_pieces:b.variants.length}),202);
   }));
   router.get('/jobs/:id',route(async(req,res)=>{
