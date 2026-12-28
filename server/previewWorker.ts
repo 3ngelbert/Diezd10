@@ -121,6 +121,9 @@ export async function optionalSpeechFacts(db:Pick<pg.Pool,'query'>,placeId:strin
 }
 async function work(db:pg.Pool,job:Job){
   if(job.action==='admin_import'){await finish(db,job,await runAdmin(job));return}
+  // Until reviewed narration and per-language synthesis reservations are installed, fail closed
+  // even if a privileged caller inserts a direct voice job. Never render the original as if it had voice.
+  if(job.action==='publish')need(Array.isArray(job.payload.variants)&&job.payload.variants.every((v:any)=>v?.voiceover===false),'VOICE_REVIEW_WORKFLOW_NOT_READY');
   const feature=job.action==='speech'?'d10_speech':'video_processing';
   const scope=await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
   const plan=scope.plan_code;
