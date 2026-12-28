@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from b3_media import handle as handle_b3
+from b3_brand import handle as handle_brand
 
 TOKEN = os.environ.get('D10_MEDIA_TOKEN', '')
 WORK = os.environ.get('D10_WORK_DIR', '/work')
@@ -33,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != '/health':
             return self.reply(404, {'error':'NOT_FOUND'})
-        self.reply(200, {'status':'ready','service':'d10-ffmpeg','version':'0.4.0','ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe'))})
+        self.reply(200, {'status':'ready','service':'d10-ffmpeg','version':'0.5.0','ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe'))})
     def inspect_or_extract(self):
         if not self.authorized():
             return self.reply(401, {'error':'UNAUTHORIZED'})
@@ -112,6 +113,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {'error':'PROCESSING_FAILED'})
 
     def do_POST(self):
+        if self.path in ('/brand','/brand-cover'):
+            if os.environ.get('D10_B3_PRIVATE_MEDIA') != '1':
+                return self.reply(404, {'error':'NOT_FOUND'})
+            return handle_brand(self, WORK)
         if self.path in ('/probe-audio','/normalize-audio','/render','/thumbnail'):
             if os.environ.get('D10_B3_PRIVATE_MEDIA') != '1':
                 return self.reply(404, {'error':'NOT_FOUND'})

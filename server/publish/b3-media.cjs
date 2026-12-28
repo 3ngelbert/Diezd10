@@ -30,7 +30,22 @@ function createPrivateMedia({token,fetchImpl=fetch}){
   const wav=await post('/normalize-audio',mp3,{'Content-Type':'audio/mpeg','X-D10-Audio-Sha256':digest(mp3),'X-D10-Max-Ms':String(maxMs)},'audio/wav',4*mib,45000);
   requireThat(wav.length>44&&wav.toString('ascii',0,4)==='RIFF'&&wav.toString('ascii',8,12)==='WAVE','VOICE_FORMAT');return wav;
  }
- return {inspectAudio,normalizeAudio,
+ async function brand({video,videoSha,maxMs,approvedBrand,logo},cover){
+  const headers=videoArgs(video,videoSha,maxMs);
+  // This adapter accepts a server-reviewed record, never a direct browser payload.
+  requireThat(approvedBrand?.status==='approved'&&typeof approvedBrand.title==='string'&&typeof approvedBrand.cta==='string'&&typeof approvedBrand.endScreen==='boolean','BRAND_REVIEW_REQUIRED');
+  requireThat(logo===undefined?approvedBrand.logoSha256==null:Buffer.isBuffer(logo)&&logo.length>0&&logo.length<=2*mib&&logo.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&digest(logo)===approvedBrand.logoSha256,'BRAND_LOGO_INTEGRITY');
+  requireThat(cover?!approvedBrand.endScreen&&approvedBrand.title.trim()&&approvedBrand.cta==='':(approvedBrand.endScreen||!!logo)&&(!approvedBrand.endScreen?approvedBrand.title===''&&approvedBrand.cta==='':approvedBrand.title.trim()&&approvedBrand.cta.trim()),'BRAND_FIELDS');
+  const metadata=Buffer.from(JSON.stringify({title:approvedBrand.title,cta:approvedBrand.cta,endScreen:approvedBrand.endScreen}));
+  requireThat(metadata.length<=2048,'BRAND_FIELDS');
+  headers['X-D10-Brand-Bytes']=String(metadata.length);headers['X-D10-Brand-Sha256']=digest(metadata);
+  const inputs=[video];if(logo){inputs.push(logo);headers['X-D10-Logo-Bytes']=String(logo.length);headers['X-D10-Logo-Sha256']=digest(logo)}inputs.push(metadata);
+  const mime=cover?'image/jpeg':'video/mp4';
+  const data=await post(cover?'/brand-cover':'/brand',Buffer.concat(inputs),headers,mime,cover?4*mib:100*mib,cover?45000:300000);
+  requireThat(cover?data[0]===255&&data[1]===216&&data[data.length-2]===255&&data[data.length-1]===217:data.length>12&&data.toString('ascii',4,8)==='ftyp','BRAND_OUTPUT_FORMAT');
+  return {data,sha256:digest(data),mimeType:mime,private:true};
+ }
+ return {inspectAudio,normalizeAudio,brandVideo:(input)=>brand(input,false),brandCover:(input)=>brand(input,true),
   async render({video,videoSha,maxMs,mode='original',voice,alignment,segments}){
    const headers=videoArgs(video,videoSha,maxMs);
    requireThat(['original','replace','duck'].includes(mode)&&(mode==='original')===(!voice),'AUDIO_MODE');

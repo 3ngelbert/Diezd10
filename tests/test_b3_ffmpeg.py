@@ -1,5 +1,8 @@
 """Synthetic-only local tests of /render, /thumbnail and existing media routes."""
 import hashlib
+import json
+import struct
+import zlib
 import http.client
 import os
 from pathlib import Path
@@ -16,6 +19,12 @@ os.environ['D10_MEDIA_TOKEN']=TEST_TOKEN
 import server
 
 sha=lambda b:hashlib.sha256(b).hexdigest()
+def png_fixture(w=64,h=32):
+    def chunk(kind, data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    raw=b''.join(b'\x00'+b'\xff\x00\x00\xff'*w for _ in range(h))
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+
 class MediaB3(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -30,6 +39,8 @@ class MediaB3(unittest.TestCase):
             subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','sine=frequency=550:sample_rate=16000','-t',secs,'-c:a','pcm_s16le',str(d/path)],check=True)
         subprocess.run(['ffmpeg','-loglevel','error','-i',str(d/'voice.wav'),'-c:a','libmp3lame',str(d/'voice.mp3')],check=True)
         cls.mp3=(d/'voice.mp3').read_bytes()
+        subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=blue:s=320x180:r=30','-f','lavfi','-i','sine=frequency=350:sample_rate=16000','-c:a','aac','-t','5','-threads','2','-c:v','libx264',str(d/'brand.mp4')],check=True)
+        cls.brand_video=(d/'brand.mp4').read_bytes();cls.logo=png_fixture()
         cls.video=(d/'video.mp4').read_bytes();cls.mute=(d/'mute.mp4').read_bytes();cls.voice=(d/'voice.wav').read_bytes();cls.long=(d/'long.wav').read_bytes()
         cls.captions=b'1\n00:00:00,000 --> 00:00:00,500\nHola\n'
     @classmethod
@@ -48,6 +59,43 @@ class MediaB3(unittest.TestCase):
         if voice:head.update({'X-D10-Audio-Bytes':str(len(voice)),'X-D10-Audio-Sha256':sha(voice)})
         if cap:head['X-D10-Caption-Bytes']=str(len(cap))
         head.update(extra or {});return self.post('/render',video+voice+cap,head)
+    def brand(self, path, video, logo=b'', meta=None, extra=None, auth=True):
+        if meta is None:meta={'title':'','cta':'','endScreen':False}
+        raw=json.dumps(meta,ensure_ascii=False).encode()
+        head={'X-D10-Max-Ms':'6000','X-D10-Video-Sha256':sha(video),'X-D10-Brand-Bytes':str(len(raw)),'X-D10-Brand-Sha256':sha(raw)}
+        if logo:head.update({'X-D10-Logo-Bytes':str(len(logo)),'X-D10-Logo-Sha256':sha(logo)})
+        head.update(extra or {})
+        return self.post(path,video+logo+raw,head,auth=auth)
+    def test_brand_logo_end_panel_and_audio(self):
+        code,mime,data=self.brand('/brand',self.brand_video,self.logo,{'title':'Café Diezd10','cta':'Conoce más en la ficha','endScreen':True})
+        self.assertEqual((code,mime,data[4:8]),(200,'video/mp4',b'ftyp'),data[:150])
+        p=Path(self.tmp.name)/'brand-output.mp4';p.write_bytes(data)
+        probed=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration:stream=codec_type,codec_name,width,height','-of','json',str(p)]))
+        self.assertAlmostEqual(float(probed['format']['duration']),5,delta=.12)
+        v=next(i for i in probed['streams'] if i['codec_type']=='video')
+        self.assertEqual((v['width'],v['height'],v['codec_name']),(720,1280,'h264'))
+        self.assertTrue(any(i['codec_type']=='audio' and i['codec_name']=='aac' for i in probed['streams']))
+        def pixel(at,x,y):
+            return subprocess.check_output(['ffmpeg','-v','error','-ss',str(at),'-i',str(p),'-frames:v','1','-vf',f'crop=2:2:{x}:{y},format=rgb24','-f','rawvideo','-'])
+        red=pixel(1,60,60);self.assertGreater(red[0],180);self.assertLess(red[1],50)
+        start=pixel(1,350,400);end=pixel(4,350,400);self.assertNotEqual(start[:3],end[:3])
+    def test_brand_cover_and_logo_only(self):
+        code,mime,data=self.brand('/brand-cover',self.brand_video,self.logo,{'title':'Café 100%: D10','cta':'','endScreen':False})
+        self.assertEqual((code,mime,data[:2]),(200,'image/jpeg',b'\xff\xd8'),data[:150])
+        p=Path(self.tmp.name)/'cover.jpg';p.write_bytes(data)
+        dim=subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height','-of','csv=p=0',str(p)]).decode().strip()
+        self.assertEqual(dim,'720,1280')
+        self.assertEqual(self.brand('/brand',self.brand_video,self.logo)[0],200)
+    def test_brand_rejects_untrusted_and_invalid(self):
+        self.assertEqual(self.brand('/brand',self.brand_video,self.logo,auth=False)[0],401)
+        self.assertIn(b'BRAND_INTEGRITY',self.brand('/brand',self.brand_video,self.logo,extra={'X-D10-Logo-Sha256':'0'*64})[2])
+        self.assertIn(b'LOGO_PNG',self.brand('/brand',self.brand_video,b'<svg>invalid</svg>')[2])
+        self.assertIn(b'BRAND_TEXT',self.brand('/brand-cover',self.brand_video,self.logo,{'title':'A\nB','cta':'','endScreen':False})[2])
+        self.assertIn(b'BRAND_DURATION',self.brand('/brand',self.video,self.logo,{'title':'D10','cta':'Visita','endScreen':True})[2])
+        self.assertIn(b'BRAND_FIELDS',self.brand('/brand',self.brand_video)[2])
+        os.environ.pop('D10_B3_PRIVATE_MEDIA')
+        try:self.assertEqual(self.brand('/brand',self.brand_video,self.logo)[0],404)
+        finally:os.environ['D10_B3_PRIVATE_MEDIA']='1'
     def test_existing_probe_extract_compress(self):
         self.assertEqual(self.post('/probe',self.video)[0],200)
         self.assertEqual(self.post('/extract-audio',self.video)[1],'audio/wav')
