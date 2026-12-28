@@ -55,3 +55,6 @@ Diagnóstico sintético tras desplegar ambos servicios desde el mismo commit: `D
 
 ### Adjuntar logo sin fondo (FFmpeg 0.5.1)
 Se agregó selector compartido con comprobación PNG y alfa real en el navegador y vista previa en el estudio. La selección es temporal; el archivo exacto se conservará al completar la carga privada. FFmpeg vuelve a comprobar los píxeles alfa y rechaza logos opacos o totalmente invisibles. El contrato y pendientes para AI Studio están en `AI-STUDIO-LOGO-HANDOFF.md`. No se ha activado carga ni render de un logo de usuario vía Gateway, y el selector impide enviar un trabajo que silenciosamente omita el logo.
+
+### 0.5.2 · Validación de logo antes de R2
+`POST /probe-logo` (privado, mismo Bearer y D10_B3_PRIVATE_MEDIA=1): cuerpo PNG, X-D10-Logo-Sha256, Content-Type image/png. Verifica tamaño máximo de 2 MiB, PNG estático, dimensiones 8–2048, al menos un píxel transparente y otro visible mediante FFmpeg; responde SHA-256, bytes, width, height. No genera objetos ni expone archivos. Consultar AI-STUDIO-LOGO-HANDOFF.md para la entrega privada y la migración pendiente.

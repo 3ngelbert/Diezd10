@@ -94,6 +94,31 @@ def text_filter(file, size, y, enable=''):
     # Never interpolate the content into a filtergraph. expansion=none disables %{...}.
     return "drawtext=fontfile="+FONT+":textfile="+file+":expansion=none:fontcolor=white:fontsize="+str(size)+":line_spacing=8:x=(w-tw)/2:y="+str(y)+enable
 
+def probe_logo(handler, work):
+    if not handler.authorized():
+        return handler.reply(401, {'error':'UNAUTHORIZED'})
+    try:
+        if handler.headers.get('Transfer-Encoding') or handler.headers.get_content_type() != 'image/png':
+            return handler.reply(415, {'error':'INVALID_MEDIA_TYPE'})
+        length = integer_header(handler, 'Content-Length', LOGO_MAX)
+        with tempfile.TemporaryDirectory(dir=work) as td:
+            tmp=Path(td)
+            get_input(handler,'X-D10-Logo-Sha256',tmp/'logo.png',length)
+            w,h=validate_png(tmp/'logo.png')
+            validate_transparency(tmp,w,h)
+            return handler.reply(200, {'sha256':hashlib.sha256((tmp/'logo.png').read_bytes()).hexdigest(),'bytes':length,'width':w,'height':h})
+    except (ReviewRequired, ValueError, struct.error, subprocess.CalledProcessError):
+        return handler.reply(422, {'error':'INVALID_LOGO'})
+    except subprocess.TimeoutExpired:
+        return handler.reply(504, {'error':'PROCESSING_TIMEOUT'})
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    except socket.timeout:
+        try: handler.reply(408, {'error':'UPLOAD_TIMEOUT'})
+        except OSError: pass
+    except OSError:
+        return handler.reply(500, {'error':'PROCESSING_FAILED'})
+
 def handle(handler, work):
     if not handler.authorized():
         return handler.reply(401,{'error':'UNAUTHORIZED'})

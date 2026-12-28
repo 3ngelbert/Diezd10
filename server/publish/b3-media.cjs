@@ -1,6 +1,7 @@
 'use strict';
 const {digest}=require('./b3-stages.cjs');
 const {captionFiles}=require('./publish-core.cjs');
+const {inspectPng}=require('./brand-logo.cjs');
 const base='http://diezd10_d10-ffmpeg:8000';
 const mib=1024*1024;
 const requireThat=(x,code)=>{if(!x)throw new Error(code);};
@@ -45,7 +46,13 @@ function createPrivateMedia({token,fetchImpl=fetch}){
   requireThat(cover?data[0]===255&&data[1]===216&&data[data.length-2]===255&&data[data.length-1]===217:data.length>12&&data.toString('ascii',4,8)==='ftyp','BRAND_OUTPUT_FORMAT');
   return {data,sha256:digest(data),mimeType:mime,private:true};
  }
- return {inspectAudio,normalizeAudio,brandVideo:(input)=>brand(input,false),brandCover:(input)=>brand(input,true),
+ return {inspectAudio,normalizeAudio,
+  async inspectLogo(logo){
+   const meta=inspectPng(logo);
+   const out=JSON.parse((await post('/probe-logo',logo,{'Content-Type':'image/png','X-D10-Logo-Sha256':meta.sha256},'application/json',4096,25000)).toString());
+   requireThat(out.sha256===meta.sha256&&out.bytes===meta.bytes&&out.width===meta.width&&out.height===meta.height,'LOGO_PROBE');
+   return meta;
+  },brandVideo:(input)=>brand(input,false),brandCover:(input)=>brand(input,true),
   async render({video,videoSha,maxMs,mode='original',voice,alignment,segments}){
    const headers=videoArgs(video,videoSha,maxMs);
    requireThat(['original','replace','duck'].includes(mode)&&(mode==='original')===(!voice),'AUDIO_MODE');

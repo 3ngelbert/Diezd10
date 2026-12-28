@@ -3,6 +3,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createIntegrationPool } from './integrationDb.js';
 import Stripe from 'stripe';
+import { AwsClient } from 'aws4fetch';
+import {createPrivateMedia} from './publish/b3-media.cjs';
+import {logoKey, putVerifiedLogo, boundedResponse, LOGO_MAX} from './publish/brand-logo.cjs';
 import { getSupabaseAdmin, createUserSupabaseClient } from './supabaseAdmin.js';
 import { checkRateLimit } from './security.js';
 import { retrieveD10, parseEditorialActivation, RagBoundaryError, RAG_MODEL, RAG_DIMENSIONS } from './ragContracts.js';
@@ -18,6 +21,7 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const isId = (s: unknown): s is string => typeof s==='string' && uuid.test(s);
 const allowed = (actor: string) => (process.env.D10_INTEGRATION_OPERATOR_IDS || '').split(',').map(s=>s.trim()).filter(isId).includes(actor);
 const flag = (name: string) => process.env[name]==='1';
+const brandReady=()=>flag('D10_BRAND_QUEUE_PREVIEW')&&flag('D10_PUBLISH_QUEUE_PREVIEW')&&/^[a-f0-9]{32}$/.test(process.env.D10_R2_ACCOUNT_ID||'')&&!!process.env.D10_R2_ACCESS_KEY_ID&&!!process.env.D10_R2_SECRET_ACCESS_KEY&&(process.env.D10_FFMPEG_SERVER_TOKEN||'').length>=32;
 const ok = (res: Response, data: unknown, status=200) => res.status(status).json({ok:true,data});
 const reject = (res: Response, status: number, code: string) => res.status(status).json({ok:false,error:{code,message: ({
   DISABLED:'Integración privada no habilitada.', DENIED:'Acceso no autorizado.', INVALID_INPUT:'Solicitud inválida.',
@@ -240,7 +244,7 @@ async function addJob(db:DB,actorId:string,kind:'admin_import'|'speech'|'publish
   if(amounts&&organizationId&&contentId){
     // Service-only transaction reuses the established global quota and org locks.
     // The restricted database login never reads other organizations' usage records.
-    const result=await rpc('d10_preview_enqueue_metered',{p_actor:actorId,p_org:organizationId,p_content:contentId,p_action:kind,p_request:payload.requestId,p_hash:key,p_payload:payload});
+    const result=await rpc(kind==='publish'&&payload.logoAssetId?'d10_preview_enqueue_logo':'d10_preview_enqueue_metered',{p_actor:actorId,p_org:organizationId,p_content:contentId,p_action:kind,p_request:payload.requestId,p_hash:key,p_payload:payload});
     need(isId(result?.jobId)&&['queued','running','review_required','failed','uncertain'].includes(result?.status),502,'UNAVAILABLE');
     return {jobId:result.jobId,status:result.status};
   }
@@ -273,7 +277,7 @@ export function createIntegrationRouter(resolve:Resolve){
     const a=flag('D10_INTEGRATION_PREVIEW')?await resolve(req):null;
     const enabled=!!a&&allowed(a.userId);
     ok(res,{contractVersion:1,privatePreview:enabled,rag:enabled&&!!process.env.D10_INTEGRATION_DATABASE_URL,
-      business:enabled,knowledge:enabled&&flag('D10_KNOW03_PREVIEW'),stripeTest:enabled&&flag('D10_STRIPE_PREVIEW'),adminImport:enabled&&flag('D10_ADMIN_QUEUE_PREVIEW'),speechQueue:enabled&&flag('D10_SPEECH_QUEUE_PREVIEW'),publishQueue:enabled&&flag('D10_PUBLISH_QUEUE_PREVIEW'),pub02Upload:enabled&&flag('D10_PUB02_PREVIEW')&&flag('D10_PUB02_BROWSER_PREVIEW')});
+      business:enabled,knowledge:enabled&&flag('D10_KNOW03_PREVIEW'),stripeTest:enabled&&flag('D10_STRIPE_PREVIEW'),adminImport:enabled&&flag('D10_ADMIN_QUEUE_PREVIEW'),speechQueue:enabled&&flag('D10_SPEECH_QUEUE_PREVIEW'),publishQueue:enabled&&flag('D10_PUBLISH_QUEUE_PREVIEW'),brandLogo:enabled&&brandReady(),pub02Upload:enabled&&flag('D10_PUB02_PREVIEW')&&flag('D10_PUB02_BROWSER_PREVIEW')});
   }));
   router.post('/discover',route(async(req,res)=>{
     const a=await operator(resolve,req);
@@ -292,23 +296,57 @@ export function createIntegrationRouter(resolve:Resolve){
     need(payload.durationLimit<=(['free','personal_free'].includes(scope.plan_code)?60:120),400,'INVALID_INPUT');
     ok(res,await addJob(db,a.userId,'speech',payload,organizationId,contentId,{scripts:1}),202);
   }));
+  router.post('/branding/:organizationId/:contentId/:uploadId/logo',express.raw({type:'application/octet-stream',limit:LOGO_MAX,inflate:false}),route(async(req,res)=>{
+    const a=await operator(resolve,req);need(brandReady(),404,'DISABLED');
+    const {organizationId,contentId,uploadId}=req.params;
+    need(isId(organizationId)&&isId(contentId)&&isId(uploadId)&&req.query.rights==='1'&&Buffer.isBuffer(req.body)&&req.body.length>0&&req.body.length<=LOGO_MAX);
+    const db=getDb(), scope=await scopedContent(db,a.userId,organizationId,contentId,'video_branding');
+    need(!['free','personal_free'].includes(scope.plan_code),403,'DENIED');
+    await scopedContent(db,a.userId,organizationId,contentId,'video_processing');
+    await requireVideoStorageCapacity(db,a.userId,organizationId,scope.plan_code);
+    const data:Buffer=req.body;
+    const media=createPrivateMedia({token:process.env.D10_FFMPEG_SERVER_TOKEN!});
+    const meta=await media.inspectLogo(data);
+    const args={p_actor:a.userId,p_org:organizationId,p_content:contentId,p_upload:uploadId,p_sha:meta.sha256,p_bytes:meta.bytes,p_width:meta.width,p_height:meta.height};
+    const key=logoKey(organizationId,contentId,uploadId,meta.sha256);
+    const reserved=await rpc('d10_preview_brand_reserve',args);
+    need(reserved?.assetId===uploadId&&reserved?.storagePath===key,502,'UNAVAILABLE');
+    const account=process.env.D10_R2_ACCOUNT_ID!;
+    const r2=new AwsClient({accessKeyId:process.env.D10_R2_ACCESS_KEY_ID!,secretAccessKey:process.env.D10_R2_SECRET_ACCESS_KEY!,region:'auto',service:'s3',retries:0});
+    const url=new URL('https://'+account+'.r2.cloudflarestorage.com/'+key);
+    const storage={
+      get:async(k:string,max:number)=>{need(k===key);return boundedResponse(await r2.fetch(url,{redirect:'error',signal:AbortSignal.timeout(40000)}),max)},
+      put:async(k:string,bytes:Buffer)=>{need(k===key);const r=await r2.fetch(url,{method:'PUT',aws:{allHeaders:true},headers:{'If-None-Match':'*','Content-Type':'image/png'},body:new Uint8Array(bytes),redirect:'error',signal:AbortSignal.timeout(40000)});need(r.ok||r.status===412,502,'UNAVAILABLE');await r.body?.cancel();}
+    };
+    await putVerifiedLogo(storage,{org:organizationId,content:contentId,asset:uploadId,sha256:meta.sha256,key,bytes:meta.bytes},data);
+    const finished=await rpc('d10_preview_brand_complete',args);
+    need(finished?.assetId===uploadId&&finished?.status==='ready',502,'UNAVAILABLE');
+    ok(res,{assetId:uploadId,sha256:meta.sha256,status:'ready'});
+  }));
   router.post('/publish/jobs',route(async(req,res)=>{
     const a=await operator(resolve,req);need(flag('D10_PUBLISH_QUEUE_PREVIEW'),404,'DISABLED');
-    const b=only(req.body,['organizationId','contentId','originalAssetId','requestId','variants','commercial','voiceSource']);
+    const b=only(req.body,['organizationId','contentId','originalAssetId','requestId','variants','commercial','voiceSource','logoAssetId','logoSha256']);
     need(isId(b.organizationId)&&isId(b.contentId)&&isId(b.originalAssetId)&&isId(b.requestId));
     const db=getDb(), scope=await scopedContent(db,a.userId,b.organizationId,b.contentId,'video_processing');
     const media=await db.query(`SELECT duration_seconds FROM content.media_assets WHERE id=$1 AND content_id=$2 AND asset_role='original' AND hosting_provider='r2' AND deleted_at IS NULL AND visibility='private'`,[b.originalAssetId,b.contentId]);
     need(media.rowCount===1,403,'DENIED');
     // Private processing includes optional draft copy within the reserved processed piece.
-    // Voice and branding remain unavailable until their separate entitlements and alignment are installed.
+    const branding=b.logoAssetId!==undefined||b.logoSha256!==undefined;
+    if(branding){
+      need(brandReady(),404,'DISABLED');
+      need(isId(b.logoAssetId)&&typeof b.logoSha256==='string'&&/^[a-f0-9]{64}$/.test(b.logoSha256));
+      await scopedContent(db,a.userId,b.organizationId,b.contentId,'video_branding');
+      need(!['free','personal_free'].includes(scope.plan_code),403,'DENIED');
+    }
+    // Narration, cover and end-card jobs are still separately gated.
     need(Array.isArray(b.variants)&&b.variants.length>=1&&b.variants.length<=2&&b.variants.every((v:any)=>
-      v && Object.keys(v).every(k=>['language','subtitles','voiceover','logo','cover','endScreen','burnIn','audioMode'].includes(k))&&v.subtitles===true&&v.voiceover===false&&v.logo===false&&v.cover===false&&v.endScreen===false&&v.burnIn===true&&v.audioMode==='original'));
+      v && Object.keys(v).every(k=>['language','subtitles','voiceover','logo','cover','endScreen','burnIn','audioMode'].includes(k))&&v.subtitles===true&&v.voiceover===false&&v.logo===branding&&v.cover===false&&v.endScreen===false&&v.burnIn===true&&v.audioMode==='original'));
     need(b.commercial!=null&&b.voiceSource==null);
     const commercial=publishCopyOptions(b.commercial);
     // hasAudio is determined again from /probe by the private worker, never from the browser.
     planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial,voiceSource:null});
     await requireVideoStorageCapacity(db,a.userId,b.organizationId,scope.plan_code);
-    const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants,...(Object.values(commercial).some(Boolean)?{commercial}:{})};
+    const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants,...(branding?{logoAssetId:b.logoAssetId,logoSha256:b.logoSha256}:{}),...(Object.values(commercial).some(Boolean)?{commercial}:{})};
     ok(res,await addJob(db,a.userId,'publish',payload,b.organizationId,b.contentId,{processed_pieces:b.variants.length}),202);
   }));
   router.get('/jobs/:id',route(async(req,res)=>{
@@ -374,3 +412,4 @@ export function createIntegrationRouter(resolve:Resolve){
   }));
   return router;
 }
+

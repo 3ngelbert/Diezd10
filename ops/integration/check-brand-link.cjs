@@ -11,11 +11,12 @@ async function runBrandLink(env=process.env,{mediaFetch}={}){
  const video=Buffer.from((await fs.readFile(path.join(__dirname,'voice-link-fixture.b64'),'utf8')).trim(),'base64');
  const logo=Buffer.from((await fs.readFile(path.join(__dirname,'brand-logo-fixture.b64'),'utf8')).trim(),'base64');
  const media=createPrivateMedia({token,fetchImpl:mediaFetch});
+ const probe=await media.inspectLogo(logo);
  const input={video,videoSha:digest(video),maxMs:8000,logo};
  const approved={status:'approved',title:'Diezd10 prueba',cta:'Descubre más',endScreen:true,logoSha256:digest(logo)};
  const branded=await media.brandVideo({...input,approvedBrand:approved});
  const cover=await media.brandCover({...input,approvedBrand:{...approved,cta:'',endScreen:false}});
- return {status:'ok',videoBytes:branded.data.length,coverBytes:cover.data.length,logo:true,endScreen:true,private:true};
+ return {status:'ok',videoBytes:branded.data.length,coverBytes:cover.data.length,logo:true,logoValidated:probe.sha256===digest(logo),endScreen:true,private:true};
 }
 if(require.main===module)runBrandLink().then(x=>console.log(JSON.stringify(x))).catch(err=>{
  const safe=typeof err?.message==='string'&&/^[A-Z_]{3,80}$/.test(err.message)?err.message:'BRAND_LINK_FAILED';

@@ -66,6 +66,19 @@ class MediaB3(unittest.TestCase):
         if logo:head.update({'X-D10-Logo-Bytes':str(len(logo)),'X-D10-Logo-Sha256':sha(logo)})
         head.update(extra or {})
         return self.post(path,video+logo+raw,head,auth=auth)
+    def test_probe_logo_before_storage(self):
+        headers={'Content-Type':'image/png','X-D10-Logo-Sha256':sha(self.logo)}
+        code,mime,data=self.post('/probe-logo',self.logo,headers)
+        self.assertEqual((code,mime),(200,'application/json'))
+        self.assertEqual(json.loads(data),{'sha256':sha(self.logo),'bytes':len(self.logo),'width':64,'height':32})
+        self.assertEqual(self.post('/probe-logo',self.logo,headers,auth=False)[0],401)
+        self.assertEqual(self.post('/probe-logo',self.logo,{**headers,'X-D10-Logo-Sha256':'0'*64})[0],422)
+        for mode in ('opaque','empty'):
+            logo=png_fixture(alpha_mode=mode)
+            self.assertEqual(self.post('/probe-logo',logo,{**headers,'X-D10-Logo-Sha256':sha(logo)})[0],422)
+        os.environ.pop('D10_B3_PRIVATE_MEDIA')
+        try:self.assertEqual(self.post('/probe-logo',self.logo,headers)[0],404)
+        finally:os.environ['D10_B3_PRIVATE_MEDIA']='1'
     def test_brand_logo_end_panel_and_audio(self):
         code,mime,data=self.brand('/brand',self.brand_video,self.logo,{'title':'Café Diezd10','cta':'Conoce más en la ficha','endScreen':True})
         self.assertEqual((code,mime,data[4:8]),(200,'video/mp4',b'ftyp'),data[:150])
@@ -79,6 +92,17 @@ class MediaB3(unittest.TestCase):
             return subprocess.check_output(['ffmpeg','-v','error','-ss',str(at),'-i',str(p),'-frames:v','1','-vf',f'crop=2:2:{x}:{y},format=rgb24','-f','rawvideo','-'])
         red=pixel(1,60,60);self.assertGreater(red[0],180);self.assertLess(red[1],50)
         start=pixel(1,350,400);end=pixel(4,350,400);self.assertNotEqual(start[:3],end[:3])
+    def test_brand_after_subtitle_render(self):
+        code,_,rendered=self.frame(self.video,cap=self.captions)
+        self.assertEqual(code,200,rendered[:150])
+        code,mime,data=self.brand('/brand',rendered,self.logo,extra={'X-D10-Max-Ms':'1500'})
+        self.assertEqual((code,mime,data[4:8]),(200,'video/mp4',b'ftyp'),data[:150])
+        path=Path(self.tmp.name)/'subtitled-logo.mp4';path.write_bytes(data)
+        probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,codec_name,width,height:format=duration','-of','json',str(path)]))
+        self.assertAlmostEqual(float(probe['format']['duration']),1.5,delta=.12)
+        self.assertTrue(any(i['codec_type']=='audio' and i['codec_name']=='aac' for i in probe['streams']))
+        pixels=subprocess.check_output(['ffmpeg','-v','error','-ss','0.2','-i',str(path),'-frames:v','1','-vf','crop=2:2:60:60,format=rgb24','-f','rawvideo','-'])
+        self.assertGreater(pixels[0],180);self.assertLess(pixels[1],50)
     def test_brand_cover_and_logo_only(self):
         code,mime,data=self.brand('/brand-cover',self.brand_video,self.logo,{'title':'Café 100%: D10','cta':'','endScreen':False})
         self.assertEqual((code,mime,data[:2]),(200,'image/jpeg',b'\xff\xd8'),data[:150])

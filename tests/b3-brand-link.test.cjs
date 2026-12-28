@@ -21,6 +21,6 @@ test('adaptador de marca HTTP → FFmpeg real → MP4 y JPEG privados',{skip:!av
   a.ok(Number.isInteger(port)&&port>0);
   const routes=[];
   const result=await runBrandLink({D10_BRAND_LINK_TEST:'1',D10_FFMPEG_SERVER_TOKEN:token},{mediaFetch:async(url,opts)=>{const route=new URL(url).pathname;routes.push(route);return fetch('http://127.0.0.1:'+port+route,opts)}});
-  a.equal(result.status,'ok');a.deepEqual(routes,['/brand','/brand-cover']);a.equal(result.private,true);a.ok(result.videoBytes>1000&&result.coverBytes>1000);
+  a.equal(result.status,'ok');a.deepEqual(routes,['/probe-logo','/brand','/brand-cover']);a.equal(result.private,true);a.equal(result.logoValidated,true);a.ok(result.videoBytes>1000&&result.coverBytes>1000);
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit').catch(()=>{})}await fs.rm(tmp,{recursive:true,force:true})}
 });
