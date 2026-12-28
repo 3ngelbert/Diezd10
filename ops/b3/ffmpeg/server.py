@@ -34,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != '/health':
             return self.reply(404, {'error':'NOT_FOUND'})
-        self.reply(200, {'status':'ready','service':'d10-ffmpeg','version':'0.5.0','ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe'))})
+        self.reply(200, {'status':'ready','service':'d10-ffmpeg','version':'0.5.1','ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe'))})
     def inspect_or_extract(self):
         if not self.authorized():
             return self.reply(401, {'error':'UNAUTHORIZED'})

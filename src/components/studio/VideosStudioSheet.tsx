@@ -29,6 +29,8 @@ import {
 } from '../../services/videoPipelineService';
 import { NativeVideoPlayer } from '../media/NativeVideoPlayer';
 import { useB3Capabilities } from '../../hooks/useB3Capabilities';
+import { LogoAttachmentPicker, useLogoPreview } from './LogoAttachmentPicker';
+import type { LogoAttachment } from '../../services/logoAttachment';
 
 export type VideosStudioTab = 'biblioteca' | 'carga' | 'edicion' | 'subtitulos' | 'publicacion';
 
@@ -72,6 +74,12 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [currentPreviewTime, setCurrentPreviewTime] = useState(0);
   const [tagsInput, setTagsInput] = useState('');
+  // The selected File is bound to the active project/space, never to localStorage or IndexedDB.
+  const logoScope=spaceId+':'+activeProjectId;
+  const [logoSelection,setLogoSelection]=useState<{scope:string;logo:LogoAttachment}|null>(null);
+  const logoAttachment=open&&logoSelection?.scope===logoScope?logoSelection.logo:null;
+  const logoPreview=useLogoPreview(logoAttachment);
+  useEffect(()=>{setLogoSelection(null)},[open,spaceId,activeProjectId]);
 
   const [newSegStart, setNewSegStart] = useState('0');
   const [newSegEnd, setNewSegEnd] = useState('4');
@@ -401,6 +409,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
   };
 
   const handleProcessBlobOnGateway = async () => {
+    if(logoAttachment){setServerError('El logo aún sólo está en la vista previa. No se enviará un video que omita el archivo.');return}
     if (!activeProject || !activeProject.mediaBlobKey) {
       setServerError('Selecciona primero un video local en la pestaña Carga.');
       return;
@@ -814,6 +823,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                         showNativeControls={true}
                         onProgress={(ct) => setCurrentPreviewTime(ct)}
                       />
+                      {logoPreview&&<img src={logoPreview} alt="Logotipo en la vista previa" className="pointer-events-none absolute object-contain" style={{left:'5.6%',top:'3.75%',maxWidth:'20%',maxHeight:'11.25%'}}/>}
                       {activeSub && (
                         <div className="pointer-events-none absolute inset-x-3 bottom-12 bg-[#121214]/85 text-white text-center px-2.5 py-1 rounded text-[12px] font-semibold">
                           {activeSub.text}
@@ -843,6 +853,9 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                       className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3 py-2 text-[13px]"
                     />
                   </div>
+
+                  <LogoAttachmentPicker key={logoScope} value={logoAttachment} onChange={logo=>setLogoSelection(logo?{scope:logoScope,logo}:null)} disabled={serverProcessing}/>
+                  {logoAttachment&&<p className="text-xs text-[#5E5E66]">El logo se ve en esta previsualización. No se incorporará a un MP4 hasta habilitar la entrega privada de activos a D10 Publish.</p>}
 
                   {activeProject.durationSeconds > 0 && (
                     <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2">

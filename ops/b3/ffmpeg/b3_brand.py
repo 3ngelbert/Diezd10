@@ -58,8 +58,19 @@ def validate_png(path):
         if kind == b'IEND':
             if size or offset != len(raw) or b'IDAT' not in seen:
                 raise ReviewRequired('LOGO_PNG')
-            return
+            return w,h
     raise ReviewRequired('LOGO_PNG')
+
+def validate_transparency(directory, width, height):
+    # Only a single bounded frame of a previously validated local PNG may be decoded.
+    data=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist','file,pipe',
+        '-threads','1','-f','png_pipe','-i','logo.png','-frames:v','1','-vf','format=rgba','-threads','1',
+        '-f','rawvideo','pipe:1'],cwd=directory,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20,check=True).stdout
+    if len(data)!=width*height*4:
+        raise ReviewRequired('LOGO_PNG')
+    alpha=data[3::4]
+    if 0 not in alpha or max(alpha)==0:
+        raise ReviewRequired('LOGO_TRANSPARENCY_REQUIRED')
 
 def lines(value, maximum, width, max_lines, required):
     if not isinstance(value, str):
@@ -102,7 +113,8 @@ def handle(handler, work):
             get_input(handler,'X-D10-Video-Sha256',tmp/'video.mp4',video_len)
             if logo_len:
                 get_input(handler,'X-D10-Logo-Sha256',tmp/'logo.png',logo_len)
-                validate_png(tmp/'logo.png')
+                w,h=validate_png(tmp/'logo.png')
+                validate_transparency(tmp,w,h)
             elif handler.headers.get('X-D10-Logo-Sha256'):
                 raise ReviewRequired('BRAND_INTEGRITY')
             get_input(handler,'X-D10-Brand-Sha256',tmp/'brand.json',meta_len)

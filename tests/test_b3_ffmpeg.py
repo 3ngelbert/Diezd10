@@ -19,10 +19,10 @@ os.environ['D10_MEDIA_TOKEN']=TEST_TOKEN
 import server
 
 sha=lambda b:hashlib.sha256(b).hexdigest()
-def png_fixture(w=64,h=32):
+def png_fixture(w=64,h=32,alpha_mode='transparent'):
     def chunk(kind, data):
         return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
-    raw=b''.join(b'\x00'+b'\xff\x00\x00\xff'*w for _ in range(h))
+    raw=b''.join(b'\x00'+b''.join(bytes((255,0,0,0 if alpha_mode=='empty' or (alpha_mode=='transparent' and (x==0 or y==0)) else 255)) for x in range(w)) for y in range(h))
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
 
 class MediaB3(unittest.TestCase):
@@ -90,6 +90,8 @@ class MediaB3(unittest.TestCase):
         self.assertEqual(self.brand('/brand',self.brand_video,self.logo,auth=False)[0],401)
         self.assertIn(b'BRAND_INTEGRITY',self.brand('/brand',self.brand_video,self.logo,extra={'X-D10-Logo-Sha256':'0'*64})[2])
         self.assertIn(b'LOGO_PNG',self.brand('/brand',self.brand_video,b'<svg>invalid</svg>')[2])
+        self.assertIn(b'LOGO_TRANSPARENCY_REQUIRED',self.brand('/brand',self.brand_video,png_fixture(alpha_mode='opaque'))[2])
+        self.assertIn(b'LOGO_TRANSPARENCY_REQUIRED',self.brand('/brand',self.brand_video,png_fixture(alpha_mode='empty'))[2])
         self.assertIn(b'BRAND_TEXT',self.brand('/brand-cover',self.brand_video,self.logo,{'title':'A\nB','cta':'','endScreen':False})[2])
         self.assertIn(b'BRAND_DURATION',self.brand('/brand',self.video,self.logo,{'title':'D10','cta':'Visita','endScreen':True})[2])
         self.assertIn(b'BRAND_FIELDS',self.brand('/brand',self.brand_video)[2])
