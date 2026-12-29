@@ -5,6 +5,7 @@ import { AwsClient } from 'aws4fetch';
 import { scopedContent, requireVideoStorageCapacity } from './integrationRouter.js';
 import { createStages } from './publish/b3-stages.cjs';
 import { createPrivateMedia } from './publish/b3-media.cjs';
+import {configuredVoices,validateNarrations,voiceKey,MAX_WAV,reviewEntry,verifyReview,reviewHash,approvedAudio} from './publish/voice-review.cjs';
 import {parseBrandCards,coverKey,renderCommercialAssets,MAX_COVER} from './publish/brand-cards.cjs';
 import { logoKey, readVerifiedLogo } from './publish/brand-logo.cjs';
 import { planPublish, captionFiles, publishCopyOptions } from './publish/publish-core.cjs';
@@ -29,7 +30,7 @@ function storage(){
   return {
     get:async(key:string,max=MAX)=>bytes(await r2.fetch(url(key),{redirect:'error',signal:AbortSignal.timeout(40000)}),max),
     put:async(key:string,data:Buffer,mime='video/mp4')=>{
-      need((mime==='video/mp4'&&key.endsWith('.mp4'))||(mime==='image/jpeg'&&key.endsWith('.jpg')&&data.length<=MAX_COVER),'OUTPUT_TYPE');
+      need((mime==='video/mp4'&&key.endsWith('.mp4'))||(mime==='image/jpeg'&&key.endsWith('.jpg')&&data.length<=MAX_COVER)||(mime==='audio/wav'&&key.endsWith('.wav')&&data.length<=MAX_WAV),'OUTPUT_TYPE');
       const r=await r2.fetch(url(key),{method:'PUT',aws:{allHeaders:true},headers:{'If-None-Match':'*','Content-Type':mime},body:new Uint8Array(data),redirect:'error',signal:AbortSignal.timeout(40000)});
       need(r.ok||r.status===412,'R2');await r.body?.cancel();
     }
@@ -41,7 +42,7 @@ async function ff(path:'/probe'|'/extract-audio',video:Buffer){
     path==='/probe'?64000:4*1024*1024,path==='/probe'?'application/json':'audio/wav');
 }
 const fields=['hook','introduction','first_body','first_open_loop','second_body','second_open_loop','final_body','call_to_action'] as const;
-type Job={id:string;actor_id:string;organization_id:string;content_id:string;action:'speech'|'publish'|'admin_import';payload:any};
+type Job={id:string;actor_id:string;organization_id:string;content_id:string;action:'speech'|'publish'|'admin_import';payload:any;result?:any};
 
 // WF26 v0.3.1, inspected in the existing n8n editor (b9UVPmT0etPLBFUs).
 // Exact response fields are mapped to a private draft; resume URLs never leave n8n.
@@ -122,14 +123,48 @@ export async function optionalSpeechFacts(db:Pick<pg.Pool,'query'>,placeId:strin
     return q.rows.map(x=>JSON.stringify(x.fact_value?.claim)).filter(x=>typeof x==='string'&&x.length<=500);
   }catch{return []} // No permission fallback to any broader role, private source or unverified evidence.
 }
+async function voiceBudget(db:Pick<pg.Pool,'query'>,job:Job,narrations:Record<string,any>){
+  const q=await db.query(`SELECT language,narration_sha256,voice_id,characters FROM private.d10_voice_language_reservations
+    WHERE job_id=$1 AND organization_id=$2 AND period_end>now()`,[job.id,job.organization_id]);
+  need(q.rowCount===Object.keys(narrations).length&&q.rows.every(r=>narrations[r.language]?.sha256===r.narration_sha256&&narrations[r.language]?.voiceId===r.voice_id&&Number(r.characters)===narrations[r.language]?.characters),'VOICE_BUDGET');
+}
+async function storeVoiceReview(db:pg.Pool,job:Job,narrations:Record<string,any>,entries:{entry:any;wav:Buffer}[],r2:ReturnType<typeof storage>){
+  const pendingObjects=entries.map(({entry})=>({id:entry.assetId,storagePath:voiceKey(job.organization_id,job.content_id,entry.assetId),sha256:entry.audioSha256,bytes:entry.bytes,kind:'voice',language:entry.language}));
+  const pending=await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects})]);
+  need(pending.rowCount===1,'JOB_STATE');
+  const c=await db.connect();
+  try{
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['d10-preview-storage:'+job.organization_id]);
+    const scope=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,'voiceover');
+    await scopedContent(c,job.actor_id,job.organization_id,job.content_id,'video_processing');
+    await voiceBudget(c,job,narrations);
+    const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,scope.plan_code);
+    const used=await usedPreviewStorage(c,job.organization_id,job.id);
+    need(used+BigInt(entries.reduce((n,x)=>n+x.wav.length,0))<=cap,'STORAGE_CAPACITY');
+    for(const {entry,wav} of entries){
+      const key=voiceKey(job.organization_id,job.content_id,entry.assetId);
+      await r2.put(key,wav,'audio/wav');need(sha(await r2.get(key,MAX_WAV))===entry.audioSha256,'VOICE_AUDIO_INTEGRITY');
+      await c.query(`INSERT INTO content.media_assets(id,content_id,parent_asset_id,asset_role,hosting_provider,storage_path,playback_type,playback_status,processing_status,visibility,mime_type,duration_seconds,file_size_bytes,language,retention_until)
+        VALUES($1,$2,$3,'audio','r2',$4,'none','restricted','ready','private','audio/wav',$5,$6,$7,now()+interval '7 days')`,[entry.assetId,job.content_id,job.payload.originalAssetId,key,entry.durationSeconds,entry.bytes,entry.language]);
+    }
+    const voices=entries.map(x=>x.entry),result={phase:'voice_alignment_review',reviewHash:reviewHash(job.id,voices),voices,aiGeneratedVoice:true};
+    const updated=await c.query("UPDATE private.d10_preview_jobs SET status='review_required',result=$2::jsonb,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify(result)]);
+    need(updated.rowCount===1,'JOB_STATE');await c.query('COMMIT');
+    // Deliberately keep the processed_pieces reservation for the final render.
+  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
+}
 async function work(db:pg.Pool,job:Job){
   if(job.action==='admin_import'){await finish(db,job,await runAdmin(job));return}
-  // Until reviewed narration and per-language synthesis reservations are installed, fail closed
-  // even if a privileged caller inserts a direct voice job. Never render the original as if it had voice.
-  if(job.action==='publish')need(Array.isArray(job.payload.variants)&&job.payload.variants.every((v:any)=>v?.voiceover===false),'VOICE_REVIEW_WORKFLOW_NOT_READY');
+  if(job.action==='publish')need(Array.isArray(job.payload.variants)&&job.payload.variants.every((v:any)=>typeof v?.voiceover==='boolean'),'VOICE_VARIANTS');
+  const voiceRequested=job.action==='publish'&&job.payload.variants.some((v:any)=>v.voiceover);
   const feature=job.action==='speech'?'d10_speech':'video_processing';
   const scope=await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
   const plan=scope.plan_code;
+  if(voiceRequested){
+    need(enabled('D10_VOICE_QUEUE_PREVIEW')&&!['free','personal_free'].includes(plan),'VOICE_DISABLED');
+    await scopedContent(db,job.actor_id,job.organization_id,job.content_id,'voiceover');
+  }
   const hasLogo=job.action==='publish'&&(job.payload.logoAssetId!==undefined||job.payload.logoSha256!==undefined);
   const brandCards=job.action==='publish'?parseBrandCards(job.payload.variants,job.payload.brandCards,job.payload.brandTextConfirmed):undefined;
   const branding=hasLogo||!!brandCards;
@@ -143,7 +178,7 @@ async function work(db:pg.Pool,job:Job){
   need(Number.isSafeInteger(amount)&&amount>=1&&amount<=2,'RESERVATION');
   const reservation=await db.query(`SELECT 1 FROM commerce.usage_records u WHERE u.organization_id=$1 AND u.request_key=$2 AND u.resource_code=$3 AND u.amount=$4 AND u.status='reserved' AND u.period_end>now()`,[job.organization_id,'preview:'+job.id,resource,amount]);
   need(reservation.rowCount===1,'RESERVATION');
-  const authorize=async()=>{await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);if(branding)await scopedContent(db,job.actor_id,job.organization_id,job.content_id,'video_branding');};
+  const authorize=async()=>{await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);if(branding)await scopedContent(db,job.actor_id,job.organization_id,job.content_id,'video_branding');if(voiceRequested)await scopedContent(db,job.actor_id,job.organization_id,job.content_id,'voiceover');};
   const journal={
     async claim(s:any){
       await authorize();const lease=randomUUID();
@@ -158,7 +193,7 @@ async function work(db:pg.Pool,job:Job){
   };
   // TTS transport is wired to the private FFmpeg adapter, but queued narration remains gated on the paid quota and reviewed versions.
   const privateMedia=job.action==='publish'?createPrivateMedia({token:env('D10_FFMPEG_SERVER_TOKEN')}):undefined;
-  const stages=createStages({journal,inspectAudio:privateMedia?.inspectAudio,normalizeAudio:privateMedia?.normalizeAudio,voices:{es:(process.env.D10_TTS_VOICES_ES||'').split(',').map(v=>v.trim()).filter(Boolean),en:(process.env.D10_TTS_VOICES_EN||'').split(',').map(v=>v.trim()).filter(Boolean)},groqKey:process.env.D10_GROQ_KEY,routerKey:process.env.D10_OPENROUTER_KEY});
+  const stages=createStages({journal,inspectAudio:privateMedia?.inspectAudio,normalizeAudio:privateMedia?.normalizeAudio,voices:configuredVoices(),groqKey:process.env.D10_GROQ_KEY,routerKey:process.env.D10_OPENROUTER_KEY});
   if(job.action==='speech'){
     // Creative generation does not require a place, knowledge source, or editorial access.
     // Optional enrichment stays disabled until the separately scoped read permissions are installed.
@@ -198,26 +233,66 @@ async function work(db:pg.Pool,job:Job){
   const video=await r2.get(original.storage_path);
   need(manifest.org===job.organization_id&&manifest.content===job.content_id&&manifest.upload===asset&&manifest.sha256===sha(video)&&manifest.bytes===video.length&&video.length===Number(original.file_size_bytes),'INTEGRITY');
   const meta=JSON.parse((await ff('/probe',video)).toString());
-  need(meta.sha256===manifest.sha256&&meta.file_size_bytes===video.length&&meta.duration_seconds===Number(original.duration_seconds)&&meta.has_audio===true,'MEDIA');
+  need(meta.sha256===manifest.sha256&&meta.file_size_bytes===video.length&&meta.duration_seconds===Number(original.duration_seconds)&&typeof meta.has_audio==='boolean','MEDIA');
+  need(meta.has_audio===true||job.payload.variants.every((v:any)=>v.voiceover&&v.audioMode==='replace'),'AUDIO_REQUIRED');
   need(!job.payload.variants.some((v:any)=>v.endScreen)||meta.duration_seconds>=3,'BRAND_DURATION');
+  const maxMs=Math.round(meta.duration_seconds*1000);
+  const narrations=validateNarrations({variants:job.payload.variants,narrations:job.payload.narrations,voiceSource:job.payload.voiceSource,confirmed:job.payload.narrationConfirmed,voices:configuredVoices(),ms:maxMs,requestId:job.payload.requestId,organizationId:job.organization_id});
+  need(voiceRequested===!!narrations,'VOICE_REVIEW_REQUIRED');
   const commercial=publishCopyOptions(job.payload.commercial);
-  const publishPlan=planPublish({plan,durationSeconds:meta.duration_seconds,hasAudio:meta.has_audio,variants:job.payload.variants,commercial,voiceSource:null});
-  const scopeArgs={organizationId:job.organization_id,subjectId:asset,materialSha:manifest.sha256};
-  const stt=await stages.transcribe(scopeArgs,{wav:await ff('/extract-audio',video),hasAudio:true,durationMs:Math.round(meta.duration_seconds*1000)});
-  need(stt.status==='draft'&&stt.segments.length>0,'CAPTIONS');
+  const publishPlan=planPublish({plan,durationSeconds:meta.duration_seconds,hasAudio:meta.has_audio,variants:job.payload.variants,commercial,voiceSource:narrations?'custom':null});
+  const scopeArgs={organizationId:job.organization_id,subjectId:voiceRequested?job.id:asset,materialSha:manifest.sha256};
   const media=privateMedia!;
+  let voiceEntries:any[]=[];
+  if(narrations){
+    await voiceBudget(db,job,narrations);
+    if(!job.result||Object.keys(job.result).length===0){
+      // First pass: one reserved synthesis and actual-audio STT per requested language.
+      // No MP4 render until the actor has reviewed each generated WAV and its timings.
+      const entries=[];
+      for(const v of job.payload.variants.filter((x:any)=>x.voiceover)){
+        await authorize();await voiceBudget(db,job,narrations);
+        const approved=narrations[v.language];
+        const voice=await stages.voice(scopeArgs,approved,{language:v.language,voiceId:approved.voiceId,maxMs});
+        const alignment=await stages.transcribe(scopeArgs,{wav:voice.wav,hasAudio:true,durationMs:Math.round(voice.durationSeconds*1000),narration:true});
+        entries.push({entry:reviewEntry({assetId:randomUUID(),approved,voice,alignment,maxMs}),wav:voice.wav});
+      }
+      await storeVoiceReview(db,job,narrations,entries,r2);return;
+    }
+    voiceEntries=verifyReview(job.id,job.result,narrations,maxMs,'voice_render_approved');
+  }
+  const loadVoice=async(entry:any,conn:Pick<pg.Pool,'query'>=db)=>{
+    const key=voiceKey(job.organization_id,job.content_id,entry.assetId);
+    const q=await conn.query(`SELECT file_size_bytes,duration_seconds FROM content.media_assets WHERE id=$1 AND content_id=$2 AND asset_role='audio' AND visibility='private' AND hosting_provider='r2' AND deleted_at IS NULL AND retention_until>now() AND storage_path=$3 AND parent_asset_id=$4`,
+      [entry.assetId,job.content_id,key,asset]);
+    need(q.rowCount===1&&Number(q.rows[0].file_size_bytes)===entry.bytes&&Number(q.rows[0].duration_seconds)===entry.durationSeconds,'VOICE_REFERENCE');
+    return key;
+  };
+  // Unvoiced variants use the original transcription, voiced variants use reviewed narration timing.
+  const requiresOriginal=job.payload.variants.some((v:any)=>!v.voiceover);
+  const stt=requiresOriginal?await stages.transcribe(scopeArgs,{wav:await ff('/extract-audio',video),hasAudio:true,durationMs:maxMs}):undefined;
+  if(stt)need(stt.status==='draft'&&stt.segments.length>0,'CAPTIONS');
   const results:any[]=[];
   const copyDrafts: {language:string;draft:unknown}[]=[];
   for(const v of job.payload.variants){
     await authorize();
-    const tracks=stt.language===v.language?captionFiles(stt.segments):await stages.translate(scopeArgs,{segments:stt.segments,target:v.language,sourceLanguage:stt.language});
-    const base=await media.render({video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),mode:'original',segments:tracks.segments,voice:undefined,alignment:undefined});
+    const entry=v.voiceover?voiceEntries.find(e=>e.language===v.language):undefined;
+    let voiceInput:any;
+    if(v.voiceover){
+      need(entry,'VOICE_REFERENCE');
+      const wav=await r2.get(await loadVoice(entry),MAX_WAV);
+      const probe=await media.inspectAudio(wav);
+      need(probe.sha256===entry.audioSha256&&probe.duration_seconds===entry.durationSeconds,'VOICE_AUDIO_INTEGRITY');
+      voiceInput=approvedAudio(entry,wav);
+    }
+    const tracks=voiceInput?captionFiles(voiceInput.segments):stt!.language===v.language?captionFiles(stt!.segments):await stages.translate(scopeArgs,{segments:stt!.segments,target:v.language,sourceLanguage:stt!.language});
+    const base=await media.render({video,videoSha:manifest.sha256,maxMs,mode:v.audioMode,segments:tracks.segments,voice:voiceInput?.voice,alignment:voiceInput?.alignment});
     const {rendered,cover}=await renderCommercialAssets({media,video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),rendered:base,logo,logoSha256:job.payload.logoSha256,variant:v,copy:brandCards?.[v.language]});
     const checked=JSON.parse((await ff('/probe',rendered.data)).toString());
     need(checked.sha256===rendered.sha256&&checked.video_codec==='h264'&&checked.has_audio===true&&Math.abs(checked.duration_seconds-meta.duration_seconds)<=0.5,'RENDER');
     if(publishPlan.requiresCommercialText){
       await authorize();
-      const draft=await stages.copy(scopeArgs,{language:v.language,approvedFacts:[],transcript:stt.segments.map(s=>s.body).join(' '),requested:commercial});
+      const draft=await stages.copy(scopeArgs,{language:v.language,approvedFacts:[],transcript:tracks.segments.map((s:any)=>s.body).join(' '),requested:commercial});
       copyDrafts.push({language:v.language,draft});
     }
     const outputId=randomUUID();
@@ -230,10 +305,11 @@ async function work(db:pg.Pool,job:Job){
   ]);
   const pending=await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects})]);
   need(pending.rowCount===1,'JOB_STATE');
-  await finish(db,job,{assets:results.flatMap(r=>[{id:r.outputId,language:r.language,kind:'video'},...(r.cover?[{id:r.coverId,language:r.language,kind:'cover',sha256:r.cover.sha256,bytes:r.cover.data.length}]:[])]),...(copyDrafts.length?{copyDrafts}:{}),...(branding?{branding:{...(hasLogo?{logoAssetId:job.payload.logoAssetId,logoSha256:job.payload.logoSha256}:{}),...(brandCards?{cards:brandCards}:{}),endScreenLanguages:job.payload.variants.filter((v:any)=>v.endScreen).map((v:any)=>v.language)}}:{}),status:'review_required'},async c=>{
+  await finish(db,job,{assets:results.flatMap(r=>[{id:r.outputId,language:r.language,kind:'video'},...(r.cover?[{id:r.coverId,language:r.language,kind:'cover',sha256:r.cover.sha256,bytes:r.cover.data.length}]:[])]),...(copyDrafts.length?{copyDrafts}:{}),...(branding?{branding:{...(hasLogo?{logoAssetId:job.payload.logoAssetId,logoSha256:job.payload.logoSha256}:{}),...(brandCards?{cards:brandCards}:{}),endScreenLanguages:job.payload.variants.filter((v:any)=>v.endScreen).map((v:any)=>v.language)}}:{}),...(narrations?{voice:{aiGenerated:true,reviewHash:job.result.reviewHash,languages:voiceEntries.map(e=>e.language)}}:{}),status:'review_required'},async c=>{
     // Serialize private render capacity checks with the preview storage transaction lock.
     const current=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,feature);
     if(branding){await scopedContent(c,job.actor_id,job.organization_id,job.content_id,'video_branding');if(hasLogo)await logoQuery(c);}
+    if(narrations){await scopedContent(c,job.actor_id,job.organization_id,job.content_id,'voiceover');await voiceBudget(c,job,narrations);for(const e of voiceEntries)await loadVoice(e,c);}
     const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,current.plan_code);
     const used=await usedPreviewStorage(c,job.organization_id,job.id);
     const total=results.reduce((n,r)=>n+r.rendered.data.length+(r.cover?.data.length||0),0);

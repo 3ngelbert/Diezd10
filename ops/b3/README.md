@@ -58,3 +58,6 @@ Se agregó selector compartido con comprobación PNG y alfa real en el navegador
 
 ### 0.5.2 · Validación de logo antes de R2
 `POST /probe-logo` (privado, mismo Bearer y D10_B3_PRIVATE_MEDIA=1): cuerpo PNG, X-D10-Logo-Sha256, Content-Type image/png. Verifica tamaño máximo de 2 MiB, PNG estático, dimensiones 8–2048, al menos un píxel transparente y otro visible mediante FFmpeg; responde SHA-256, bytes, width, height. No genera objetos ni expone archivos. Consultar AI-STUDIO-LOGO-HANDOFF.md para la entrega privada y la migración pendiente.
+
+### Continuación PUB-04 · flujo de voz con revisión exacta
+La propuesta de integración y los cambios de AI Studio están en [AI-STUDIO-VOICE-HANDOFF.md](AI-STUDIO-VOICE-HANDOFF.md). Se reutiliza la reserva aislada de originales ya instalada, con una nueva reserva de caracteres por idioma, revisión de guion, WAV privado y subtítulos temporizados sobre la pista generada. El render final requiere confirmar el hash de revisión y no sintetiza por segunda vez. Nueva migración `PROPOSAL-voice-reviewed-workflow.sql`, sin tocar la disponibilidad de planes, debe instalarse antes de habilitar `D10_VOICE_QUEUE_PREVIEW`. Free conserva 0 voces; Growth 7 de 24; Premium pendiente de límites reales. No se ha ejecutado una reserva positiva real ni una prueba en vivo de R2.

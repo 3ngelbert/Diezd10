@@ -3,6 +3,7 @@ const PLANS = Object.freeze({
   free:{originals:2,seconds:60,scripts:2,voices:0,pieces:2},
   essential:{originals:8,seconds:120,scripts:16,voices:2,pieces:16},
   business:{originals:16,seconds:120,scripts:32,voices:4,pieces:32},
+  growth:{originals:24,seconds:120,scripts:60,voices:7,pieces:48},
 });
 const SPEECH_FIELDS=['hook','introduction','first_body','first_open_loop','second_body','second_open_loop','final_body','call_to_action'];
 function need(ok,code){if(!ok)throw new Error(code);}

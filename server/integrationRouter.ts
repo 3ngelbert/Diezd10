@@ -7,6 +7,7 @@ import { AwsClient } from 'aws4fetch';
 import {createPrivateMedia} from './publish/b3-media.cjs';
 import {logoKey, putVerifiedLogo, boundedResponse, LOGO_MAX} from './publish/brand-logo.cjs';
 import {parseBrandCards,coverKey,jpegDimensions,MAX_COVER} from './publish/brand-cards.cjs';
+import {configuredVoices,parseNarrations,voiceKey,MAX_WAV} from './publish/voice-review.cjs';
 import { getSupabaseAdmin, createUserSupabaseClient } from './supabaseAdmin.js';
 import { checkRateLimit } from './security.js';
 import { retrieveD10, parseEditorialActivation, RagBoundaryError, RAG_MODEL, RAG_DIMENSIONS } from './ragContracts.js';
@@ -24,6 +25,7 @@ const allowed = (actor: string) => (process.env.D10_INTEGRATION_OPERATOR_IDS || 
 const flag = (name: string) => process.env[name]==='1';
 const brandReady=()=>flag('D10_BRAND_QUEUE_PREVIEW')&&flag('D10_PUBLISH_QUEUE_PREVIEW')&&/^[a-f0-9]{32}$/.test(process.env.D10_R2_ACCOUNT_ID||'')&&!!process.env.D10_R2_ACCESS_KEY_ID&&!!process.env.D10_R2_SECRET_ACCESS_KEY&&(process.env.D10_FFMPEG_SERVER_TOKEN||'').length>=32;
 const cardsReady=()=>brandReady()&&flag('D10_BRAND_CARDS_PREVIEW');
+const voiceReady=()=>flag('D10_VOICE_QUEUE_PREVIEW')&&flag('D10_PUBLISH_QUEUE_PREVIEW')&&/^[a-f0-9]{32}$/.test(process.env.D10_R2_ACCOUNT_ID||'')&&!!process.env.D10_R2_ACCESS_KEY_ID&&!!process.env.D10_R2_SECRET_ACCESS_KEY&&(configuredVoices().es.length>0||configuredVoices().en.length>0);
 const ok = (res: Response, data: unknown, status=200) => res.status(status).json({ok:true,data});
 const reject = (res: Response, status: number, code: string) => res.status(status).json({ok:false,error:{code,message: ({
   DISABLED:'Integración privada no habilitada.', DENIED:'Acceso no autorizado.', INVALID_INPUT:'Solicitud inválida.',
@@ -246,7 +248,8 @@ async function addJob(db:DB,actorId:string,kind:'admin_import'|'speech'|'publish
   if(amounts&&organizationId&&contentId){
     // Service-only transaction reuses the established global quota and org locks.
     // The restricted database login never reads other organizations' usage records.
-    const result=await rpc(kind==='publish'&&payload.brandCards?'d10_preview_enqueue_brand_cards':kind==='publish'&&payload.logoAssetId?'d10_preview_enqueue_logo':'d10_preview_enqueue_metered',{p_actor:actorId,p_org:organizationId,p_content:contentId,p_action:kind,p_request:payload.requestId,p_hash:key,p_payload:payload});
+    const rpcArgs={p_actor:actorId,p_org:organizationId,p_content:contentId,p_request:payload.requestId,p_hash:key,p_payload:payload};
+    const result=await rpc(kind==='publish'&&payload.narrations?'d10_preview_enqueue_reviewed_voice':kind==='publish'&&payload.brandCards?'d10_preview_enqueue_brand_cards':kind==='publish'&&payload.logoAssetId?'d10_preview_enqueue_logo':'d10_preview_enqueue_metered',payload.narrations?rpcArgs:{...rpcArgs,p_action:kind});
     need(isId(result?.jobId)&&['queued','running','review_required','failed','uncertain'].includes(result?.status),502,'UNAVAILABLE');
     return {jobId:result.jobId,status:result.status};
   }
@@ -279,7 +282,7 @@ export function createIntegrationRouter(resolve:Resolve){
     const a=flag('D10_INTEGRATION_PREVIEW')?await resolve(req):null;
     const enabled=!!a&&allowed(a.userId);
     ok(res,{contractVersion:1,privatePreview:enabled,rag:enabled&&!!process.env.D10_INTEGRATION_DATABASE_URL,
-      business:enabled,knowledge:enabled&&flag('D10_KNOW03_PREVIEW'),stripeTest:enabled&&flag('D10_STRIPE_PREVIEW'),adminImport:enabled&&flag('D10_ADMIN_QUEUE_PREVIEW'),speechQueue:enabled&&flag('D10_SPEECH_QUEUE_PREVIEW'),publishQueue:enabled&&flag('D10_PUBLISH_QUEUE_PREVIEW'),brandLogo:enabled&&brandReady(),brandCards:enabled&&cardsReady(),pub02Upload:enabled&&flag('D10_PUB02_PREVIEW')&&flag('D10_PUB02_BROWSER_PREVIEW')});
+      business:enabled,knowledge:enabled&&flag('D10_KNOW03_PREVIEW'),stripeTest:enabled&&flag('D10_STRIPE_PREVIEW'),adminImport:enabled&&flag('D10_ADMIN_QUEUE_PREVIEW'),speechQueue:enabled&&flag('D10_SPEECH_QUEUE_PREVIEW'),publishQueue:enabled&&flag('D10_PUBLISH_QUEUE_PREVIEW'),brandLogo:enabled&&brandReady(),brandCards:enabled&&cardsReady(),voiceQueue:enabled&&voiceReady(),voices:enabled&&voiceReady()?configuredVoices():{es:[],en:[]},pub02Upload:enabled&&flag('D10_PUB02_PREVIEW')&&flag('D10_PUB02_BROWSER_PREVIEW')});
   }));
   router.post('/discover',route(async(req,res)=>{
     const a=await operator(resolve,req);
@@ -327,7 +330,7 @@ export function createIntegrationRouter(resolve:Resolve){
   }));
   router.post('/publish/jobs',route(async(req,res)=>{
     const a=await operator(resolve,req);need(flag('D10_PUBLISH_QUEUE_PREVIEW'),404,'DISABLED');
-    const b=only(req.body,['organizationId','contentId','originalAssetId','requestId','variants','commercial','voiceSource','logoAssetId','logoSha256','brandCards','brandTextConfirmed']);
+    const b=only(req.body,['organizationId','contentId','originalAssetId','requestId','variants','commercial','voiceSource','logoAssetId','logoSha256','brandCards','brandTextConfirmed','narrations','narrationConfirmed']);
     need(isId(b.organizationId)&&isId(b.contentId)&&isId(b.originalAssetId)&&isId(b.requestId));
     const db=getDb(), scope=await scopedContent(db,a.userId,b.organizationId,b.contentId,'video_processing');
     const media=await db.query(`SELECT duration_seconds FROM content.media_assets WHERE id=$1 AND content_id=$2 AND asset_role='original' AND hosting_provider='r2' AND deleted_at IS NULL AND visibility='private'`,[b.originalAssetId,b.contentId]);
@@ -335,7 +338,7 @@ export function createIntegrationRouter(resolve:Resolve){
     // Private processing includes optional draft copy within the reserved processed piece.
     const hasLogo=b.logoAssetId!==undefined||b.logoSha256!==undefined;
     need(Array.isArray(b.variants)&&b.variants.length>=1&&b.variants.length<=2&&b.variants.every((v:any)=>
-      v && Object.keys(v).every(k=>['language','subtitles','voiceover','logo','cover','endScreen','burnIn','audioMode'].includes(k))&&v.subtitles===true&&v.voiceover===false&&v.logo===hasLogo&&typeof v.cover==='boolean'&&typeof v.endScreen==='boolean'&&v.burnIn===true&&v.audioMode==='original'));
+      v && Object.keys(v).every(k=>['language','subtitles','voiceover','logo','cover','endScreen','burnIn','audioMode'].includes(k))&&v.subtitles===true&&typeof v.voiceover==='boolean'&&v.logo===hasLogo&&typeof v.cover==='boolean'&&typeof v.endScreen==='boolean'&&v.burnIn===true&&(v.voiceover?['replace','duck'].includes(v.audioMode):v.audioMode==='original')));
     let brandCards;
     try{brandCards=parseBrandCards(b.variants,b.brandCards,b.brandTextConfirmed);}catch{throw new Boundary(400,'INVALID_INPUT')}
     if(hasLogo||brandCards){
@@ -345,13 +348,21 @@ export function createIntegrationRouter(resolve:Resolve){
       need(!['free','personal_free'].includes(scope.plan_code),403,'DENIED');
       need(!b.variants.some((v:any)=>v.endScreen)||Number(media.rows[0].duration_seconds)>=3,400,'INVALID_INPUT');
     }
-    // Narration still requires the separately reviewed voice workflow.
-    need(b.commercial!=null&&b.voiceSource==null);
+    const voiceRequested=b.variants.some((v:any)=>v.voiceover);
+    let narrations;
+    if(voiceRequested){
+      need(voiceReady(),404,'DISABLED');
+      await scopedContent(db,a.userId,b.organizationId,b.contentId,'voiceover');
+      need(!['free','personal_free'].includes(scope.plan_code),403,'DENIED');
+    }
+    try{narrations=parseNarrations({variants:b.variants,raw:b.narrations,confirmed:b.narrationConfirmed,voiceSource:b.voiceSource,voices:configuredVoices(),ms:Math.round(Number(media.rows[0].duration_seconds)*1000),requestId:b.requestId,organizationId:b.organizationId});}
+    catch{throw new Boundary(400,'INVALID_INPUT')}
+    need(b.commercial!=null);
     const commercial=publishCopyOptions(b.commercial);
-    // hasAudio is determined again from /probe by the private worker, never from the browser.
-    planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial,voiceSource:null});
+    // Audio availability and exact duration are determined again by the worker.
+    planPublish({plan:scope.plan_code,durationSeconds:Number(media.rows[0].duration_seconds),hasAudio:true,variants:b.variants,commercial,voiceSource:narrations?'custom':null});
     await requireVideoStorageCapacity(db,a.userId,b.organizationId,scope.plan_code);
-    const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants,...(hasLogo?{logoAssetId:b.logoAssetId,logoSha256:b.logoSha256}:{}),...(brandCards?{brandCards,brandTextConfirmed:true}:{}),...(Object.values(commercial).some(Boolean)?{commercial}:{})};
+    const payload={requestId:b.requestId,originalAssetId:b.originalAssetId,variants:b.variants,...(hasLogo?{logoAssetId:b.logoAssetId,logoSha256:b.logoSha256}:{}),...(brandCards?{brandCards,brandTextConfirmed:true}:{}),...(narrations?{narrations,narrationConfirmed:true,voiceSource:'custom'}:{}),...(Object.values(commercial).some(Boolean)?{commercial}:{})};
     ok(res,await addJob(db,a.userId,'publish',payload,b.organizationId,b.contentId,{processed_pieces:b.variants.length}),202);
   }));
   router.get('/jobs/:id',route(async(req,res)=>{
@@ -359,7 +370,27 @@ export function createIntegrationRouter(resolve:Resolve){
     const q=await getDb().query('SELECT id,organization_id,content_id,action,status,result FROM private.d10_preview_jobs WHERE id=$1 AND actor_id=$2',[req.params.id,a.userId]);
     need(q.rowCount===1,404,'DENIED');const job=q.rows[0];
     if(job.organization_id)await member(getDb(),a.userId,job.organization_id,['owner','admin','editor']);
+    if(job.result?.phase==='voice_alignment_review')await scopedContent(getDb(),a.userId,job.organization_id,job.content_id,'voiceover');
     ok(res,{jobId:job.id,action:job.action,status:job.status,result:job.status==='review_required'?job.result:null});
+  }));
+  router.post('/jobs/:id/approve-narration',route(async(req,res)=>{
+    const a=await operator(resolve,req);need(voiceReady(),404,'DISABLED');
+    const jobId=req.params.id,b=only(req.body,['reviewHash','confirmed']);
+    need(isId(jobId)&&typeof b.reviewHash==='string'&&/^[a-f0-9]{64}$/.test(b.reviewHash)&&b.confirmed===true);
+    const result=await rpc('d10_preview_approve_voice_review',{p_actor:a.userId,p_job:jobId,p_review_hash:b.reviewHash});
+    need(result?.jobId===jobId&&['queued','running','review_required'].includes(result?.status),409,'CONFLICT');
+    ok(res,result,202);
+  }));
+  router.get('/jobs/:id/voices/:assetId',route(async(req,res)=>{
+    const a=await operator(resolve,req);need(voiceReady(),404,'DISABLED');
+    const jobId=req.params.id,assetId=req.params.assetId;need(isId(jobId)&&isId(assetId));
+    const meta=await rpc('d10_preview_read_voice_review',{p_actor:a.userId,p_job:jobId,p_asset:assetId});
+    need(meta&&isId(meta.organizationId)&&isId(meta.contentId)&&meta.assetId===assetId&&typeof meta.sha256==='string'&&/^[a-f0-9]{64}$/.test(meta.sha256)&&Number.isSafeInteger(meta.bytes)&&meta.bytes>44&&meta.bytes<=MAX_WAV,404,'DENIED');
+    const key=voiceKey(meta.organizationId,meta.contentId,assetId);need(meta.storagePath===key,404,'DENIED');
+    const r2=new AwsClient({accessKeyId:process.env.D10_R2_ACCESS_KEY_ID!,secretAccessKey:process.env.D10_R2_SECRET_ACCESS_KEY!,region:'auto',service:'s3',retries:0});
+    const data=await boundedResponse(await r2.fetch(new URL('https://'+process.env.D10_R2_ACCOUNT_ID+'.r2.cloudflarestorage.com/'+key),{redirect:'error',signal:AbortSignal.timeout(25000)}),MAX_WAV);
+    need(data.length===meta.bytes&&createHash('sha256').update(data).digest('hex')===meta.sha256&&data.toString('ascii',0,4)==='RIFF'&&data.toString('ascii',8,12)==='WAVE',502,'UNAVAILABLE');
+    res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type('audio/wav').send(data);
   }));
   router.get('/jobs/:id/covers/:assetId',route(async(req,res)=>{
     const a=await operator(resolve,req);need(cardsReady(),404,'DISABLED');
