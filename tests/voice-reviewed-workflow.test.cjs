@@ -27,6 +27,14 @@ test('reviewed version, allowlist and character quota per language',()=>{
  a.equal(p.voiceOriginalUnits,1);a.equal(p.requestedVariants,2);a.equal(voiceOriginalLimit(24),7);
  a.throws(()=>planPublish({plan:'free',durationSeconds:4,hasAudio:true,variants,commercial:{description:false,hashtags:false,cta:false},voiceSource:'custom'}),/FEATURE_NOT_ALLOWED/);
 });
+test('Personal Premium shares Growth audiovisual limits, not free entitlements',()=>{
+ const options={durationSeconds:120,hasAudio:true,variants,commercial:{description:false,hashtags:false,cta:false},voiceSource:'custom'};
+ const expected=planPublish({...options,plan:'growth'});
+ a.deepEqual(planPublish({...options,plan:'personal_premium'}),expected);
+ a.deepEqual(expected.limits,{originals:24,seconds:120,scripts:60,voices:7,pieces:48});
+ a.throws(()=>planPublish({...options,plan:'personal_premium',durationSeconds:121}),/DURATION/);
+ a.throws(()=>planPublish({...options,plan:'personal_free',durationSeconds:60}),/FEATURE_NOT_ALLOWED/);
+});
 function wavFixture(){const b=Buffer.alloc(60);b.write('RIFF',0);b.write('WAVE',8);return b;}
 test('alignment review is bound to exact WAV, approved text and measured timings, JSONB key-order stable',()=>{
  const wav=wavFixture(),voice={wav,sha256:digest(wav),durationSeconds:1,language:'es',aiGenerated:true};

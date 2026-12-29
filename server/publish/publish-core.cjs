@@ -21,6 +21,7 @@ function publishCopyOptions(value){
 // For server-side planning only. No authorization, reservation or provider calls.
 function planPublish({plan,durationSeconds,hasAudio,variants,commercial,voiceSource}){
   if(plan==='personal_free')plan='free';
+  if(plan==='personal_premium')plan='growth';
   need(Object.hasOwn(PLANS,plan),'PLAN_NOT_SUPPORTED');
   const limits=PLANS[plan];
   need(Number.isFinite(durationSeconds)&&durationSeconds>0&&durationSeconds<=limits.seconds,'DURATION');
