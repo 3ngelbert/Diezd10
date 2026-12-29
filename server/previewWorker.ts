@@ -5,6 +5,7 @@ import { AwsClient } from 'aws4fetch';
 import { scopedContent, requireVideoStorageCapacity } from './integrationRouter.js';
 import { createStages } from './publish/b3-stages.cjs';
 import { createPrivateMedia } from './publish/b3-media.cjs';
+import {parseBrandCards,coverKey,renderCommercialAssets,MAX_COVER} from './publish/brand-cards.cjs';
 import { logoKey, readVerifiedLogo } from './publish/brand-logo.cjs';
 import { planPublish, captionFiles, publishCopyOptions } from './publish/publish-core.cjs';
 
@@ -27,8 +28,9 @@ function storage(){
   const url=(key:string)=>{need(/^d10-media-(originals|processed)\/[a-zA-Z0-9_./-]+$/.test(key)&&key.split('/').every(s=>s&&s!=='.'&&s!=='..'),'KEY');return new URL('https://'+a+'.r2.cloudflarestorage.com/'+key)};
   return {
     get:async(key:string,max=MAX)=>bytes(await r2.fetch(url(key),{redirect:'error',signal:AbortSignal.timeout(40000)}),max),
-    put:async(key:string,data:Buffer)=>{
-      const r=await r2.fetch(url(key),{method:'PUT',aws:{allHeaders:true},headers:{'If-None-Match':'*','Content-Type':'video/mp4'},body:new Uint8Array(data),redirect:'error',signal:AbortSignal.timeout(40000)});
+    put:async(key:string,data:Buffer,mime='video/mp4')=>{
+      need((mime==='video/mp4'&&key.endsWith('.mp4'))||(mime==='image/jpeg'&&key.endsWith('.jpg')&&data.length<=MAX_COVER),'OUTPUT_TYPE');
+      const r=await r2.fetch(url(key),{method:'PUT',aws:{allHeaders:true},headers:{'If-None-Match':'*','Content-Type':mime},body:new Uint8Array(data),redirect:'error',signal:AbortSignal.timeout(40000)});
       need(r.ok||r.status===412,'R2');await r.body?.cancel();
     }
   };
@@ -128,10 +130,12 @@ async function work(db:pg.Pool,job:Job){
   const feature=job.action==='speech'?'d10_speech':'video_processing';
   const scope=await scopedContent(db,job.actor_id,job.organization_id,job.content_id,feature);
   const plan=scope.plan_code;
-  const branding=job.action==='publish'&&(job.payload.logoAssetId!==undefined||job.payload.logoSha256!==undefined);
-  if(job.action==='publish')need(job.payload.variants.every((v:any)=>v?.logo===branding&&v?.cover===false&&v?.endScreen===false),'BRAND_REFERENCE');
+  const hasLogo=job.action==='publish'&&(job.payload.logoAssetId!==undefined||job.payload.logoSha256!==undefined);
+  const brandCards=job.action==='publish'?parseBrandCards(job.payload.variants,job.payload.brandCards,job.payload.brandTextConfirmed):undefined;
+  const branding=hasLogo||!!brandCards;
+  if(job.action==='publish')need(job.payload.variants.every((v:any)=>v?.logo===hasLogo),'BRAND_REFERENCE');
   if(branding){
-    need(enabled('D10_BRAND_QUEUE_PREVIEW')&&!['free','personal_free'].includes(plan),'BRAND_DISABLED');
+    need(enabled('D10_BRAND_QUEUE_PREVIEW')&&(!brandCards||enabled('D10_BRAND_CARDS_PREVIEW'))&&!['free','personal_free'].includes(plan),'BRAND_DISABLED');
     await scopedContent(db,job.actor_id,job.organization_id,job.content_id,'video_branding');
   }
   const resource=job.action==='speech'?'scripts':'processed_pieces';
@@ -188,13 +192,14 @@ async function work(db:pg.Pool,job:Job){
     need(row.rowCount===1,'LOGO_REFERENCE');
     return {org:job.organization_id,content:job.content_id,asset:job.payload.logoAssetId,sha256:job.payload.logoSha256,key:row.rows[0].storage_path,bytes:Number(row.rows[0].file_size_bytes)};
   };
-  const logo=branding?await readVerifiedLogo(r2,await logoQuery(db)):undefined;
+  const logo=hasLogo?await readVerifiedLogo(r2,await logoQuery(db)):undefined;
   if(logo)await privateMedia!.inspectLogo(logo);
   const manifest=JSON.parse((await r2.get('d10-media-originals/_pub02/manifest/'+job.organization_id+'/'+asset+'.json',4096)).toString());
   const video=await r2.get(original.storage_path);
   need(manifest.org===job.organization_id&&manifest.content===job.content_id&&manifest.upload===asset&&manifest.sha256===sha(video)&&manifest.bytes===video.length&&video.length===Number(original.file_size_bytes),'INTEGRITY');
   const meta=JSON.parse((await ff('/probe',video)).toString());
   need(meta.sha256===manifest.sha256&&meta.file_size_bytes===video.length&&meta.duration_seconds===Number(original.duration_seconds)&&meta.has_audio===true,'MEDIA');
+  need(!job.payload.variants.some((v:any)=>v.endScreen)||meta.duration_seconds>=3,'BRAND_DURATION');
   const commercial=publishCopyOptions(job.payload.commercial);
   const publishPlan=planPublish({plan,durationSeconds:meta.duration_seconds,hasAudio:meta.has_audio,variants:job.payload.variants,commercial,voiceSource:null});
   const scopeArgs={organizationId:job.organization_id,subjectId:asset,materialSha:manifest.sha256};
@@ -206,11 +211,8 @@ async function work(db:pg.Pool,job:Job){
   for(const v of job.payload.variants){
     await authorize();
     const tracks=stt.language===v.language?captionFiles(stt.segments):await stages.translate(scopeArgs,{segments:stt.segments,target:v.language,sourceLanguage:stt.language});
-    let rendered=await media.render({video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),mode:'original',segments:tracks.segments,voice:undefined,alignment:undefined});
-    if(logo){
-      const branded=await media.brandVideo({video:rendered.data,videoSha:rendered.sha256,maxMs:Math.round(meta.duration_seconds*1000),logo,approvedBrand:{status:'approved',title:'',cta:'',endScreen:false,logoSha256:job.payload.logoSha256}});
-      rendered={...rendered,...branded};
-    }
+    const base=await media.render({video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),mode:'original',segments:tracks.segments,voice:undefined,alignment:undefined});
+    const {rendered,cover}=await renderCommercialAssets({media,video,videoSha:manifest.sha256,maxMs:Math.round(meta.duration_seconds*1000),rendered:base,logo,logoSha256:job.payload.logoSha256,variant:v,copy:brandCards?.[v.language]});
     const checked=JSON.parse((await ff('/probe',rendered.data)).toString());
     need(checked.sha256===rendered.sha256&&checked.video_codec==='h264'&&checked.has_audio===true&&Math.abs(checked.duration_seconds-meta.duration_seconds)<=0.5,'RENDER');
     if(publishPlan.requiresCommercialText){
@@ -219,22 +221,34 @@ async function work(db:pg.Pool,job:Job){
       copyDrafts.push({language:v.language,draft});
     }
     const outputId=randomUUID();
-    results.push({outputId,language:v.language,rendered,checked,segments:tracks.segments,storagePath:'d10-media-processed/processed/'+job.organization_id+'/'+job.content_id+'/'+outputId+'.mp4'});
+    const coverId=cover?randomUUID():undefined;
+    results.push({outputId,language:v.language,rendered,checked,segments:tracks.segments,storagePath:'d10-media-processed/processed/'+job.organization_id+'/'+job.content_id+'/'+outputId+'.mp4',cover,coverId,coverPath:coverId?coverKey(job.organization_id,job.content_id,coverId):undefined});
   }
-  await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects:results.map(r=>({id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256,bytes:r.rendered.data.length}))})]);
-  await finish(db,job,{assets:results.map(({outputId,language})=>({id:outputId,language,kind:'video'})),...(copyDrafts.length?{copyDrafts}:{}),...(branding?{branding:{logoAssetId:job.payload.logoAssetId,logoSha256:job.payload.logoSha256}}:{}),status:'review_required'},async c=>{
+  const pendingObjects=results.flatMap(r=>[
+    {id:r.outputId,storagePath:r.storagePath,sha256:r.rendered.sha256,bytes:r.rendered.data.length,kind:'video',language:r.language},
+    ...(r.cover?[{id:r.coverId,storagePath:r.coverPath,sha256:r.cover.sha256,bytes:r.cover.data.length,kind:'cover',language:r.language}]:[])
+  ]);
+  const pending=await db.query("UPDATE private.d10_preview_jobs SET result=$2::jsonb WHERE id=$1 AND status='running'",[job.id,JSON.stringify({pendingObjects})]);
+  need(pending.rowCount===1,'JOB_STATE');
+  await finish(db,job,{assets:results.flatMap(r=>[{id:r.outputId,language:r.language,kind:'video'},...(r.cover?[{id:r.coverId,language:r.language,kind:'cover',sha256:r.cover.sha256,bytes:r.cover.data.length}]:[])]),...(copyDrafts.length?{copyDrafts}:{}),...(branding?{branding:{...(hasLogo?{logoAssetId:job.payload.logoAssetId,logoSha256:job.payload.logoSha256}:{}),...(brandCards?{cards:brandCards}:{}),endScreenLanguages:job.payload.variants.filter((v:any)=>v.endScreen).map((v:any)=>v.language)}}:{}),status:'review_required'},async c=>{
     // Serialize private render capacity checks with the preview storage transaction lock.
     const current=await scopedContent(c,job.actor_id,job.organization_id,job.content_id,feature);
-    if(branding){await scopedContent(c,job.actor_id,job.organization_id,job.content_id,'video_branding');await logoQuery(c);}
+    if(branding){await scopedContent(c,job.actor_id,job.organization_id,job.content_id,'video_branding');if(hasLogo)await logoQuery(c);}
     const cap=await requireVideoStorageCapacity(c,job.actor_id,job.organization_id,current.plan_code);
     const used=await usedPreviewStorage(c,job.organization_id,job.id);
-    const total=results.reduce((n,r)=>n+r.rendered.data.length,0);
+    const total=results.reduce((n,r)=>n+r.rendered.data.length+(r.cover?.data.length||0),0);
     need(used+BigInt(total)<=cap,'STORAGE_CAPACITY');
     for(const r of results){
       await r2.put(r.storagePath,r.rendered.data);need(sha(await r2.get(r.storagePath))===r.rendered.sha256,'OUTPUT_INTEGRITY');
       await c.query(`INSERT INTO content.media_assets(id,content_id,parent_asset_id,asset_role,hosting_provider,storage_path,playback_type,playback_status,processing_status,visibility,mime_type,duration_seconds,file_size_bytes,width_px,height_px,language,retention_until)
        VALUES($1,$2,$3,'processed','r2',$4,'none','restricted','ready','private','video/mp4',$5,$6,$7,$8,$9,now()+interval '7 days')`,
        [r.outputId,job.content_id,asset,r.storagePath,r.checked.duration_seconds,r.rendered.data.length,r.checked.display_width_px,r.checked.display_height_px,r.language]);
+      if(r.cover){
+        await r2.put(r.coverPath,r.cover.data,'image/jpeg');need(sha(await r2.get(r.coverPath,MAX_COVER))===r.cover.sha256,'COVER_INTEGRITY');
+        await c.query(`INSERT INTO content.media_assets(id,content_id,parent_asset_id,asset_role,hosting_provider,storage_path,playback_type,playback_status,processing_status,visibility,mime_type,file_size_bytes,width_px,height_px,language,retention_until)
+          VALUES($1,$2,$3,'thumbnail','r2',$4,'none','restricted','ready','private','image/jpeg',$5,$6,$7,$8,now()+interval '7 days')`,
+          [r.coverId,job.content_id,asset,r.coverPath,r.cover.data.length,r.cover.width,r.cover.height,r.language]);
+      }
       const track=await c.query(`INSERT INTO content.caption_tracks(content_id,asset_id,language,kind,status) VALUES($1,$2,$3,'captions','draft') RETURNING id`,[job.content_id,r.outputId,r.language]);
       for(const s of r.segments)await c.query('INSERT INTO content.caption_segments(track_id,sequence,start_ms,end_ms,body) VALUES($1,$2,$3,$4,$5)',[track.rows[0].id,s.sequence,s.start_ms,s.end_ms,s.body]);
     }
