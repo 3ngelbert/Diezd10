@@ -141,7 +141,7 @@ export const PlanComparisonSheet: React.FC<PlanComparisonSheetProps> = ({
           })}
 
           <div className="rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] p-3 text-[11.5px] font-body text-[#5E5E66]">
-            En esta demostración no existen cobros reales ni Stripe activo. Los límites de voz en off corresponden al tope máximo del 30% de originales mensuales en planes de pago; si un establecimiento te comparte su asistente privado, su consumo pertenece al espacio propietario.
+            Los pagos con tarjeta operan mediante Stripe en modo de prueba (test mode). Los límites de voz en off corresponden al tope máximo del 30% de originales mensuales en planes de pago; la retención de piezas finales es de 7 días en Free y 6 meses en planes de pago.
           </div>
         </div>
       </div>

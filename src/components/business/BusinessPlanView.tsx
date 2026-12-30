@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BusinessOrganization,
   BusinessRoleCapabilities,
 } from '../../services/businessOrganizationsService';
 import {
+  formatRetentionLabel,
   PermissionsResolution,
   PLAN_COMPARISON_CATALOG,
   PlanTier,
 } from '../../services/permissionsQuotaService';
+import { createTestCheckout } from '../../services/privateIntegrationService';
 
 interface BusinessPlanViewProps {
   organization: BusinessOrganization | null;
@@ -30,6 +32,10 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
 }) => {
   const { limits, consumption, remaining } = permissions;
   const activeTier = permissions.plan;
+  const [checkoutBusyTier, setCheckoutBusyTier] = useState<PlanTier | null>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [checkoutPlanLabel, setCheckoutPlanLabel] = useState<string>('');
+  const [checkoutNote, setCheckoutNote] = useState<string | null>(null);
 
   const quotaBars = [
     {
@@ -76,21 +82,53 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
     },
   ];
 
-  const handleSelectPlan = (tier: PlanTier) => {
+  const handleSelectPlan = async (tier: PlanTier) => {
     if (!roleCapabilities.canManagePlan) {
-      onNotify?.('Solo el rol Propietario puede simular cambios de plan en la organización.');
+      onNotify?.('Solo el rol Propietario puede gestionar cambios de plan.');
       return;
     }
+
+    setCheckoutUrl(null);
+    setCheckoutNote(null);
+
+    if (tier !== 'free') {
+      setCheckoutBusyTier(tier);
+      try {
+        const targetOrgId =
+          tier === 'personal_premium'
+            ? permissions.context.ownerUserId || permissions.context.spaceId
+            : organization?.id || permissions.context.organizationId || permissions.context.spaceId;
+        const res = await createTestCheckout({
+          organizationId: targetOrgId,
+          planCode: tier,
+          requestId: crypto.randomUUID(),
+        });
+        if (res.ok && res.data?.url) {
+          setCheckoutUrl(res.data.url);
+          setCheckoutPlanLabel(tier);
+          onNotify?.(`Sesión Stripe (modo prueba) lista para ${tier}.`);
+          return;
+        }
+        if (res.error?.message) {
+          setCheckoutNote(
+            `${res.error.message} · Vista de cuotas actualizada localmente para evaluación.`
+          );
+        }
+      } finally {
+        setCheckoutBusyTier(null);
+      }
+    }
+
     if (tier === 'personal_premium') {
       onTogglePersonalPremiumSpace(true);
-      onNotify?.('Espacio personal Personal Premium activado en D10 Business (simulación DEMO).');
+      onNotify?.('Espacio personal Personal Premium activado en D10 Business.');
       return;
     }
     if (usePersonalPremiumSpace) {
       onTogglePersonalPremiumSpace(false);
     }
     onChangeOrganizationPlan(tier);
-    onNotify?.(`Plan DEMO actualizado a "${tier}" para pruebas de cuotas y permisos.`);
+    onNotify?.(`Plan actualizado a "${tier}".`);
   };
 
   return (
@@ -101,13 +139,42 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
             Suscripción y cuotas del espacio
           </h2>
           <p className="font-body text-[13px] text-[#5E5E66]">
-            Separación estricta entre cuenta personal y organización comercial. La pasarela de cobro (Stripe) permanece pendiente.
+            Separación estricta entre cuenta personal y organización comercial. Pagos habilitados vía Stripe en modo de prueba (test mode).
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full bg-[#FFF0F1] border border-[#FFADB5] font-mono text-[11px] font-semibold text-[#BE1F23] w-fit">
-          Simulador DEMO local · Sin cobros reales
+        <span className="px-3 py-1 rounded-full bg-[#EAF7F0] border border-[#A7F3D0] font-mono text-[11px] font-semibold text-[#065F46] w-fit">
+          Stripe · Modo de prueba activo
         </span>
       </div>
+
+      {checkoutUrl && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="text-[13px] text-[#065F46]">
+            <strong>Checkout Stripe (test mode) preparado</strong> para el plan{' '}
+            <code>{checkoutPlanLabel}</code>.
+          </div>
+          <a
+            href={checkoutUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-4 py-2 rounded-xl bg-[#065F46] text-white text-[12.5px] font-semibold hover:opacity-90"
+          >
+            Continuar a Stripe (modo prueba)
+          </a>
+        </div>
+      )}
+
+      {checkoutNote && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] px-4 py-3 text-[12.5px] text-[#52525B]"
+        >
+          {checkoutNote}
+        </div>
+      )}
 
       {/* Plan activo + responsable de facturación */}
       <section className="bg-white rounded-2xl border border-[#E4E4E7] p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -124,7 +191,7 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
             Plan activo: {permissions.planLabel}
           </h3>
           <p className="font-body text-[13px] text-[#5E5E66]">
-            Responsable actual: <strong>{organization?.name || permissions.context.spaceLabel}</strong> · Retención de piezas finales: <strong>{limits.finalVideoRetentionMonths} meses</strong>.
+            Responsable actual: <strong>{organization?.name || permissions.context.spaceLabel}</strong> · Retención de piezas finales: <strong>{formatRetentionLabel(limits)}</strong>.
           </p>
         </div>
 
@@ -141,7 +208,7 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
           >
             {usePersonalPremiumSpace
               ? 'Volver al plan de la organización'
-              : 'Probar con mi Personal Premium'}
+              : 'Cambiar a Personal Premium'}
           </button>
         </div>
       </section>
@@ -195,20 +262,21 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
         </div>
       </section>
 
-      {/* Catálogo comparativo + Simulador */}
+      {/* Catálogo comparativo + Stripe Test Checkout */}
       <section className="space-y-3">
         <div>
           <h3 className="font-headline text-[16px] font-bold text-[#121214]">
-            Comparación de planes y simulador de suscripción (DEMO)
+            Comparación de planes y suscripción
           </h3>
           <p className="font-body text-[12.5px] text-[#5E5E66]">
-            Cambia el plan en modo demostración para validar reglas de cuotas, voz en off (30%) y asistente omnicanal.
+            Selecciona un plan para iniciar el flujo de Stripe en modo de prueba o ajustar la vista de cuotas (voz en off 30%, traducción EN, branding y asistente omnicanal).
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5">
           {PLAN_COMPARISON_CATALOG.map((row) => {
             const isActive = activeTier === row.tier;
+            const isBusy = checkoutBusyTier === row.tier;
             return (
               <article
                 key={row.tier}
@@ -249,15 +317,23 @@ export const BusinessPlanView: React.FC<BusinessPlanViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={!roleCapabilities.canManagePlan || isActive}
-                  onClick={() => handleSelectPlan(row.tier)}
+                  disabled={!roleCapabilities.canManagePlan || isActive || isBusy}
+                  onClick={() => {
+                    void handleSelectPlan(row.tier);
+                  }}
                   className={`w-full py-2 rounded-xl text-[12px] font-semibold transition-colors ${
                     isActive
                       ? 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] cursor-default'
                       : 'bg-[#121214] hover:bg-[#27272C] text-white disabled:opacity-45'
                   }`}
                 >
-                  {isActive ? 'Plan activo (DEMO)' : 'Simular este plan'}
+                  {isActive
+                    ? 'Plan activo'
+                    : isBusy
+                      ? 'Preparando Stripe...'
+                      : row.tier === 'free'
+                        ? 'Cambiar a Free'
+                        : 'Activar con Stripe (prueba)'}
                 </button>
               </article>
             );

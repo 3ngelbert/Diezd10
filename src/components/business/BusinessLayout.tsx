@@ -22,6 +22,7 @@ interface BusinessLayoutProps {
   roleCapabilities: BusinessRoleCapabilities;
   permissions: PermissionsResolution;
   pendingEvidencesCount: number;
+  showPrivateOperation?: boolean;
   userFullName: string;
   userAvatarUrl?: string;
   searchQuery: string;
@@ -49,6 +50,7 @@ export const BusinessLayout: React.FC<BusinessLayoutProps> = ({
   roleCapabilities,
   permissions,
   pendingEvidencesCount,
+  showPrivateOperation = true,
   userFullName,
   userAvatarUrl,
   searchQuery,
@@ -70,6 +72,7 @@ export const BusinessLayout: React.FC<BusinessLayoutProps> = ({
         sidebarOpen={sidebarOpen}
         profilesCount={profiles.filter((p) => !p.archived).length}
         pendingEvidencesCount={pendingEvidencesCount}
+        showPrivateOperation={showPrivateOperation}
         permissions={permissions}
         roleCapabilities={roleCapabilities}
         onSelectNav={onSelectNav}

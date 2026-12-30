@@ -206,7 +206,7 @@ export const BusinessSpeechView: React.FC<BusinessSpeechViewProps> = ({
       createdAt: new Date().toISOString(),
     };
     persist((prev) => ({ ...prev, voiceoverJobs: [job, ...prev.voiceoverJobs] }));
-    onNotify('Solicitud de voz en off registrada (síntesis TTS pendiente de backend)');
+    onNotify('Solicitud de voz en off registrada y lista para D10 Publish');
   };
 
   return (
@@ -235,7 +235,7 @@ export const BusinessSpeechView: React.FC<BusinessSpeechViewProps> = ({
                         {
                           id: `w-${Date.now()}`,
                           sender: 'assistant',
-                          text: '[Demo D10 Speech] Nuevo hilo iniciado para tu perfil comercial.',
+                          text: 'D10 Speech listo. Escribe la idea o contexto para tu perfil comercial.',
                           createdAt: now,
                         },
                       ],

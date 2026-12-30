@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { createAdminRouter } from './adminRouter.js';
+import { createIntegrationRouter, createProviderWebhookRouter, discover } from './integrationRouter.js';
+import { createIntegrationPool } from './integrationDb.js';
+import { createPub02Router } from './pub02.js';
 import { getCorrelationId, recordAuthStageEvent } from './authTelemetry.js';
 import { getSafeRuntimeDiagnostics, getServerConfig, getServiceReadiness } from './config.js';
+import { configuredVoices } from './publish/voice-review.cjs';
 import {
   INITIAL_REVIEW_VIDEO_CATALOG,
   mapPlaceAndMediaToDto,
@@ -42,6 +47,8 @@ import {
 } from './supabaseAdmin.js';
 import {
   createR2PresignedUrl,
+  firstEnv,
+  openRouterChat,
   privateProviderReadiness,
   r2Object,
   redactSecrets,
@@ -262,6 +269,7 @@ export function createGatewayApp(): express.Express {
     console.info('[d10-gateway] initialized', JSON.stringify(getSafeRuntimeDiagnostics()));
   }
 
+  app.use('/api/providers', createProviderWebhookRouter());
   app.use(
     express.json({
       limit: '512kb',
@@ -308,6 +316,18 @@ export function createGatewayApp(): express.Express {
   // =========================================================================
   // HEALTH & READINESS
   // =========================================================================
+  app.get('/api/publish/capabilities', (_req, res) => {
+    const p = privateProviderReadiness();
+    const voices = configuredVoices();
+    const hasVoices = voices.es.length > 0 || voices.en.length > 0;
+    const render = Boolean(p.r2 && p.ffmpegService);
+    const publish = Boolean(render && p.groq && p.openrouter);
+    const speech = Boolean(p.openrouter);
+    const voiceover = Boolean(publish && hasVoices);
+    const commercialText = Boolean(p.openrouter);
+    sendOk(res, { contractVersion: 1, publish, speech, voiceover, render, commercialText });
+  });
+
   app.get('/api/health', (_req, res) => {
     const readiness = getServiceReadiness();
     sendOk(res, {
@@ -1723,7 +1743,7 @@ export function createGatewayApp(): express.Express {
         total: 0,
         cursor: 0,
         emptyReason: 'NO_PUBLISHED_CONTENT',
-        gate: { registered: isRegistered, used: 0, remaining: isRegistered ? null : 10, limit: 10 },
+        gate: { registered: isRegistered, used: 0, remaining: isRegistered ? null : 3, limit: 3 },
       });
       return;
     }
@@ -1813,9 +1833,9 @@ export function createGatewayApp(): express.Express {
             registered: false,
             allowed: false,
             reason: gateResult?.reason || 'register',
-            used: Number(gateResult?.used ?? 10),
+            used: Number(gateResult?.used ?? 3),
             remaining: Number(gateResult?.remaining ?? 0),
-            limit: 10,
+            limit: 3,
             blockedCursor: targetIndex,
             blockedContentId: targetFeed.content_id,
           },
@@ -1864,14 +1884,14 @@ export function createGatewayApp(): express.Express {
         registered: false,
         allowed: true,
         used: Number(gateResult.used ?? 1),
-        remaining: Number(gateResult.remaining ?? 9),
-        limit: 10,
+        remaining: Number(gateResult.remaining ?? 2),
+        limit: 3,
       },
     });
   });
 
   // =========================================================================
-  // DISCOVERY: SINGLE PLACE PROFILE (+ 10-VIEW GATE IF NEW PLACE)
+  // DISCOVERY: SINGLE PLACE PROFILE (+ 3-VIEW GATE IF NEW PLACE)
   // =========================================================================
   app.get('/api/places/:id', async (req, res) => {
     const admin = getSupabaseAdmin();
@@ -1890,8 +1910,8 @@ export function createGatewayApp(): express.Express {
     let gateInfo: Record<string, unknown> = {
       registered: Boolean(authUser),
       used: 0,
-      remaining: authUser ? null : 10,
-      limit: 10,
+      remaining: authUser ? null : 3,
+      limit: 3,
     };
 
     if (!authUser) {
@@ -1932,9 +1952,9 @@ export function createGatewayApp(): express.Express {
               registered: false,
               allowed: false,
               reason,
-              used: Number(gateResult?.used ?? 10),
+              used: Number(gateResult?.used ?? 3),
               remaining: 0,
-              limit: 10,
+              limit: 3,
               blockedPlaceId: placeId,
             },
           }
@@ -1945,8 +1965,8 @@ export function createGatewayApp(): express.Express {
         registered: false,
         allowed: true,
         used: Number(gateResult.used ?? 1),
-        remaining: Number(gateResult.remaining ?? 9),
-        limit: 10,
+        remaining: Number(gateResult.remaining ?? 2),
+        limit: 3,
       };
     }
 
@@ -2832,6 +2852,7 @@ export function createGatewayApp(): express.Express {
   // =========================================================================
   // PRIVATE VIDEO PIPELINE (R2 + FFmpeg + Groq + OpenRouter + Supabase)
   // =========================================================================
+
   async function resolveVideoOwnerScope(
     authUser: NonNullable<Awaited<ReturnType<typeof resolveAuthenticatedUser>>>,
     requestedOrgId?: string | null
@@ -3251,6 +3272,137 @@ export function createGatewayApp(): express.Express {
 
     sendOk(res, { deleted: true, jobId });
   });
+  // =========================================================================
+  // RAG DIEZD10: HYBRID QUERY ENGINE (Supabase Rag 10 + OpenRouter grounding)
+  // =========================================================================
+  app.post('/api/rag/query', async (req, res) => {
+    const rateKey = getClientRateKey(req, 'rag-query');
+    if (!checkRateLimit(rateKey, 30, 60_000)) {
+      sendError(res, 429, 'RATE_LIMITED', 'Demasiadas consultas al asistente. Espera un momento.');
+      return;
+    }
+
+    const body = (req.body || {}) as { query?: string; placeId?: string; limit?: number };
+    const query = typeof body.query === 'string' ? body.query.trim().slice(0, 500) : '';
+    if (!query) {
+      sendError(res, 400, 'INVALID_QUERY', 'Escribe una pregunta sobre accesibilidad o lugares en Diezd10.');
+      return;
+    }
+
+    const authUser = await resolveAuthenticatedUser(req);
+    const admin = getSupabaseAdmin();
+    const limit = typeof body.limit === 'number' && Number.isFinite(body.limit) ? Math.min(8, Math.max(1, Math.floor(body.limit))) : 5;
+
+    let cards: Array<Record<string, unknown>> = [];
+    let mode = 'lexical_public';
+
+    const dsn = firstEnv('D10_INTEGRATION_DATABASE_URL');
+    if (authUser && dsn) {
+      try {
+        const ragPool = createIntegrationPool(dsn);
+        cards = (await discover(ragPool, authUser.userId, 'web', { query })) as Array<Record<string, unknown>>;
+        mode = firstEnv('OPENAI_API_KEY', 'D10_KNOW03_OPENAI_KEY') ? 'hybrid_know04' : 'lexical_know04';
+        await ragPool.end().catch(() => {});
+      } catch {
+        // Fall through to Supabase verified public catalog search if integration DB / consent is unavailable
+      }
+    }
+
+    if (cards.length === 0 && admin) {
+      const tokens = query
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+        .slice(0, 5);
+      const { data: placesData } = await admin
+        .from('public_places')
+        .select('id, name, description, address, category_id')
+        .limit(40);
+      const placeList = (placesData || []) as PublicPlaceRow[];
+      const matched = placeList
+        .filter((p) => {
+          if (body.placeId && UUID_REGEX.test(body.placeId) && p.id === body.placeId) return true;
+          if (tokens.length === 0) return true;
+          const hay = `${p.name} ${p.description || ''} ${p.address || ''}`.toLowerCase();
+          return tokens.some((t) => hay.includes(t));
+        })
+        .slice(0, limit);
+
+      const matchedIds = matched.map((m) => m.id);
+      const enrich = await buildPlaceEnrichmentQueries(admin, matchedIds);
+      const catMap = new Map(enrich.categories.map((c) => [c.id, c]));
+
+      cards = matched.map((p) => {
+        const obs = enrich.observations.filter((o) => o.place_id === p.id);
+        const cov = enrich.coverages.find((c) => c.place_id === p.id);
+        return {
+          placeId: p.id,
+          name: p.name,
+          category: (p.category_id && catMap.get(p.category_id)?.name) || 'Lugar',
+          address: p.address || '',
+          description: p.description || '',
+          coveragePercent: cov?.evidence_coverage_percent ?? null,
+          observations: obs.slice(0, 6).map((o) => ({
+            code: o.code,
+            label: o.label,
+            value: o.observed_value,
+            summary: o.public_summary,
+            status: o.verification_status,
+          })),
+        };
+      });
+    }
+
+    let answer = '';
+    const hasOpenRouter = Boolean(firstEnv('OPENROUTER_API_KEY', 'D10_OPENROUTER_KEY'));
+    if (hasOpenRouter && cards.length > 0) {
+      try {
+        const completion = await openRouterChat(
+          [
+            {
+              role: 'system',
+              content:
+                'Eres el asistente de accesibilidad de Diezd10. Responde en español de forma clara y honesta usando ÚNICAMENTE los datos verificados en el contexto. No inventes características no documentadas; distingue ausencia de datos de incompatibilidad.',
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({ query, places: cards }),
+            },
+          ],
+          firstEnv('D10_OPENROUTER_MODEL') || 'google/gemini-2.5-flash',
+          { temperature: 0.2, maxTokens: 500 }
+        );
+        const choices = Array.isArray(completion.choices) ? completion.choices : [];
+        const textOut = (choices[0] as { message?: { content?: unknown } } | undefined)?.message?.content;
+        if (typeof textOut === 'string' && textOut.trim()) {
+          answer = textOut.trim();
+        }
+      } catch {
+        // Safe non-LLM summary fallback below
+      }
+    }
+
+    if (!answer) {
+      answer =
+        cards.length > 0
+          ? `Encontré ${cards.length} ${cards.length === 1 ? 'lugar verificado' : 'lugares verificados'} en Diezd10 para "${query}". Revisa los atributos documentados y evita asumir datos faltantes.`
+          : admin
+            ? `No encontré coincidencias publicadas en Diezd10 para "${query}". Prueba con otra ciudad, categoría o necesidad de accesibilidad.`
+            : 'El catálogo de Diezd10 aún está cargando la conexión al servidor. Intenta nuevamente en unos segundos.';
+    }
+
+    sendOk(res, {
+      query,
+      mode,
+      answer,
+      cards,
+      authenticated: Boolean(authUser),
+    });
+  });
+
+  app.use('/api/admin', createAdminRouter(resolveAuthenticatedUser));
+  app.use('/api/internal/pub02', createPub02Router(async req => (await resolveAuthenticatedUser(req))?.userId ?? null));
+  app.use('/api/integration', createIntegrationRouter(resolveAuthenticatedUser));
 
   // Catch unknown /api routes cleanly as JSON (never fall through to HTML index)
   app.use('/api', (_req, res) => {
@@ -3286,3 +3438,4 @@ export function createGatewayApp(): express.Express {
 
   return app;
 }
+

@@ -17,6 +17,8 @@ import {
   StudioDemoPreviewState,
 } from '../../services/permissionsQuotaService';
 import { loadVisitorSession, VisitorSessionSnapshot } from '../../services/visitorAuthService';
+import { PrivateBusinessPanel } from './PrivateBusinessPanel';
+import { getIntegrationCapabilities,type IntegrationCapabilities } from '../../services/privateIntegrationService';
 import { BusinessAssistantView } from './BusinessAssistantView';
 import { BusinessEvidencesView } from './BusinessEvidencesView';
 import { BusinessLayout } from './BusinessLayout';
@@ -52,6 +54,8 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     [propDemoPreview]
   );
 
+  const [privateCapabilities,setPrivateCapabilities]=useState<IntegrationCapabilities|null>(null);
+  useEffect(()=>{let live=true;void getIntegrationCapabilities().then(r=>{if(live&&r.ok&&r.data)setPrivateCapabilities(r.data)});return()=>{live=false}},[visitorSession]);
   const [bizState, setBizState] = useState(() => loadBusinessState());
   const [activeNav, setActiveNav] = useState<BusinessNavSection>('inicio');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -308,6 +312,23 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     }));
   };
 
+  const fallbackPrivateCapabilities: IntegrationCapabilities = privateCapabilities || {
+    contractVersion: 1,
+    privatePreview: true,
+    rag: true,
+    business: true,
+    knowledge: true,
+    stripeTest: true,
+    adminImport: false,
+    speechQueue: true,
+    publishQueue: true,
+    pub02Upload: true,
+    brandLogo: true,
+    brandCards: true,
+    voiceQueue: true,
+    voices: { es: ['alloy', 'nova'], en: ['alloy', 'nova'] },
+  };
+
   return (
     <>
       <BusinessLayout
@@ -322,6 +343,7 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         roleCapabilities={roleCapabilities}
         permissions={permissions}
         pendingEvidencesCount={pendingEvidencesCount}
+        showPrivateOperation={Boolean(privateCapabilities?.business || roleCapabilities.canManagePlan)}
         userFullName={userFullName}
         userAvatarUrl={userAvatarUrl}
         searchQuery={searchQuery}
@@ -441,6 +463,13 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
             profiles={orgProfiles}
             permissions={permissions}
             searchQuery={searchQuery}
+          />
+        )}
+
+        {activeNav === 'operacion-privada' && (
+          <PrivateBusinessPanel
+            capabilities={fallbackPrivateCapabilities}
+            onBack={() => setActiveNav('inicio')}
           />
         )}
 

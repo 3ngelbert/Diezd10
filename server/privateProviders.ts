@@ -100,14 +100,35 @@ const ALLOWED_CATEGORIES = new Set([
 
 const SENSITIVE_ENV_VARS = [
   'GROQ_API_KEY',
+  'D10_GROQ_KEY',
   'OPENROUTER_API_KEY',
+  'D10_OPENROUTER_KEY',
   'OPENAI_API_KEY',
+  'D10_KNOW03_OPENAI_KEY',
   'D10_R2_ACCESS_KEY_ID',
   'D10_R2_SECRET_ACCESS_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_SEND_SMS_HOOK_SECRET',
   'D10_SESSION_SECRET',
+  'D10_FFMPEG_SERVER_TOKEN',
+  'D10_STRIPE_TEST_SECRET_KEY',
+  'STRIPE_SECRET_KEY',
+  'D10_STRIPE_TEST_WEBHOOK_SECRET',
+  'STRIPE_WEBHOOK_SECRET',
+  'D10_ADMIN_PRIVATE_INVOKER_TOKEN',
+  'D10_META_APP_SECRET',
+  'D10_META_VERIFY_TOKEN',
+  'D10_INTEGRATION_DATABASE_URL',
+  'D10_OTP_ENCRYPTION_KEY',
 ] as const;
+
+export function firstEnv(...names: string[]): string {
+  for (const name of names) {
+    const val = process.env[name]?.trim();
+    if (val) return val;
+  }
+  return '';
+}
 
 export function redactSecrets(input: string): string {
   let out = String(input || '');
@@ -119,17 +140,17 @@ export function redactSecrets(input: string): string {
   }
   out = out
     .replace(/Bearer\s+[A-Za-z0-9._\-+/=]+/gi, 'Bearer [REDACTED]')
-    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|or-[A-Za-z0-9_-]{12,})\b/g, '[REDACTED_KEY]')
+    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|or-[A-Za-z0-9_-]{12,}|sk_test_[A-Za-z0-9_-]{10,}|rk_test_[A-Za-z0-9_-]{10,}|whsec_[A-Za-z0-9_-]{10,})\b/g, '[REDACTED_KEY]')
     .replace(/Credential=[A-Za-z0-9/_-]+/gi, 'Credential=[REDACTED]')
     .replace(/Signature=[a-f0-9]{16,}/gi, 'Signature=[REDACTED]')
     .replace(/X-Amz-Signature=[a-f0-9]{16,}/gi, 'X-Amz-Signature=[REDACTED]');
   return out;
 }
 
-const required = (name: string): string => {
-  const value = process.env[name]?.trim();
+const required = (...names: string[]): string => {
+  const value = firstEnv(...names);
   if (!value) {
-    throw new Error(`Missing server configuration: ${name}`);
+    throw new Error(`Missing server configuration: ${names[0]}`);
   }
   return value;
 };
@@ -211,7 +232,7 @@ function clampTokens(raw: string | undefined, fallback: number): number {
 
 export async function openRouterChat(
   messages: ChatMessage[],
-  model = required('D10_OPENROUTER_MODEL'),
+  model = firstEnv('D10_OPENROUTER_MODEL') || 'google/gemini-2.5-flash',
   options: { temperature?: number; maxTokens?: number; jsonMode?: boolean } = {}
 ): Promise<Record<string, unknown>> {
   const maxTokens = options.maxTokens ?? clampTokens(process.env.D10_OPENROUTER_MAX_TOKENS, 1500);
@@ -231,7 +252,7 @@ export async function openRouterChat(
     {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${required('OPENROUTER_API_KEY')}`,
+        Authorization: `Bearer ${required('OPENROUTER_API_KEY', 'D10_OPENROUTER_KEY')}`,
         'Content-Type': 'application/json',
         'HTTP-Referer': referer,
         'X-Title': 'Diezd10 Gateway',
@@ -300,7 +321,7 @@ export async function groqTranscribe(
     {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${required('GROQ_API_KEY')}`,
+        Authorization: `Bearer ${required('GROQ_API_KEY', 'D10_GROQ_KEY')}`,
       },
       body: form,
     },
@@ -356,7 +377,7 @@ export async function groqTranscribe(
 
 export async function openAiChat(
   messages: ChatMessage[],
-  model = required('D10_OPENAI_MODEL'),
+  model = firstEnv('D10_OPENAI_MODEL') || 'gpt-4o-mini',
   options: { temperature?: number; maxTokens?: number; jsonMode?: boolean } = {}
 ): Promise<Record<string, unknown>> {
   if (process.env.D10_OPENAI_FALLBACK_ENABLED !== 'true') {
@@ -378,7 +399,7 @@ export async function openAiChat(
     {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${required('OPENAI_API_KEY')}`,
+        Authorization: `Bearer ${required('OPENAI_API_KEY', 'D10_KNOW03_OPENAI_KEY')}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
@@ -387,6 +408,54 @@ export async function openAiChat(
   );
 
   return providerResponse(response, 'OpenAI');
+}
+
+export async function openAiEmbedTexts(
+  inputs: string[],
+  model = firstEnv('D10_OPENAI_EMBEDDING_MODEL') || 'text-embedding-3-small',
+  dimensions = 1536
+): Promise<number[][]> {
+  if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > 32) {
+    throw new Error('Invalid embedding batch input');
+  }
+  const apiKey = required('OPENAI_API_KEY', 'D10_KNOW03_OPENAI_KEY');
+  const response = await fetchWithRetry(
+    'https://api.openai.com/v1/embeddings',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model, dimensions, input: inputs }),
+    },
+    { timeoutMs: 20_000, maxRetries: 1 }
+  );
+
+  const data = await providerResponse<{
+    model?: string;
+    data?: Array<{ index?: number; embedding?: unknown }>;
+  }>(response, 'OpenAI Embeddings');
+
+  if (!Array.isArray(data.data) || data.data.length !== inputs.length) {
+    throw new Error('Invalid OpenAI embedding payload');
+  }
+  const byIndex = new Map<number, number[]>();
+  for (const row of data.data) {
+    if (
+      typeof row.index === 'number' &&
+      Array.isArray(row.embedding) &&
+      row.embedding.length === dimensions &&
+      row.embedding.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ) {
+      byIndex.set(row.index, row.embedding as number[]);
+    }
+  }
+  return inputs.map((_, idx) => {
+    const vec = byIndex.get(idx);
+    if (!vec) throw new Error('Missing OpenAI embedding vector');
+    return vec;
+  });
 }
 
 function parseJsonFromLlmResponse(rawCompletion: Record<string, unknown>): Record<string, unknown> {
@@ -448,11 +517,11 @@ export async function extractStructuredContentFromTranscript(params: {
   ];
 
   let provider: 'openrouter' | 'openai' = 'openrouter';
-  let model = process.env.D10_OPENROUTER_MODEL?.trim() || '';
+  let model = firstEnv('D10_OPENROUTER_MODEL') || 'google/gemini-2.5-flash';
   let completion: Record<string, unknown>;
 
   try {
-    completion = await openRouterChat(messages, model || required('D10_OPENROUTER_MODEL'), {
+    completion = await openRouterChat(messages, model, {
       temperature: 0.15,
       jsonMode: true,
     });
@@ -460,13 +529,12 @@ export async function extractStructuredContentFromTranscript(params: {
     const canFallback =
       Boolean(params.allowOpenAiFallback) &&
       process.env.D10_OPENAI_FALLBACK_ENABLED === 'true' &&
-      Boolean(process.env.OPENAI_API_KEY?.trim()) &&
-      Boolean(process.env.D10_OPENAI_MODEL?.trim());
+      Boolean(firstEnv('OPENAI_API_KEY', 'D10_KNOW03_OPENAI_KEY'));
     if (!canFallback) {
       throw err;
     }
     provider = 'openai';
-    model = required('D10_OPENAI_MODEL');
+    model = firstEnv('D10_OPENAI_MODEL') || 'gpt-4o-mini';
     completion = await openAiChat(messages, model, { temperature: 0.15, jsonMode: true });
   }
 
@@ -796,21 +864,31 @@ export function createR2PresignedUrl(params: {
  * Configuration-only checks: NEVER reveals credentials or executes billable API calls.
  */
 export function privateProviderReadiness() {
-  const configured = (keys: string[]) => keys.every((key) => Boolean(process.env[key]?.trim()));
+  const hasR2 = ['D10_R2_ACCOUNT_ID', 'D10_R2_ACCESS_KEY_ID', 'D10_R2_SECRET_ACCESS_KEY'].every((k) =>
+    Boolean(process.env[k]?.trim())
+  );
+  const groqKey = firstEnv('GROQ_API_KEY', 'D10_GROQ_KEY');
+  const openrouterKey = firstEnv('OPENROUTER_API_KEY', 'D10_OPENROUTER_KEY');
+  const openAiKey = firstEnv('OPENAI_API_KEY', 'D10_KNOW03_OPENAI_KEY');
+  const stripeKey = firstEnv('D10_STRIPE_TEST_SECRET_KEY', 'STRIPE_SECRET_KEY');
+  const ffmpegToken = firstEnv('D10_FFMPEG_SERVER_TOKEN');
+  const n8nAdminUrl = firstEnv('D10_ADMIN_PRIVATE_INVOKER_URL');
+
   return {
-    r2: configured([
-      'D10_R2_ACCOUNT_ID',
-      'D10_R2_ACCESS_KEY_ID',
-      'D10_R2_SECRET_ACCESS_KEY',
-    ]),
+    r2: hasR2,
     r2Buckets: {
       originals: process.env.D10_R2_BUCKET_ORIGINALS?.trim() || 'd10-media-originals',
       processed: process.env.D10_R2_BUCKET_PROCESSED?.trim() || 'd10-media-processed',
     },
-    groq: configured(['GROQ_API_KEY']),
-    openrouter: configured(['OPENROUTER_API_KEY', 'D10_OPENROUTER_MODEL']),
+    groq: Boolean(groqKey),
+    openrouter: Boolean(openrouterKey),
     openaiFallback:
       process.env.D10_OPENAI_FALLBACK_ENABLED === 'true' &&
-      configured(['OPENAI_API_KEY', 'D10_OPENAI_MODEL']),
+      Boolean(openAiKey) &&
+      Boolean(process.env.D10_OPENAI_MODEL?.trim()),
+    openaiEmbeddings: Boolean(openAiKey),
+    ffmpegService: ffmpegToken.length >= 32,
+    stripeTest: stripeKey.startsWith('sk_test_') || stripeKey.startsWith('rk_test_'),
+    n8nAdminImport: Boolean(n8nAdminUrl && firstEnv('D10_ADMIN_PRIVATE_INVOKER_TOKEN').length >= 16),
   };
 }

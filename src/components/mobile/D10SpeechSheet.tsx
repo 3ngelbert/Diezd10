@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DISCOVERY_PLACES } from '../../data/diezd10Data';
+import { useB3Capabilities } from '../../hooks/useB3Capabilities';
 import {
   checkScriptQuota,
   PermissionsResolution,
@@ -39,6 +40,7 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
   onNotify,
 }) => {
   const spaceId = permissions.context.spaceId;
+  const b3 = useB3Capabilities(open);
   const [workspace, setWorkspace] = useState<SpeechWorkspaceState>(() =>
     loadSpeechWorkspace(spaceId, permissions.context.spaceLabel)
   );
@@ -146,7 +148,8 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
 
   const { limits, consumption } = permissions;
   const remainingScripts = Math.max(0, limits.maxScriptsPerMonth - consumption.scriptsCount);
-  const canShowVoiceoverTab = permissions.permissions.canUseVoiceoverGeneration;
+  const canShowVoiceoverTab =
+    permissions.plan !== 'free' && permissions.limits.maxVoiceoverOriginalsPerMonth > 0;
 
   const approvedScripts = workspace.scripts.filter((s) => s.status === 'aprobado');
   const draftScripts = workspace.scripts.filter((s) => s.status === 'borrador');
@@ -181,7 +184,7 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
             {
               id: `msg-${Date.now()}`,
               sender: 'assistant',
-              text: '[Demo D10 Speech] Nueva conversación lista. Escribe tu idea o ajusta el contexto.',
+              text: 'D10 Speech listo. Escribe tu idea o ajusta el contexto para generar tu guion.',
               createdAt: now,
             },
           ],
@@ -268,7 +271,7 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
     }));
 
     setChatInput('');
-    onNotify?.('Propuesta generada en borrador (demo local)');
+    onNotify?.('Propuesta de guion generada');
   };
 
   const handleSaveScriptEdits = () => {
@@ -414,7 +417,11 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
       ...prev,
       voiceoverJobs: [job, ...prev.voiceoverJobs],
     }));
-    onNotify?.('Solicitud registrada (la síntesis de audio real se integrará en el backend)');
+    onNotify?.(
+      b3.voiceover
+        ? 'Solicitud de voz en off preparada; sintetiza y alinea el audio en D10 Business / Publish.'
+        : 'Solicitud de voz en off registrada para el flujo de publicación.'
+    );
   };
 
   const teleprompterFontClass =
@@ -942,15 +949,20 @@ export const D10SpeechSheet: React.FC<D10SpeechSheetProps> = ({
           </div>
         )}
 
-        {/* Tab 3: Voiceover Generation (ONLY rendered when plan + phase + service permit) */}
+        {/* Tab 3: Voiceover Generation (available in paid plans & Personal Premium) */}
         {activeTab === 'voz' && canShowVoiceoverTab && (
           <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
             <section className="rounded-2xl border border-[#E4E4E7] bg-[#FAFAFB] p-3.5 space-y-3">
-              <h3 className="font-headline text-[14px] font-bold text-[#121214]">
-                Generación de voz en off
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-headline text-[14px] font-bold text-[#121214]">
+                  Generación de voz en off
+                </h3>
+                <span className="px-2 py-0.5 rounded bg-white border border-[#E4E4E7] font-mono text-[10px] text-[#52525B]">
+                  {b3.voiceover ? 'TTS en servidor activo' : 'Preparado para D10 Publish'}
+                </span>
+              </div>
               <p className="font-body text-[11.5px] text-[#5E5E66]">
-                Genera pistas de narración descargables a partir de tus guiones aprobados. (La síntesis de archivo de audio real requiere conexión de servidor en Bloque 02).
+                Prepara y gestiona pistas de narración a partir de tus guiones aprobados (tope mensual del 30% de originales: {permissions.limits.maxVoiceoverOriginalsPerMonth}).
               </p>
 
               {approvedScripts.length === 0 ? (

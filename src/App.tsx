@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { DISCOVERY_PLACES, DiscoveryPlace } from './data/diezd10Data';
 import { getSupabaseClient } from './lib/supabaseClient';
+import { getAdminSession } from './services/adminApiService';
 import {
   evaluatePlaceCompatibility,
   PlaceCompatibilityEvaluation,
@@ -184,9 +185,11 @@ const FEED_VISUAL_INTRO_SEEN_KEY = 'd10_feed_visual_intro_seen_v1';
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function isDevAdminParamEnabled(): boolean {
+function wantsAdminRoute(): boolean {
   if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('d10_dev_admin') === '1';
+  if (window.location.pathname.replace(/\/+$/, '') === '/admin') return true;
+  if (new URLSearchParams(window.location.search).get('d10_dev_admin') === '1') return true;
+  return false;
 }
 
 function isVideoReviewParamEnabled(): boolean {
@@ -208,7 +211,7 @@ function formatPlanLabel(planCode?: string | null): string | undefined {
 }
 
 function parseRouteHash(): {
-  workspace?: 'mobile' | 'business';
+  workspace?: 'mobile' | 'business' | 'admin';
   tab?: MobileTab;
   savedSubTab?: 'guardados' | 'favoritos' | 'evidencias';
   screen?: MobileScreen;
@@ -228,7 +231,14 @@ function parseRouteHash(): {
   const validScreens: MobileScreen[] = ['feed', 'search', 'profile'];
 
   return {
-    workspace: rawWs === 'business' ? 'business' : rawWs === 'mobile' ? 'mobile' : undefined,
+    workspace:
+      rawWs === 'admin'
+        ? 'admin'
+        : rawWs === 'business'
+          ? 'business'
+          : rawWs === 'mobile'
+            ? 'mobile'
+            : undefined,
     tab:
       rawTab === 'evidencias'
         ? 'guardados'
@@ -252,16 +262,20 @@ const LazyFallback: React.FC = () => (
 
 export default function App() {
   const demoMode = useMemo(() => isDemoPreviewMode(), []);
-  const allowDevAdmin = useMemo(() => isDevAdminParamEnabled(), []);
+  const requestedAdminRoute = useMemo(() => wantsAdminRoute(), []);
   const [videoReviewActive, setVideoReviewActive] = useState(() =>
     isVideoReviewParamEnabled()
   );
   const initialRoute = useMemo(() => parseRouteHash(), []);
 
   const [workspace, setWorkspace] = useState<WorkspaceMode>(() => {
-    if (allowDevAdmin) return 'admin';
+    if (requestedAdminRoute) return 'admin';
     return initialRoute.workspace || 'mobile';
   });
+  const [isVerifiedSuperAdmin, setIsVerifiedSuperAdmin] = useState(false);
+  const [adminCheckStatus, setAdminCheckStatus] = useState<
+    'idle' | 'checking' | 'authorized' | 'denied'
+  >('idle');
   const [mobileScreen, setMobileScreen] = useState<MobileScreen>(() => {
     if (initialRoute.place) return 'profile';
     return initialRoute.screen || 'feed';
@@ -1003,6 +1017,29 @@ export default function App() {
   );
 
   const visitorRegistered = isVisitorRegistered(visitorSession);
+
+  useEffect(() => {
+    if (demoMode || !visitorRegistered) {
+      setIsVerifiedSuperAdmin(false);
+      setAdminCheckStatus(visitorRegistered ? 'denied' : 'idle');
+      return;
+    }
+    let active = true;
+    setAdminCheckStatus('checking');
+    void getAdminSession().then((res) => {
+      if (!active) return;
+      if (res.ok && res.data?.isSuperAdmin) {
+        setIsVerifiedSuperAdmin(true);
+        setAdminCheckStatus('authorized');
+      } else {
+        setIsVerifiedSuperAdmin(false);
+        setAdminCheckStatus('denied');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [demoMode, visitorRegistered, visitorSession.user?.id]);
 
   // Sync preferences / active experience profile changes to DB when registered in real mode
   useEffect(() => {
@@ -2484,6 +2521,7 @@ export default function App() {
                 }}
                 onReplayVisualIntro={handleReplayVisualIntro}
                 onOpenTutorial={handleOpenTutorialFromHelp}
+                isSuperAdmin={isVerifiedSuperAdmin}
                 onSwitchWorkspace={setWorkspace}
                 onNotify={showToast}
               />
@@ -2506,10 +2544,88 @@ export default function App() {
         </Suspense>
       )}
 
-      {workspace === 'admin' && allowDevAdmin && (
-        <Suspense fallback={<LazyFallback />}>
-          <AdminDashboard />
-        </Suspense>
+      {workspace === 'admin' && (
+        !visitorRegistered ? (
+          <div className="flex-1 bg-[#F7F7F8] flex items-center justify-center p-6">
+            <div className="max-w-md w-full bg-white rounded-2xl border border-[#E8E8EC] p-6 shadow-sm text-center space-y-4">
+              <h1 className="font-headline text-[19px] font-bold text-[#202024]">
+                D10 Admin · Sesión requerida
+              </h1>
+              <p className="font-body text-[13px] text-[#5E5E66]">
+                Inicia sesión con tu cuenta autorizada de superadministrador para acceder al panel operativo de Diezd10.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkspace('mobile');
+                    setMobileTab('perfil');
+                    setRegistrationGate({ open: true, reason: 'manual', mode: 'login' });
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#FF4D5A] text-white text-[13px] font-semibold hover:bg-[#BE1F23]"
+                >
+                  Iniciar sesión
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.location.pathname === '/admin') {
+                      window.history.replaceState(null, '', '/');
+                    }
+                    setWorkspace('mobile');
+                  }}
+                  className="px-4 py-2.5 rounded-xl border border-[#E8E8EC] text-[#202024] text-[13px] font-semibold"
+                >
+                  Volver a App
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : adminCheckStatus === 'checking' || adminCheckStatus === 'idle' ? (
+          <div className="flex-1 bg-[#F7F7F8] flex flex-col items-center justify-center p-6 gap-3">
+            <span className="w-8 h-8 rounded-full border-2 border-[#E4E4E7] border-t-[#FF4D5A] animate-spin" />
+            <p className="font-body text-[13.5px] text-[#5E5E66]">
+              Verificando permisos de superadministrador…
+            </p>
+          </div>
+        ) : !isVerifiedSuperAdmin ? (
+          <div className="flex-1 bg-[#F7F7F8] flex items-center justify-center p-6">
+            <div className="max-w-md w-full bg-white rounded-2xl border border-[#FECACA] p-6 shadow-sm text-center space-y-4">
+              <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#BE1F23]">
+                HTTP 403 · Acceso restringido
+              </p>
+              <h1 className="font-headline text-[19px] font-bold text-[#202024]">
+                Sin permisos de Superadministrador
+              </h1>
+              <p className="font-body text-[13px] text-[#5E5E66]">
+                Tu sesión actual no pertenece a <code>private.d10_superadmins</code> ni a la lista autorizada en el Gateway.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.location.pathname === '/admin') {
+                    window.history.replaceState(null, '', '/');
+                  }
+                  setWorkspace('mobile');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#121214] text-white text-[13px] font-semibold"
+              >
+                Volver a App Diezd10
+              </button>
+            </div>
+          </div>
+        ) : (
+          <Suspense fallback={<LazyFallback />}>
+            <AdminDashboard
+              onBackToApp={() => {
+                if (window.location.pathname === '/admin') {
+                  window.history.replaceState(null, '', '/');
+                }
+                setWorkspace('mobile');
+              }}
+            />
+          </Suspense>
+        )
       )}
     </div>
   );

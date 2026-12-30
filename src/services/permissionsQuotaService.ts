@@ -31,6 +31,7 @@ export interface QuotaLimits {
   maxCampaignContactsPerMonth: number;
   maxCommercialRepliesPerMonth: number;
   finalVideoRetentionMonths: number;
+  finalVideoRetentionDays?: number;
 }
 
 export interface QuotaConsumption {
@@ -135,6 +136,14 @@ export function computeVoiceoverOriginalsCap(originalVideosLimit: number, isFree
   return Math.floor(originalVideosLimit * 0.3);
 }
 
+export function formatRetentionLabel(limits: Pick<QuotaLimits, 'finalVideoRetentionMonths' | 'finalVideoRetentionDays'>): string {
+  if (typeof limits.finalVideoRetentionDays === 'number' && limits.finalVideoRetentionDays > 0 && limits.finalVideoRetentionDays < 30) {
+    return `${limits.finalVideoRetentionDays} días`;
+  }
+  const months = Math.max(1, limits.finalVideoRetentionMonths || 6);
+  return months === 1 ? '1 mes' : `${months} meses`;
+}
+
 export const PLAN_LIMITS_BY_TIER: Record<PlanTier, QuotaLimits> = {
   free: {
     maxOriginalVideosPerMonth: 2,
@@ -149,7 +158,8 @@ export const PLAN_LIMITS_BY_TIER: Record<PlanTier, QuotaLimits> = {
     maxContacts: 0,
     maxCampaignContactsPerMonth: 0,
     maxCommercialRepliesPerMonth: 0,
-    finalVideoRetentionMonths: 1,
+    finalVideoRetentionMonths: 0,
+    finalVideoRetentionDays: 7,
   },
   essential: {
     maxOriginalVideosPerMonth: 8,
@@ -164,7 +174,8 @@ export const PLAN_LIMITS_BY_TIER: Record<PlanTier, QuotaLimits> = {
     maxContacts: 0,
     maxCampaignContactsPerMonth: 0,
     maxCommercialRepliesPerMonth: 0,
-    finalVideoRetentionMonths: 3,
+    finalVideoRetentionMonths: 6,
+    finalVideoRetentionDays: 180,
   },
   business: {
     maxOriginalVideosPerMonth: 16,
@@ -180,6 +191,7 @@ export const PLAN_LIMITS_BY_TIER: Record<PlanTier, QuotaLimits> = {
     maxCampaignContactsPerMonth: 0,
     maxCommercialRepliesPerMonth: 0,
     finalVideoRetentionMonths: 6,
+    finalVideoRetentionDays: 180,
   },
   growth: {
     maxOriginalVideosPerMonth: 24,
@@ -195,6 +207,7 @@ export const PLAN_LIMITS_BY_TIER: Record<PlanTier, QuotaLimits> = {
     maxCampaignContactsPerMonth: 500,
     maxCommercialRepliesPerMonth: 1500,
     finalVideoRetentionMonths: 6,
+    finalVideoRetentionDays: 180,
   },
   personal_premium: {
     maxOriginalVideosPerMonth: 24,
@@ -210,6 +223,7 @@ export const PLAN_LIMITS_BY_TIER: Record<PlanTier, QuotaLimits> = {
     maxCampaignContactsPerMonth: 500,
     maxCommercialRepliesPerMonth: 1500,
     finalVideoRetentionMonths: 6,
+    finalVideoRetentionDays: 180,
   },
 };
 
@@ -217,54 +231,54 @@ export const PLAN_COMPARISON_CATALOG: PlanComparisonRow[] = [
   {
     tier: 'free',
     name: 'Personal Free / Business Free',
-    contextScope: 'Fase 1 · Espacio personal o entrada comercial',
+    contextScope: 'Espacio personal o entrada comercial',
     monthlyPriceLabel: '$0 MXN / mes',
     monthlyPriceMxn: 0,
-    phaseLabel: 'Fase 1',
+    phaseLabel: 'Plan inicial',
     highlights: [
       '2 videos originales al mes (máx. 60 s c/u · 2 min totales)',
-      '2 piezas procesadas y 2 guiones en D10 Speech al mes',
-      'Sin generación de voz en off (teleprompter y SRT disponibles)',
+      '2 piezas procesadas (subtítulos ES quemados + copy), 2 guiones en D10 Speech y retención de 7 días',
+      'Sin generación de voz en off ni traducción EN (teleprompter y SRT disponibles)',
       'Acceso a asistentes privados compartidos si el propietario te autoriza',
     ],
   },
   {
     tier: 'essential',
     name: 'Essential',
-    contextScope: 'Fase 1 · Creadores y comercios iniciales',
+    contextScope: 'Creadores y comercios iniciales',
     monthlyPriceLabel: '$350 MXN / mes',
     monthlyPriceMxn: 350,
-    phaseLabel: 'Fase 1',
+    phaseLabel: 'Creador / PyME',
     badgeText: 'Inicio recomendado',
     highlights: [
       '8 videos originales (20 min totales/mes), 16 piezas procesadas y 16 guiones',
-      'Hasta 2 originales con voz en off al mes (tope 30% de originales)',
+      'Hasta 2 originales con voz en off/mes (tope 30%), traducción/subtítulos EN, logo PNG, portada y 6 meses de retención',
       'Resultados personales y comerciales según contexto activo',
     ],
   },
   {
     tier: 'business',
     name: 'Business',
-    contextScope: 'Fase 2 · Operación comercial audiovisual',
+    contextScope: 'Operación comercial audiovisual',
     monthlyPriceLabel: '$600 MXN / mes',
     monthlyPriceMxn: 600,
-    phaseLabel: 'Fase 2',
+    phaseLabel: 'Comercial',
     highlights: [
       '16 videos originales (45 min totales/mes), 32 procesadas y 32 guiones',
-      'Hasta 4 originales con voz en off al mes (tope 30%)',
+      'Hasta 4 originales con voz en off/mes (tope 30%), traducción EN, branding completo y 6 meses de retención',
       'Multiperfil, delegación por roles (Propietario / Publicador / Lector) y Evidencias',
     ],
   },
   {
     tier: 'growth',
     name: 'Growth',
-    contextScope: 'Fase 2 · Organización y asistente omnicanal',
+    contextScope: 'Organización y asistente omnicanal',
     monthlyPriceLabel: '$3,200 MXN / mes',
     monthlyPriceMxn: 3200,
-    phaseLabel: 'Fase 2',
+    phaseLabel: 'Completo',
     badgeText: 'Completo comercial',
     highlights: [
-      '24 videos originales (90 min totales/mes), 48 procesadas, 60 guiones y 7 voz en off',
+      '24 videos originales (90 min totales/mes), 48 procesadas, 60 guiones y 7 voz en off (30%)',
       'Conocimiento privado con 200 consultas internas/mes (ampliables) y 6 meses de retención',
       'Asistente WhatsApp + Web: 2,000 contactos, 500 de campaña/mes y 1,500 respuestas/mes',
     ],
@@ -272,13 +286,13 @@ export const PLAN_COMPARISON_CATALOG: PlanComparisonRow[] = [
   {
     tier: 'personal_premium',
     name: 'Personal Premium',
-    contextScope: 'Fase 2 · Espacio personal (paridad exacta con Growth)',
+    contextScope: 'Espacio personal (paridad exacta 1:1 con Growth)',
     monthlyPriceLabel: '$3,200 MXN / mes',
     monthlyPriceMxn: 3200,
-    phaseLabel: 'Fase 2',
+    phaseLabel: 'Personal Pro',
     highlights: [
-      'Exacta paridad de capacidades y cuotas con Growth sin requerir organización comercial',
-      '24 videos originales (90 min totales/mes), 48 procesadas, 60 guiones y 7 voz en off',
+      'Exacta paridad 1:1 de capacidades y cuotas con Growth sin requerir organización comercial',
+      '24 videos originales (90 min totales/mes), 48 procesadas, 60 guiones, 7 voz en off y 6 meses de retención',
       'Administración de asistentes privados, conocimiento privado y resultados personales',
     ],
   },
@@ -445,7 +459,7 @@ export function getEffectiveEntitlements(params: {
   const launchPhase: LaunchPhase = demoEnabled
     ? 'block_02_commercial_preview'
     : params.launchPhase || 'block_02_commercial_preview';
-  const voiceoverServiceEnabled = params.voiceoverServiceEnabled ?? false;
+  const voiceoverServiceEnabled = params.voiceoverServiceEnabled ?? (plan !== 'free');
 
   const limits = PLAN_LIMITS_BY_TIER[plan];
   const consumption = loadSpaceConsumption(params.context.spaceId);
@@ -469,7 +483,7 @@ export function getEffectiveEntitlements(params: {
     voiceoverUnavailableReason = 'Disponible en planes Essential, Business, Growth o Personal Premium.';
   } else if (!voiceoverServiceEnabled) {
     voiceoverUnavailableReason =
-      'Síntesis remota de voz pendiente de backend (máx. 30% de originales mensuales en este plan).';
+      'Síntesis de voz desactivada en la configuración del servidor (máx. 30% de originales mensuales en este plan).';
   }
 
   const hasKnowledgeAndBot = plan === 'growth' || plan === 'personal_premium';

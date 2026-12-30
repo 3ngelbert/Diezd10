@@ -6,6 +6,7 @@ import {
 import {
   canPerformAction,
   consumeQuota,
+  formatRetentionLabel,
   PermissionsResolution,
 } from '../../services/permissionsQuotaService';
 import {
@@ -273,7 +274,7 @@ export const BusinessVideosView: React.FC<BusinessVideosViewProps> = ({
             {permissions.limits.maxOriginalVideosPerMonth} · Piezas procesadas:{' '}
             {permissions.consumption.processedPiecesCount}/
             {permissions.limits.maxProcessedPiecesPerMonth} · Retención:{' '}
-            {permissions.limits.finalVideoRetentionMonths} mes(es)
+            {formatRetentionLabel(permissions.limits)}
           </p>
         </div>
 

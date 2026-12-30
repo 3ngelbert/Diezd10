@@ -1,11 +1,35 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AdminModerationItem,
   D10_IMAGES,
   INITIAL_MODERATION_QUEUE,
 } from '../../data/diezd10Data';
+import {
+  AdminBusinessRow,
+  AdminContentRow,
+  AdminJobRow,
+  AdminKnowledgeSourceRow,
+  AdminOverviewPayload,
+  AdminPlaceRow,
+  AdminPlanRow,
+  AdminUserRow,
+  getAdminBusinesses,
+  getAdminContent,
+  getAdminJobs,
+  getAdminKnowledge,
+  getAdminOverview,
+  getAdminPlaces,
+  getAdminPlans,
+  getAdminUsers,
+  ingestAdminKnowledge,
+  reviewAdminContent,
+} from '../../services/adminApiService';
 import { SmartImage } from '../SmartImage';
 import { AdminShortsImportPanel } from './AdminShortsImportPanel';
+
+interface AdminDashboardProps {
+  onBackToApp?: () => void;
+}
 
 const AI_CONSUMPTION_DATA = [
   { name: 'Asistente Diezd10', ops: '18,420 ops', cost: '$8,940 MXN', delta: '+18%', pctCost: 92, pctOps: 95 },
@@ -78,7 +102,7 @@ const RECENT_EVENTS = [
   { event: 'Error de procesamiento', actor: '@guiagto', service: 'Infraestructura', region: 'Ciudad de México', date: 'Ayer, 17:12', status: 'Fallido', tone: 'red', action: 'Inspeccionar', modal: 'Inspeccionar error' },
 ];
 
-export const AdminDashboard: React.FC = () => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
@@ -86,7 +110,9 @@ export const AdminDashboard: React.FC = () => {
   const [period, setPeriod] = useState('Últimos 30 días');
   const [regionFilter, setRegionFilter] = useState('Todas las regiones');
   const [finPeriod, setFinPeriod] = useState('Últimos 6 meses');
-  const [adminSection, setAdminSection] = useState<'resumen' | 'importacion'>('resumen');
+  const [adminSection, setAdminSection] = useState<
+    'resumen' | 'importacion' | 'contenido' | 'entidades' | 'conocimiento'
+  >('resumen');
   const [subView, setSubView] = useState<'general' | 'plan'>('general');
   const [aiMode, setAiMode] = useState<'cost' | 'ops'>('cost');
   const [coverageLayer, setCoverageLayer] = useState('Perfiles registrados');
@@ -98,6 +124,111 @@ export const AdminDashboard: React.FC = () => {
   );
   const [auditToast, setAuditToast] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  // Live Superadmin Data State
+  const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
+  const [liveUsers, setLiveUsers] = useState<AdminUserRow[]>([]);
+  const [liveBusinesses, setLiveBusinesses] = useState<AdminBusinessRow[]>([]);
+  const [livePlaces, setLivePlaces] = useState<AdminPlaceRow[]>([]);
+  const [liveContent, setLiveContent] = useState<AdminContentRow[]>([]);
+  const [liveKnowledge, setLiveKnowledge] = useState<AdminKnowledgeSourceRow[]>([]);
+  const [livePlans, setLivePlans] = useState<AdminPlanRow[]>([]);
+  const [liveJobs, setLiveJobs] = useState<AdminJobRow[]>([]);
+  const [liveState, setLiveState] = useState<'loading' | 'live' | 'env-pending'>('loading');
+  const [ragTitle, setRagTitle] = useState('');
+  const [ragChunksText, setRagChunksText] = useState('');
+  const [ragIngestBusy, setRagIngestBusy] = useState(false);
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+
+  const loadAdminTelemetry = useCallback(async () => {
+    setLiveState('loading');
+    const [ov, us, bz, pl, ct, kn, pn, jb] = await Promise.all([
+      getAdminOverview(),
+      getAdminUsers(searchQuery),
+      getAdminBusinesses(),
+      getAdminPlaces(searchQuery),
+      getAdminContent(),
+      getAdminKnowledge(),
+      getAdminPlans(),
+      getAdminJobs(),
+    ]);
+
+    if (ov.ok && ov.data) {
+      setOverview(ov.data);
+      setLiveState('live');
+    } else {
+      setLiveState('env-pending');
+    }
+    if (us.ok && us.data) setLiveUsers(us.data.users || []);
+    if (bz.ok && bz.data) setLiveBusinesses(bz.data.businesses || []);
+    if (pl.ok && pl.data) setLivePlaces(pl.data.places || []);
+    if (ct.ok && ct.data) setLiveContent(ct.data.content || []);
+    if (kn.ok && kn.data) setLiveKnowledge(kn.data.sources || []);
+    if (pn.ok && pn.data) setLivePlans(pn.data.plans || []);
+    if (jb.ok && jb.data) setLiveJobs(jb.data.jobs || []);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadAdminTelemetry();
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [loadAdminTelemetry]);
+
+  const handleLiveReviewContent = async (
+    contentId: string,
+    decision: 'approve' | 'publish' | 'reject' | 'draft'
+  ) => {
+    setReviewBusyId(contentId);
+    const res = await reviewAdminContent(contentId, decision);
+    setReviewBusyId(null);
+    if (!res.ok || !res.data) {
+      setAuditToast(res.error?.message || 'Error actualizando contenido en Supabase.');
+      window.setTimeout(() => setAuditToast(null), 3500);
+      return;
+    }
+    setLiveContent((prev) =>
+      prev.map((row) =>
+        row.id === contentId
+          ? { ...row, status: res.data!.status, visibility: res.data!.visibility }
+          : row
+      )
+    );
+    setAuditToast(`Contenido actualizado a "${res.data.status}" (${res.data.visibility}).`);
+    window.setTimeout(() => setAuditToast(null), 3200);
+    void loadAdminTelemetry();
+  };
+
+  const handleIngestRag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const chunks = ragChunksText
+      .split(/\n{2,}|\r?\n/)
+      .map((c) => c.trim())
+      .filter((c) => c.length >= 10);
+    if (!ragTitle.trim() || chunks.length === 0) {
+      setAuditToast('Ingresa un título y al menos un fragmento válido (mín. 10 caracteres).');
+      window.setTimeout(() => setAuditToast(null), 3200);
+      return;
+    }
+    setRagIngestBusy(true);
+    const res = await ingestAdminKnowledge({
+      sourceId: crypto.randomUUID(),
+      title: ragTitle.trim(),
+      chunks,
+      activate: true,
+    });
+    setRagIngestBusy(false);
+    if (!res.ok || !res.data) {
+      setAuditToast(res.error?.message || 'No se pudo indexar el conocimiento RAG.');
+      window.setTimeout(() => setAuditToast(null), 3500);
+      return;
+    }
+    setRagTitle('');
+    setRagChunksText('');
+    setAuditToast(`Conocimiento indexado (${res.data.chunksStored} fragmentos).`);
+    window.setTimeout(() => setAuditToast(null), 3500);
+    void loadAdminTelemetry();
+  };
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -277,7 +408,10 @@ export const AdminDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (group.key === 'moderacion') setModerationOpen(true);
+                      if (group.key === 'contenido') setAdminSection('contenido');
+                      else if (group.key === 'usuarios' || group.key === 'org' || group.key === 'perfiles') {
+                        setAdminSection('entidades');
+                      } else if (group.key === 'moderacion') setAdminSection('contenido');
                       else {
                         setAdminSection('resumen');
                         toggleSubmenu(group.key);
@@ -334,11 +468,17 @@ export const AdminDashboard: React.FC = () => {
               </p>
             )}
             <div className="space-y-0.5">
-              {['Speech', 'Me encanta', 'Documentos', 'Asistentes'].map((label) => (
+              {['Conocimiento RAG', 'Speech', 'Documentos', 'Asistentes'].map((label) => (
                 <button
                   key={label}
                   type="button"
-                  onClick={() => setModalAction(`Módulo IA: ${label}`)}
+                  onClick={() => {
+                    if (label === 'Conocimiento RAG' || label === 'Documentos') {
+                      setAdminSection('conocimiento');
+                    } else {
+                      setModalAction(`Módulo IA: ${label}`);
+                    }
+                  }}
                   className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium text-white/75 hover:text-white hover:bg-[#1B1B1F]"
                 >
                   <span className="flex items-center gap-3 min-w-0">
@@ -416,36 +556,51 @@ export const AdminDashboard: React.FC = () => {
                 <line x1="4" x2="20" y1="18" y2="18" />
               </svg>
             </button>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-[18px] font-bold tracking-tight text-[#202024]">
                 {adminSection === 'importacion'
                   ? 'Importación y revisión editorial'
-                  : 'Panel de administración'}
+                  : adminSection === 'contenido'
+                    ? 'Moderación y publicación'
+                    : adminSection === 'entidades'
+                      ? 'Directorio real (Supabase)'
+                      : adminSection === 'conocimiento'
+                        ? 'RAG y cola de trabajos'
+                        : 'Panel de administración'}
               </h1>
-              <div className="flex items-center gap-1 bg-[#F7F7F8] p-0.5 rounded-lg border border-[#E8E8EC]">
-                <button
-                  type="button"
-                  onClick={() => setAdminSection('resumen')}
-                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors ${
-                    adminSection === 'resumen'
-                      ? 'bg-white text-[#202024] shadow-sm'
-                      : 'text-[#72727A]'
-                  }`}
-                >
-                  Resumen
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdminSection('importacion')}
-                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors ${
-                    adminSection === 'importacion'
-                      ? 'bg-[#FF4D5A] text-white shadow-sm'
-                      : 'text-[#72727A]'
-                  }`}
-                >
-                  Importación Shorts
-                </button>
+              <div className="flex flex-wrap items-center gap-1 bg-[#F7F7F8] p-0.5 rounded-lg border border-[#E8E8EC]">
+                {(
+                  [
+                    { id: 'resumen', label: 'Resumen' },
+                    { id: 'importacion', label: 'Importación Shorts' },
+                    { id: 'contenido', label: `Contenido (${liveContent.length})` },
+                    { id: 'entidades', label: `Directorio (${liveUsers.length + livePlaces.length})` },
+                    { id: 'conocimiento', label: `RAG & Jobs (${liveKnowledge.length})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setAdminSection(tab.id)}
+                    className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors ${
+                      adminSection === tab.id
+                        ? 'bg-[#FF4D5A] text-white shadow-sm'
+                        : 'text-[#72727A] hover:text-[#202024]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
+              {onBackToApp && (
+                <button
+                  type="button"
+                  onClick={onBackToApp}
+                  className="px-3 py-1 rounded-lg border border-[#E8E8EC] bg-white text-[11.5px] font-semibold text-[#202024] hover:border-[#FF4D5A]"
+                >
+                  Volver a App
+                </button>
+              )}
             </div>
           </div>
 
@@ -557,7 +712,6 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* Main Dashboard Content */}
         <main id="admin-resumen" className="flex-1 px-6 py-5">
           {adminSection === 'importacion' ? (
             <div className="max-w-[1400px] mx-auto">
@@ -568,6 +722,303 @@ export const AdminDashboard: React.FC = () => {
                 }}
               />
             </div>
+          ) : adminSection === 'contenido' ? (
+            <div className="max-w-[1400px] mx-auto bg-white rounded-[16px] p-6 border border-[#E8E8EC] shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[17px] font-bold text-[#202024]">
+                    Contenido en Supabase ({liveContent.length})
+                  </h2>
+                  <p className="text-[12.5px] text-[#72727A]">
+                    Revisa, aprueba, publica o rechaza piezas directamente en <code>content_items</code>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadAdminTelemetry()}
+                  className="px-3 py-1.5 rounded-lg border border-[#E8E8EC] bg-[#F7F7F8] text-[12px] font-semibold"
+                >
+                  Recargar
+                </button>
+              </div>
+              {liveContent.length === 0 ? (
+                <p className="text-[13px] text-[#72727A]">
+                  {liveState === 'env-pending'
+                    ? 'Pendiente env: conecta Gateway con credenciales Superadmin y Service Role para listar contenido.'
+                    : 'No hay elementos registrados.'}
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="border-b border-[#E8E8EC] text-[11px] uppercase tracking-wider text-[#72727A]">
+                        <th className="py-2 pr-3">Título</th>
+                        <th className="py-2 px-3">Tipo</th>
+                        <th className="py-2 px-3">Estado</th>
+                        <th className="py-2 px-3">Visibilidad</th>
+                        <th className="py-2 px-3">Derechos</th>
+                        <th className="py-2 pl-3 text-right">Revisión</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E8E8EC]">
+                      {liveContent.map((row) => (
+                        <tr key={row.id} className="hover:bg-[#F7F7F8]/60">
+                          <td className="py-2.5 pr-3 font-semibold text-[#202024]">{row.title}</td>
+                          <td className="py-2.5 px-3 text-[#72727A]">{row.kind}</td>
+                          <td className="py-2.5 px-3 font-mono text-[11px]">{row.status}</td>
+                          <td className="py-2.5 px-3 font-mono text-[11px]">{row.visibility}</td>
+                          <td className="py-2.5 px-3 font-mono text-[11px]">{row.rights_status}</td>
+                          <td className="py-2.5 pl-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === row.id}
+                              onClick={() => void handleLiveReviewContent(row.id, 'approve')}
+                              className="px-2.5 py-1 rounded bg-[#EAF7F0] text-[#065F46] font-semibold disabled:opacity-40"
+                            >
+                              Aprobar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === row.id}
+                              onClick={() => void handleLiveReviewContent(row.id, 'publish')}
+                              className="px-2.5 py-1 rounded bg-[#24965B] text-white font-semibold disabled:opacity-40"
+                            >
+                              Publicar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === row.id}
+                              onClick={() => void handleLiveReviewContent(row.id, 'draft')}
+                              className="px-2.5 py-1 rounded bg-[#F7F7F8] border border-[#E8E8EC] text-[#202024] font-semibold disabled:opacity-40"
+                            >
+                              Borrador
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === row.id}
+                              onClick={() => void handleLiveReviewContent(row.id, 'reject')}
+                              className="px-2.5 py-1 rounded bg-[#FEF2F2] text-[#991B1B] font-semibold disabled:opacity-40"
+                            >
+                              Rechazar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : adminSection === 'entidades' ? (
+            <div className="max-w-[1400px] mx-auto space-y-5">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                <section className="bg-white rounded-[16px] p-5 border border-[#E8E8EC] shadow-sm space-y-3">
+                  <h2 className="text-[16px] font-bold text-[#202024]">
+                    Usuarios ({liveUsers.length})
+                  </h2>
+                  <div className="overflow-x-auto max-h-80">
+                    <table className="w-full text-left text-[12px]">
+                      <thead>
+                        <tr className="border-b border-[#E8E8EC] text-[#72727A]">
+                          <th className="py-1.5 pr-2">Nombre / Usuario</th>
+                          <th className="py-1.5 px-2">WhatsApp</th>
+                          <th className="py-1.5 pl-2">Correo</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E8E8EC]">
+                        {liveUsers.map((u) => (
+                          <tr key={u.id}>
+                            <td className="py-2 pr-2 font-medium">
+                              {u.full_name || 'Sin nombre'}{' '}
+                              {u.username ? <span className="text-[#72727A]">@{u.username}</span> : null}
+                            </td>
+                            <td className="py-2 px-2 font-mono text-[11px]">
+                              {u.whatsapp_verified_at ? 'Verificado' : 'Pendiente'}
+                            </td>
+                            <td className="py-2 pl-2 text-[#72727A]">{u.email || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="bg-white rounded-[16px] p-5 border border-[#E8E8EC] shadow-sm space-y-3">
+                  <h2 className="text-[16px] font-bold text-[#202024]">
+                    Negocios y Planes ({liveBusinesses.length})
+                  </h2>
+                  <div className="overflow-x-auto max-h-80">
+                    <table className="w-full text-left text-[12px]">
+                      <thead>
+                        <tr className="border-b border-[#E8E8EC] text-[#72727A]">
+                          <th className="py-1.5 pr-2">Organización</th>
+                          <th className="py-1.5 px-2">Tipo</th>
+                          <th className="py-1.5 px-2">Plan</th>
+                          <th className="py-1.5 pl-2">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E8E8EC]">
+                        {liveBusinesses.map((b) => (
+                          <tr key={b.id}>
+                            <td className="py-2 pr-2 font-medium">{b.name}</td>
+                            <td className="py-2 px-2 text-[#72727A]">{b.tenant_kind}</td>
+                            <td className="py-2 px-2 font-mono text-[11px]">{b.plan_code || 'free'}</td>
+                            <td className="py-2 pl-2 font-mono text-[11px]">{b.subscription_status || b.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                <section className="bg-white rounded-[16px] p-5 border border-[#E8E8EC] shadow-sm space-y-3">
+                  <h2 className="text-[16px] font-bold text-[#202024]">
+                    Lugares registrados ({livePlaces.length})
+                  </h2>
+                  <div className="overflow-x-auto max-h-72">
+                    <table className="w-full text-left text-[12px]">
+                      <thead>
+                        <tr className="border-b border-[#E8E8EC] text-[#72727A]">
+                          <th className="py-1.5 pr-2">Nombre</th>
+                          <th className="py-1.5 px-2">Ciudad</th>
+                          <th className="py-1.5 px-2">Categoría</th>
+                          <th className="py-1.5 pl-2">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E8E8EC]">
+                        {livePlaces.map((p) => (
+                          <tr key={p.id}>
+                            <td className="py-2 pr-2 font-medium">{p.name}</td>
+                            <td className="py-2 px-2 text-[#72727A]">{p.city || '—'}</td>
+                            <td className="py-2 px-2 text-[#72727A]">{p.category || '—'}</td>
+                            <td className="py-2 pl-2 font-mono text-[11px]">{p.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="bg-white rounded-[16px] p-5 border border-[#E8E8EC] shadow-sm space-y-3">
+                  <h2 className="text-[16px] font-bold text-[#202024]">
+                    Catálogo comercial de planes ({livePlans.length})
+                  </h2>
+                  <div className="overflow-x-auto max-h-72">
+                    <table className="w-full text-left text-[12px]">
+                      <thead>
+                        <tr className="border-b border-[#E8E8EC] text-[#72727A]">
+                          <th className="py-1.5 pr-2">Plan</th>
+                          <th className="py-1.5 px-2">Originales</th>
+                          <th className="py-1.5 px-2">Voiceover</th>
+                          <th className="py-1.5 pl-2">Retención</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E8E8EC]">
+                        {livePlans.map((pl) => (
+                          <tr key={pl.code}>
+                            <td className="py-2 pr-2 font-semibold">{pl.name}</td>
+                            <td className="py-2 px-2 tabular-nums">{pl.max_original_videos_per_month ?? '—'}</td>
+                            <td className="py-2 px-2 tabular-nums">{pl.max_voiceover_originals_per_month ?? '—'}</td>
+                            <td className="py-2 pl-2 tabular-nums">{pl.retention_days ?? '—'} d</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            </div>
+          ) : adminSection === 'conocimiento' ? (
+            <div className="max-w-[1400px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-5">
+              <section className="xl:col-span-6 bg-white rounded-[16px] p-6 border border-[#E8E8EC] shadow-sm space-y-4">
+                <div>
+                  <h2 className="text-[16px] font-bold text-[#202024]">
+                    Indexar conocimiento público RAG Diezd10
+                  </h2>
+                  <p className="text-[12.5px] text-[#72727A]">
+                    Ingesta chunks hacia <code>POST /api/admin/knowledge/ingest</code> con embeddings OpenAI (1536 dims).
+                  </p>
+                </div>
+                <form onSubmit={handleIngestRag} className="space-y-3">
+                  <label className="block text-[12px] font-semibold text-[#202024]">
+                    Título de fuente
+                    <input
+                      type="text"
+                      required
+                      value={ragTitle}
+                      onChange={(e) => setRagTitle(e.target.value)}
+                      placeholder="Ej. Guía oficial de accesibilidad Centro Guanajuato 2026"
+                      className="mt-1 w-full rounded-xl border border-[#E8E8EC] bg-[#F7F7F8] px-3 py-2 text-[13px]"
+                    />
+                  </label>
+                  <label className="block text-[12px] font-semibold text-[#202024]">
+                    Fragmentos (separados por línea en blanco)
+                    <textarea
+                      rows={6}
+                      required
+                      value={ragChunksText}
+                      onChange={(e) => setRagChunksText(e.target.value)}
+                      placeholder="Pega párrafos informativos de accesibilidad, horarios, rutas o lugares."
+                      className="mt-1 w-full rounded-xl border border-[#E8E8EC] bg-[#F7F7F8] px-3 py-2 text-[13px]"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={ragIngestBusy}
+                    className="px-4 py-2.5 rounded-xl bg-[#FF4D5A] hover:bg-[#BE1F23] disabled:opacity-50 text-white text-[13px] font-semibold"
+                  >
+                    {ragIngestBusy ? 'Indexando…' : 'Indexar en base vectorial'}
+                  </button>
+                </form>
+
+                <div className="pt-3 border-t border-[#E8E8EC] space-y-2">
+                  <h3 className="text-[14px] font-bold text-[#202024]">
+                    Fuentes indexadas ({liveKnowledge.length})
+                  </h3>
+                  {liveKnowledge.map((src) => (
+                    <div
+                      key={src.id}
+                      className="p-2.5 rounded-xl bg-[#F7F7F8] border border-[#E8E8EC] flex items-center justify-between text-[12px]"
+                    >
+                      <span className="font-medium text-[#202024]">{src.title}</span>
+                      <span className="font-mono text-[11px] text-[#72727A]">
+                        {src.status} {typeof src.chunk_count === 'number' ? `· ${src.chunk_count} chunks` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="xl:col-span-6 bg-white rounded-[16px] p-6 border border-[#E8E8EC] shadow-sm space-y-3">
+                <h2 className="text-[16px] font-bold text-[#202024]">
+                  Cola de trabajos privados ({liveJobs.length})
+                </h2>
+                <div className="overflow-x-auto max-h-[460px]">
+                  <table className="w-full text-left text-[12px]">
+                    <thead>
+                      <tr className="border-b border-[#E8E8EC] text-[#72727A]">
+                        <th className="py-1.5 pr-2">Acción</th>
+                        <th className="py-1.5 px-2">Estado</th>
+                        <th className="py-1.5 pl-2">Error / Detalle</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E8E8EC]">
+                      {liveJobs.map((job) => (
+                        <tr key={job.id}>
+                          <td className="py-2 pr-2 font-mono text-[11px]">{job.action}</td>
+                          <td className="py-2 px-2 font-semibold">{job.status}</td>
+                          <td className="py-2 pl-2 text-[#72727A] truncate max-w-[240px]">
+                            {job.last_error || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
           ) : (
           <div className="max-w-[1400px] mx-auto flex flex-col gap-5">
             {/* 6 Executive KPI Cards */}
@@ -577,11 +1028,45 @@ export const AdminDashboard: React.FC = () => {
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4"
             >
               {[
-                { value: '12,480', label: 'Usuarios registrados', delta: '+12.5%', pts: '2,16 14,13 26,14 38,8 54,4', color: '#24965B' },
-                { value: '184', label: 'Suscripciones activas', delta: '+8.3%', pts: '2,15 16,14 28,11 42,9 54,5', color: '#24965B' },
-                { value: '1,256', label: 'Perfiles públicos', delta: '+15.2%', pts: '2,17 14,15 26,11 40,7 54,3', color: '#24965B' },
-                { value: '3,842', label: 'Contenido publicado', delta: '+18.4%', pts: '2,18 15,14 27,12 40,6 54,2', color: '#24965B' },
-                { value: '$86,400', unit: 'MXN', label: 'Ingresos recurrentes', delta: '+10.6%', pts: '2,16 14,12 28,13 40,7 54,4', color: '#FF4D5A' },
+                {
+                  value: overview ? overview.counts.users.toLocaleString('en-US') : 'Pendiente env',
+                  label: 'Usuarios registrados',
+                  delta: overview ? 'EN VIVO' : 'Sin conexión',
+                  pts: '2,16 14,13 26,14 38,8 54,4',
+                  color: '#24965B',
+                },
+                {
+                  value: overview ? overview.counts.businesses.toLocaleString('en-US') : 'Pendiente env',
+                  label: 'Organizaciones',
+                  delta: overview ? `${overview.counts.activePlans} planes` : 'Sin conexión',
+                  pts: '2,15 16,14 28,11 42,9 54,5',
+                  color: '#24965B',
+                },
+                {
+                  value: overview ? overview.counts.places.toLocaleString('en-US') : 'Pendiente env',
+                  label: 'Perfiles públicos',
+                  delta: overview ? 'EN VIVO' : 'Sin conexión',
+                  pts: '2,17 14,15 26,11 40,7 54,3',
+                  color: '#24965B',
+                },
+                {
+                  value: overview
+                    ? overview.counts.contentPublished.toLocaleString('en-US')
+                    : 'Pendiente env',
+                  label: 'Contenido publicado',
+                  delta: overview ? `${overview.counts.contentInReview} revisión` : 'Sin conexión',
+                  pts: '2,18 15,14 27,12 40,6 54,2',
+                  color: '#24965B',
+                },
+                {
+                  value: overview
+                    ? overview.counts.knowledgeChunks.toLocaleString('en-US')
+                    : 'Pendiente env',
+                  label: 'Chunks RAG activos',
+                  delta: overview ? `${overview.counts.knowledgeSources} fuentes` : 'Sin conexión',
+                  pts: '2,16 14,12 28,13 40,7 54,4',
+                  color: '#FF4D5A',
+                },
               ].map((kpi) => (
                 <article
                   key={kpi.label}
@@ -592,17 +1077,12 @@ export const AdminDashboard: React.FC = () => {
                       <span className="w-2.5 h-2.5 rounded-full bg-[#FF4D5A]" />
                     </span>
                     <span className="text-[10px] font-semibold text-[#9A9AA3] uppercase">
-                      DEMO
+                      {liveState === 'live' ? 'EN VIVO' : 'PENDIENTE ENV'}
                     </span>
                   </div>
                   <div>
-                    <p className="text-[24px] font-bold tracking-tight text-[#202024] tabular-nums leading-none">
-                      {kpi.value}{' '}
-                      {kpi.unit && (
-                        <span className="text-[12px] font-semibold text-[#72727A]">
-                          {kpi.unit}
-                        </span>
-                      )}
+                    <p className="text-[22px] font-bold tracking-tight text-[#202024] tabular-nums leading-none">
+                      {kpi.value}
                     </p>
                     <p className="text-[12.5px] text-[#72727A] mt-1.5">{kpi.label}</p>
                   </div>
@@ -628,16 +1108,22 @@ export const AdminDashboard: React.FC = () => {
                   <span className="w-9 h-9 rounded-full bg-[#FFE5E7] text-[#FF4D5A] flex items-center justify-center shrink-0">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#FF4D5A]" />
                   </span>
-                  <span className="text-[10px] font-semibold text-[#9A9AA3] uppercase">DEMO</span>
+                  <span className="text-[10px] font-semibold text-[#9A9AA3] uppercase">
+                    {liveState === 'live' ? 'EN VIVO' : 'PENDIENTE ENV'}
+                  </span>
                 </div>
                 <div>
-                  <p className="text-[28px] font-bold tracking-tight text-[#202024] tabular-nums leading-none">
-                    68%
+                  <p className="text-[22px] font-bold tracking-tight text-[#202024] tabular-nums leading-none">
+                    {overview
+                      ? `${overview.counts.jobsQueued} cola / ${overview.counts.jobsFailed} err`
+                      : 'Pendiente env'}
                   </p>
-                  <p className="text-[12.5px] text-[#72727A] mt-1.5">Margen operativo</p>
+                  <p className="text-[12.5px] text-[#72727A] mt-1.5">Cola de workers privados</p>
                 </div>
                 <p className="text-[11px] text-[#72727A] leading-snug">
-                  Ingresos menos costos operativos registrados
+                  {overview
+                    ? `${overview.counts.jobsRunning} ejecutando · ${overview.counts.jobsSucceeded} completados`
+                    : 'Sin telemetría en vivo hasta configurar Gateway + Supabase'}
                 </p>
               </article>
             </section>

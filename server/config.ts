@@ -105,6 +105,10 @@ export function getServiceReadiness(cfg = getServerConfig()) {
       groq: providers.groq,
       openrouter: providers.openrouter,
       openaiFallback: providers.openaiFallback,
+      openaiEmbeddings: providers.openaiEmbeddings,
+      ffmpegService: providers.ffmpegService,
+      stripeTest: providers.stripeTest,
+      n8nAdminImport: providers.n8nAdminImport,
     },
   };
 }

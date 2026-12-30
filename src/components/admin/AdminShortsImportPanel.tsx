@@ -1,4 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { PrivateAdminImport } from './PrivateAdminImport';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AdminContentRow,
+  createAdminImport,
+  getAdminContent,
+  reviewAdminContent,
+} from '../../services/adminApiService';
 import {
   AdminImportStatus,
   AdminShortsImportItem,
@@ -66,6 +73,23 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
   const [feedCheckState, setFeedCheckState] = useState<'loading' | 'ready' | 'unavailable'>(
     'loading'
   );
+  const [submittingBackend, setSubmittingBackend] = useState(false);
+  const [remoteContent, setRemoteContent] = useState<AdminContentRow[]>([]);
+  const [remoteContentStatus, setRemoteContentStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading'
+  );
+  const [reviewingContentId, setReviewingContentId] = useState<string | null>(null);
+
+  const loadRemoteContent = useCallback(async () => {
+    setRemoteContentStatus('loading');
+    const res = await getAdminContent();
+    if (res.ok && res.data) {
+      setRemoteContent(res.data.content || []);
+      setRemoteContentStatus('ready');
+    } else {
+      setRemoteContentStatus('error');
+    }
+  }, []);
 
   useEffect(() => {
     saveAdminImportQueue(queue);
@@ -82,14 +106,40 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
         setFeedCheckState('unavailable');
       }
     });
+    void loadRemoteContent();
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadRemoteContent]);
 
   const detectedPreviewId = useMemo(() => extractYouTubeVideoId(youtubeUrl), [youtubeUrl]);
 
-  const handleSubmitImport = (e: React.FormEvent) => {
+  const handleRemoteReview = async (
+    contentId: string,
+    decision: 'approve' | 'publish' | 'reject' | 'draft'
+  ) => {
+    setReviewingContentId(contentId);
+    const res = await reviewAdminContent(
+      contentId,
+      decision,
+      rejectReasonMap[contentId]?.trim() || undefined
+    );
+    setReviewingContentId(null);
+    if (!res.ok || !res.data) {
+      onAuditNotice(res.error?.message || 'No se pudo actualizar el estado en Supabase.');
+      return;
+    }
+    setRemoteContent((prev) =>
+      prev.map((row) =>
+        row.id === contentId
+          ? { ...row, status: res.data!.status, visibility: res.data!.visibility }
+          : row
+      )
+    );
+    onAuditNotice(`Contenido ${contentId.slice(0, 8)} actualizado a "${res.data.status}".`);
+  };
+
+  const handleSubmitImport = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     const created = createAdminImportDraft({
@@ -101,6 +151,15 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
       setFormError(created.message || 'No se pudo preparar la importación.');
       return;
     }
+
+    setSubmittingBackend(true);
+    const backendRes = await createAdminImport({
+      youtubeUrl: created.item.youtubeUrl,
+      city: created.item.city,
+      requestId: crypto.randomUUID(),
+    });
+    setSubmittingBackend(false);
+
     const alreadyInFeed = publishedFeedMap[created.item.youtubeId];
     const nextItem: AdminShortsImportItem = alreadyInFeed
       ? {
@@ -109,18 +168,29 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
           status: 'en_feed_real',
           pipelineStage: 'publicado',
         }
-      : created.item;
+      : {
+          ...created.item,
+          status: backendRes.ok ? 'pendiente_revision' : 'pendiente_backend',
+          pipelineStage: backendRes.ok ? 'revision_editorial' : created.item.pipelineStage,
+        };
 
     setQueue((prev) => [nextItem, ...prev]);
     setYoutubeUrl('');
     setAdditionalInstructions('');
     setEditingId(nextItem.id);
     setEditDraft(nextItem);
-    onAuditNotice(
-      alreadyInFeed
-        ? `Short ${nextItem.youtubeId} detectado en el feed real (${alreadyInFeed.title}) y agregado para revisión.`
-        : `Short ${nextItem.youtubeId} registrado en bandeja local en espera del webhook de n8n.`
-    );
+    if (backendRes.ok && backendRes.data) {
+      onAuditNotice(
+        `Short ${nextItem.youtubeId} enviado a cola de importación (${backendRes.data.jobId.slice(0, 8)} · ${backendRes.data.status}).`
+      );
+      void loadRemoteContent();
+    } else {
+      onAuditNotice(
+        backendRes.error?.message
+          ? `Guardado en bandeja local (${backendRes.error.message}).`
+          : `Short ${nextItem.youtubeId} registrado en bandeja local.`
+      );
+    }
   };
 
   const handleStartEdit = (item: AdminShortsImportItem) => {
@@ -231,34 +301,49 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Estado real de contratos */}
-      <div className="rounded-[16px] border border-[#FDE68A] bg-[#FFFBEB] p-4 flex flex-wrap items-start justify-between gap-3">
+      <PrivateAdminImport />
+      <div className="rounded-[16px] border border-[#E8E8EC] bg-white p-4 flex flex-wrap items-start justify-between gap-3 shadow-sm">
         <div className="space-y-1 max-w-3xl">
           <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[18px] text-[#92400E]" aria-hidden="true">
+            <span className="material-symbols-outlined text-[18px] text-[#24965B]" aria-hidden="true">
               hub
             </span>
-            <h2 className="text-[14px] font-bold text-[#92400E]">
-              Integración de ingesta automática (n8n + Gemini + Exa + Supabase)
+            <h2 className="text-[14px] font-bold text-[#202024]">
+              Ingesta automática (WF26 n8n + Groq + OpenRouter + Supabase)
             </h2>
           </div>
-          <p className="text-[12.5px] text-[#78350F] leading-relaxed">
-            El formulario y la bandeja editorial validan enlaces de YouTube Shorts, muestran vista previa real y verifican coincidencias contra el feed público actual (<code>GET /api/feed</code>). El disparo del flujo automático de n8n y la publicación directa en Supabase están preparados para conectarse cuando el Gateway exponga las rutas administrativas.
+          <p className="text-[12.5px] text-[#72727A] leading-relaxed">
+            Envía enlaces de YouTube Shorts a <code>POST /api/admin/imports</code>, valida coincidencias contra <code>GET /api/feed</code> y publica o rechaza piezas directamente en Supabase vía <code>POST /api/admin/content/:id/review</code>.
           </p>
         </div>
-        <span
-          className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 ${
-            feedCheckState === 'ready'
-              ? 'bg-[#EAF7F0] text-[#065F46]'
-              : 'bg-white border border-[#E8E8EC] text-[#72727A]'
-          }`}
-        >
-          {feedCheckState === 'ready'
-            ? `Feed real conectado (${Object.keys(publishedFeedMap).length} videos)`
-            : feedCheckState === 'loading'
-              ? 'Consultando /api/feed…'
-              : 'Feed real sin conexión'}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 ${
+              feedCheckState === 'ready'
+                ? 'bg-[#EAF7F0] text-[#065F46]'
+                : 'bg-white border border-[#E8E8EC] text-[#72727A]'
+            }`}
+          >
+            {feedCheckState === 'ready'
+              ? `Feed conectado (${Object.keys(publishedFeedMap).length})`
+              : feedCheckState === 'loading'
+                ? 'Consultando /api/feed…'
+                : 'Feed sin conexión'}
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 ${
+              remoteContentStatus === 'ready'
+                ? 'bg-[#EAF7F0] text-[#065F46]'
+                : 'bg-[#FFF0F1] text-[#BE1F23]'
+            }`}
+          >
+            {remoteContentStatus === 'ready'
+              ? `Supabase contenido (${remoteContent.length})`
+              : remoteContentStatus === 'loading'
+                ? 'Cargando /api/admin/content…'
+                : 'Pendiente env Admin'}
+          </span>
+        </div>
       </div>
 
       {/* Formulario de importación de YouTube Shorts */}
@@ -326,9 +411,10 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
 
             <button
               type="submit"
-              className="px-4 py-2.5 rounded-xl bg-[#FF4D5A] hover:bg-[#BE1F23] text-white text-[13px] font-semibold transition-colors"
+              disabled={submittingBackend}
+              className="px-4 py-2.5 rounded-xl bg-[#FF4D5A] hover:bg-[#BE1F23] disabled:opacity-50 text-white text-[13px] font-semibold transition-colors"
             >
-              Enviar a revisión e importación
+              {submittingBackend ? 'Enviando a Gateway…' : 'Enviar a revisión e importación'}
             </button>
           </div>
 
@@ -705,6 +791,90 @@ export const AdminShortsImportPanel: React.FC<AdminShortsImportPanelProps> = ({
                 </article>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* Contenido real en Supabase para revisión y publicación */}
+      <section
+        aria-label="Contenido real en Supabase"
+        className="bg-white rounded-[16px] p-6 border border-[#E8E8EC] shadow-sm space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[16px] font-bold text-[#202024]">
+              Catálogo editorial en Supabase ({remoteContent.length})
+            </h3>
+            <p className="text-[12.5px] text-[#72727A]">
+              Aprueba, publica al feed público, pasa a borrador o rechaza piezas directamente en base de datos.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadRemoteContent()}
+            className="px-3 py-1.5 rounded-lg border border-[#E8E8EC] bg-[#F7F7F8] text-[12px] font-semibold text-[#202024] hover:border-[#FF4D5A]"
+          >
+            Actualizar lista
+          </button>
+        </div>
+
+        {remoteContent.length === 0 ? (
+          <p className="text-[12.5px] text-[#72727A]">
+            {remoteContentStatus === 'error'
+              ? 'Sin acceso a /api/admin/content (requiere sesión Superadmin y variables de servidor activas).'
+              : 'No hay elementos en content_items todavía.'}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[12.5px]">
+              <thead>
+                <tr className="border-b border-[#E8E8EC] text-[11px] uppercase tracking-wider text-[#72727A]">
+                  <th className="py-2 pr-3">Título</th>
+                  <th className="py-2 px-3">Tipo</th>
+                  <th className="py-2 px-3">Estado</th>
+                  <th className="py-2 px-3">Visibilidad</th>
+                  <th className="py-2 px-3">Derechos</th>
+                  <th className="py-2 pl-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E8E8EC]">
+                {remoteContent.slice(0, 30).map((row) => (
+                  <tr key={row.id} className="hover:bg-[#F7F7F8]/60">
+                    <td className="py-2.5 pr-3 font-semibold text-[#202024]">{row.title}</td>
+                    <td className="py-2.5 px-3 text-[#72727A]">{row.kind}</td>
+                    <td className="py-2.5 px-3 font-mono text-[11px]">{row.status}</td>
+                    <td className="py-2.5 px-3 font-mono text-[11px]">{row.visibility}</td>
+                    <td className="py-2.5 px-3 font-mono text-[11px]">{row.rights_status}</td>
+                    <td className="py-2.5 pl-3 text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        type="button"
+                        disabled={reviewingContentId === row.id}
+                        onClick={() => void handleRemoteReview(row.id, 'approve')}
+                        className="px-2.5 py-1 rounded bg-[#EAF7F0] text-[#065F46] font-semibold hover:opacity-80 disabled:opacity-40"
+                      >
+                        Aprobar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reviewingContentId === row.id}
+                        onClick={() => void handleRemoteReview(row.id, 'publish')}
+                        className="px-2.5 py-1 rounded bg-[#24965B] text-white font-semibold hover:opacity-90 disabled:opacity-40"
+                      >
+                        Publicar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reviewingContentId === row.id}
+                        onClick={() => void handleRemoteReview(row.id, 'reject')}
+                        className="px-2.5 py-1 rounded bg-[#FEF2F2] text-[#991B1B] font-semibold hover:bg-[#FEE2E2] disabled:opacity-40"
+                      >
+                        Rechazar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>

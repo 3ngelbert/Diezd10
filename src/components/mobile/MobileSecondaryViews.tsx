@@ -1095,7 +1095,8 @@ interface UserProfileTabViewProps {
   onUpdateDemoPreview: (next: StudioDemoPreviewState) => void;
   onReplayVisualIntro: () => void;
   onOpenTutorial: () => void;
-  onSwitchWorkspace: (ws: 'mobile' | 'business') => void;
+  isSuperAdmin?: boolean;
+  onSwitchWorkspace: (ws: 'mobile' | 'business' | 'admin') => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -1154,6 +1155,7 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
   onUpdateDemoPreview,
   onReplayVisualIntro,
   onOpenTutorial,
+  isSuperAdmin = false,
   onSwitchWorkspace,
   onNotify,
 }) => {
@@ -2261,6 +2263,19 @@ export const UserProfileTabView: React.FC<UserProfileTabViewProps> = ({
             arrow_forward
           </span>
         </button>
+
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={() => onSwitchWorkspace('admin')}
+            className="w-full py-3 px-3.5 rounded-xl bg-[#BE1F23] text-white text-[13.5px] font-semibold flex items-center justify-between hover:bg-[#991B1B]"
+          >
+            <span>Abrir D10 Admin (Superadmin)</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              admin_panel_settings
+            </span>
+          </button>
+        )}
 
         {demoMode && (
         <div className="pt-2 border-t border-[#E4E4E7]">

@@ -99,7 +99,7 @@ export interface ServerSessionPayload {
   } | null;
 }
 
-export const FREE_VISITOR_CONTENT_LIMIT = 10;
+export const FREE_VISITOR_CONTENT_LIMIT = 3;
 
 const VISITOR_STORAGE_KEY = 'd10_visitor_auth_v2';
 const DEMO_WHATSAPP_RECEIVER = '524731000399';

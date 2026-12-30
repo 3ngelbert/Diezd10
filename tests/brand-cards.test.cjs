@@ -1,0 +1,80 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict');
+const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+const {spawn,spawnSync}=require('node:child_process'),{once}=require('node:events');
+const {parseBrandCards,coverKey,jpegDimensions,renderCommercialAssets}=require('../server/publish/brand-cards.cjs');
+const {createPrivateMedia}=require('../server/publish/b3-media.cjs');
+const {digest}=require('../server/publish/b3-stages.cjs');
+const variant=(fields={})=>({language:'es',logo:false,cover:false,endScreen:false,...fields});
+const title='Café Diezd10',cta='Conoce más en la ficha';
+const approved={es:{title,cta}};
+test('explicit confirmation and exact language-indexed copy; no hidden generated CTA',()=>{
+ const es=variant({cover:true,endScreen:true});
+ a.deepEqual(parseBrandCards([es],approved,true),approved);
+ a.throws(()=>parseBrandCards([es],approved,false),/BRAND_CONFIRMATION_REQUIRED/);
+ a.throws(()=>parseBrandCards([es],{es:{title,cta:''}},true),/BRAND_TEXT/);
+ a.throws(()=>parseBrandCards([variant({cover:true})],approved,true),/BRAND_UNUSED_CTA/);
+ a.throws(()=>parseBrandCards([variant()],approved,true),/BRAND_UNUSED_COPY/);
+ a.throws(()=>parseBrandCards([es],{es:{title,cta,approved:true}},true),/BRAND_FIELDS/);
+ a.throws(()=>parseBrandCards([es],{en:{title,cta}},true),/BRAND_FIELDS/);
+ const bilingual={...approved,en:{title:'Discover the city',cta:'See the local guide'}};
+ a.deepEqual(parseBrandCards([es,variant({language:'en',endScreen:true})],bilingual,true),bilingual);
+ a.throws(()=>parseBrandCards([es,es],approved,true),/BRAND_VARIANTS/);
+ a.throws(()=>parseBrandCards([es],{es:{title:'A\nB',cta}},true),/BRAND_TEXT/);
+ a.throws(()=>parseBrandCards([es],{es:{title:'A\u202eB',cta}},true),/BRAND_TEXT/);
+ a.throws(()=>parseBrandCards([es],{es:{title:'abcdefghijklm abcdefghijklm abcdefghijklm ab abcdefghijklm',cta}},true),/BRAND_TEXT/);
+ a.equal(parseBrandCards([variant({logo:true})],undefined,undefined),undefined);
+});
+test('private path derived from exact scope; malformed JPEG rejected',()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ a.equal(coverKey(id,id,id),'d10-media-processed/processed/'+id+'/'+id+'/'+id+'.jpg');
+ a.throws(()=>coverKey('../x',id,id),/COVER_KEY/);
+ a.throws(()=>jpegDimensions(Buffer.from('not a jpeg')),/COVER_FORMAT/);
+ a.throws(()=>jpegDimensions(Buffer.from([255,216,255,192,0,8,8,0,1,0,1,0,255,217])),/COVER_DIMENSIONS/);
+});
+test('no branding leaves base untouched; bad duration and missing confirmation fail before provider',async()=>{
+ const base={data:Buffer.from('fixture'),sha256:'hash'},media={brandCover:()=>a.fail('unexpected cover'),brandVideo:()=>a.fail('unexpected render')};
+ const args={media,video:base.data,videoSha:base.sha256,maxMs:2000,rendered:base,variant:variant()};
+ a.deepEqual(await renderCommercialAssets(args),{rendered:base,cover:undefined});
+ await a.rejects(renderCommercialAssets({...args,variant:variant({endScreen:true}),copy:{title,cta}}),/BRAND_DURATION/);
+ await a.rejects(renderCommercialAssets({...args,variant:variant({cover:true})}),/BRAND_FIELDS/);
+ await a.rejects(renderCommercialAssets({...args,variant:variant({logo:true})}),/BRAND_REFERENCE/);
+});
+const available=spawnSync('ffmpeg',['-version']).status===0&&spawnSync('python',['--version']).status===0;
+test('real private FFmpeg: subtitle video + separate cover + end screen with same attached PNG',{skip:!available,timeout:90000},async()=>{
+ const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'d10-cards-test-')),token='fixture-not-a-real-credential-00000000';
+ const child=spawn('python',['-u','-c','import server; s=server.HTTPServer(("127.0.0.1",0),server.Handler); print(s.server_port,flush=True); s.serve_forever()'],{
+  cwd:path.resolve(__dirname,'../ops/b3/ffmpeg'),env:{...process.env,D10_MEDIA_TOKEN:token,D10_WORK_DIR:tmp,D10_B3_PRIVATE_MEDIA:'1'},stdio:['ignore','pipe','ignore']});
+ try{
+  const port=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('FFmpeg startup timeout')),5000);child.stdout.once('data',data=>{clearTimeout(timer);resolve(Number(String(data).trim()))});child.once('error',err=>{clearTimeout(timer);reject(err)});child.once('exit',code=>{clearTimeout(timer);reject(Error('FFmpeg fixture exit '+code))})});
+  const routes=[];
+  const media=createPrivateMedia({token,fetchImpl:async(url,opts)=>{const route=new URL(url).pathname;routes.push(route);return fetch('http://127.0.0.1:'+port+route,opts)}});
+  const fixture=path.join(tmp,'source.mp4');
+  const generated=spawnSync('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=30','-f','lavfi','-i','sine=frequency=350:sample_rate=16000','-t','4','-threads','2','-c:v','libx264','-c:a','aac',fixture],{encoding:'utf8'});
+  a.equal(generated.status,0,generated.stderr);
+  const video=await fs.readFile(fixture);
+  const logo=Buffer.from((await fs.readFile(path.resolve(__dirname,'../ops/integration/brand-logo-fixture.b64'),'utf8')).trim(),'base64');
+  const maxMs=4000,videoSha=digest(video),logoSha256=digest(logo);
+  await media.inspectLogo(logo);
+  const base=await media.render({video,videoSha,maxMs,mode:'original',segments:[{sequence:0,start_ms:0,end_ms:500,body:'Hola Diezd10'}]});
+  const v=variant({logo:true,cover:true,endScreen:true});
+  const copy=parseBrandCards([v],approved,true).es;
+  const result=await renderCommercialAssets({media,video,videoSha,maxMs,rendered:base,logo,logoSha256,variant:v,copy});
+  a.deepEqual(routes,['/probe-logo','/render','/brand-cover','/brand']);
+  a.deepEqual(jpegDimensions(result.cover.data),{width:720,height:1280});
+  a.equal(result.cover.sha256,digest(result.cover.data));a.equal(result.rendered.sha256,digest(result.rendered.data));
+  a.notEqual(result.rendered.sha256,base.sha256);a.equal(result.rendered.aiGeneratedVoice,false);
+  const before=path.join(tmp,'base.mp4'),after=path.join(tmp,'final.mp4');await fs.writeFile(before,base.data);await fs.writeFile(after,result.rendered.data);
+  const probe=p=>JSON.parse(spawnSync('ffprobe',['-v','error','-show_entries','format=duration:stream=codec_type,codec_name,width,height','-of','json',p],{encoding:'utf8'}).stdout);
+  const b=probe(before),r=probe(after);
+  a.ok(Math.abs(Number(b.format.duration)-Number(r.format.duration))<=0.12);
+  a.ok(r.streams.some(s=>s.codec_type==='audio'&&s.codec_name==='aac'));
+  a.ok(r.streams.some(s=>s.codec_type==='video'&&s.codec_name==='h264'&&s.width===720&&s.height===1280));
+  routes.length=0;
+  const onlyCover=await renderCommercialAssets({media,video,videoSha,maxMs,rendered:base,variant:variant({cover:true}),copy:{title,cta:''}});
+  a.deepEqual(routes,['/brand-cover']);a.equal(onlyCover.rendered.sha256,base.sha256);
+  routes.length=0;
+  const onlyEnd=await renderCommercialAssets({media,video,videoSha,maxMs,rendered:base,variant:variant({endScreen:true}),copy:{title,cta}});
+  a.deepEqual(routes,['/brand']);a.equal(onlyEnd.cover,undefined);
+ }finally{if(child.exitCode===null){child.kill();await once(child,'exit').catch(()=>{})}await fs.rm(tmp,{recursive:true,force:true})}
+});

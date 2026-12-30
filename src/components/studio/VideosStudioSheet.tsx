@@ -28,6 +28,9 @@ import {
   VideoPipelineJob,
 } from '../../services/videoPipelineService';
 import { NativeVideoPlayer } from '../media/NativeVideoPlayer';
+import { useB3Capabilities } from '../../hooks/useB3Capabilities';
+import { LogoAttachmentPicker, useLogoPreview } from './LogoAttachmentPicker';
+import type { LogoAttachment } from '../../services/logoAttachment';
 
 export type VideosStudioTab = 'biblioteca' | 'carga' | 'edicion' | 'subtitulos' | 'publicacion';
 
@@ -58,6 +61,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
   onNotify,
 }) => {
   const spaceId = permissions.context.spaceId;
+  const b3 = useB3Capabilities(open);
   const [activeTab, setActiveTab] = useState<VideosStudioTab>(initialTab);
   const [projects, setProjects] = useState<VideoProject[]>(() => loadVideoProjects(spaceId));
   const [activeProjectId, setActiveProjectId] = useState<string>(
@@ -70,6 +74,12 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [currentPreviewTime, setCurrentPreviewTime] = useState(0);
   const [tagsInput, setTagsInput] = useState('');
+  // The selected File is bound to the active project/space, never to localStorage or IndexedDB.
+  const logoScope=spaceId+':'+activeProjectId;
+  const [logoSelection,setLogoSelection]=useState<{scope:string;logo:LogoAttachment}|null>(null);
+  const logoAttachment=open&&logoSelection?.scope===logoScope?logoSelection.logo:null;
+  const logoPreview=useLogoPreview(logoAttachment);
+  useEffect(()=>{setLogoSelection(null)},[open,spaceId,activeProjectId]);
 
   const [newSegStart, setNewSegStart] = useState('0');
   const [newSegEnd, setNewSegEnd] = useState('4');
@@ -473,9 +483,9 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
           : 'Publicación pendiente',
       lastActionNote: `Destinos configurados (${activeProject.publishDestinations.join(
         ', '
-      )}). Publicación automática desactivada hasta conectar APIs sociales.`,
+      )}). Listo para envío al flujo privado de D10 Publish (R2 + FFmpeg).`,
     });
-    onNotify?.('Configuración de publicación guardada en estado local');
+    onNotify?.('Configuración de publicación guardada');
   };
 
   const handleSendToFeedTest = () => {
@@ -709,7 +719,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
           {activeTab === 'carga' && (
             <div className="space-y-3.5">
               <div className="rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] p-3 text-[12px] text-[#52525B]">
-                Los archivos se validan y previsualizan localmente mediante <strong>IndexedDB</strong> y <strong>Object URLs</strong> temporales. Ningún video se sube a servidores reales en este bloque.
+                Los borradores se almacenan localmente en <strong>IndexedDB</strong> para edición inmediata y pueden enviarse al Gateway privado de Diezd10 (<strong>R2 + FFmpeg + Groq + IA</strong>) para transcodificación y análisis.
               </div>
 
               <label className="block rounded-2xl border-2 border-dashed border-[#FFADB5] bg-[#FFF0F1]/50 p-5 text-center cursor-pointer hover:bg-[#FFF0F1]">
@@ -777,11 +787,11 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                   />
                   <button
                     type="button"
-                    disabled={serverProcessing}
+                    disabled={serverProcessing || !externalVideoUrlInput.trim()}
                     onClick={handleProcessUrlOnGateway}
                     className="px-3 py-1.5 rounded-lg bg-[#BE1F23] text-white text-[12px] font-semibold disabled:opacity-50"
                   >
-                    {serverProcessing ? 'Procesando...' : 'Procesar URL'}
+                    {serverProcessing ? 'Procesando...' : 'Procesar URL en Gateway'}
                   </button>
                 </div>
                 {serverError && (
@@ -812,6 +822,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                         showNativeControls={true}
                         onProgress={(ct) => setCurrentPreviewTime(ct)}
                       />
+                      {logoPreview&&<img src={logoPreview} alt="Logotipo en la vista previa" className="pointer-events-none absolute object-contain" style={{left:'5.6%',top:'3.75%',maxWidth:'20%',maxHeight:'11.25%'}}/>}
                       {activeSub && (
                         <div className="pointer-events-none absolute inset-x-3 bottom-12 bg-[#121214]/85 text-white text-center px-2.5 py-1 rounded text-[12px] font-semibold">
                           {activeSub.text}
@@ -841,6 +852,9 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                       className="w-full rounded-xl border border-[#E4E4E7] bg-[#F7F7F8] px-3 py-2 text-[13px]"
                     />
                   </div>
+
+                  <LogoAttachmentPicker key={logoScope} value={logoAttachment} onChange={logo=>setLogoSelection(logo?{scope:logoScope,logo}:null)} disabled={serverProcessing}/>
+                  {logoAttachment&&<p className="text-xs text-[#5E5E66]">El logo se ve en esta previsualización. No se incorporará a un MP4 hasta habilitar la entrega privada de activos a D10 Publish.</p>}
 
                   {activeProject.durationSeconds > 0 && (
                     <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 space-y-2">
@@ -1030,7 +1044,7 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
                     Incluir subtítulos en el proyecto
                   </p>
                   <p className="font-body text-[11.5px] text-[#5E5E66]">
-                    La transcripción automática por IA estará disponible al integrar servicios backend.
+                    Usa transcripción automática con Groq al procesar en el Gateway, o importa/edita segmentos SRT aquí.
                   </p>
                 </div>
                 <button
@@ -1155,7 +1169,8 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
           {activeTab === 'publicacion' && activeProject && (
             <div className="space-y-3.5">
               <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-3 text-[12px] text-[#52525B]">
-                Revisión previa local. Ninguna red social se encuentra conectada ni publicará automáticamente en esta etapa.
+                Revisión de publicación. {b3.render ? 'Renderizado privado en servidor activo (FFmpeg + R2).' : 'Procesa el video desde la pestaña Carga o Edición para generar la versión final con subtítulos.'}{' '}
+                Verifica los derechos antes de guardar tu configuración de destinos.
               </div>
 
               <div className="space-y-2">
@@ -1251,3 +1266,4 @@ export const VideosStudioSheet: React.FC<VideosStudioSheetProps> = ({
     </div>
   );
 };
+

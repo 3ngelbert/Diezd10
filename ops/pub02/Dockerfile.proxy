@@ -1,0 +1,37 @@
+FROM caddy:2.10-alpine
+RUN printf '%s\n' '{' \
+    '  admin off' \
+    '  auto_https disable_redirects' \
+    '  servers {' \
+    '    timeouts {' \
+    '      read_body 340s' \
+    '      write 350s' \
+    '    }' \
+    '  }' \
+    '}' \
+    'https://diezd10_d10-pub02-proxy {' \
+    '  tls internal' \
+    '  @compress {' \
+    '    method POST' \
+    '    path /d10/pub02/compress' \
+    '  }' \
+    '  handle @compress {' \
+    '    @missing not header Authorization "Bearer {$D10_PUB02_BRIDGE_TOKEN}"' \
+    '    respond @missing 401' \
+    '    request_body {' \
+    '      max_size 104857600' \
+    '    }' \
+    '    rewrite * /webhook/d10-pub02-bridge?' \
+    '    reverse_proxy http://diezd10_n8n:5678 {' \
+    '      transport http {' \
+    '        response_header_timeout 340s' \
+    '      }' \
+    '      header_up -Cookie' \
+    '    }' \
+    '  }' \
+    '  handle {' \
+    '    respond 404' \
+    '  }' \
+    '}' > /etc/caddy/Caddyfile
+ENTRYPOINT ["/bin/sh", "-ec"]
+CMD ["test \"${#D10_PUB02_BRIDGE_TOKEN}\" -ge 32; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
