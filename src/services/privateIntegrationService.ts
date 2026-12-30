@@ -17,9 +17,11 @@ export async function uploadOriginalPrivate(organizationId:string,contentId:stri
   if(!token)throw new Error('Inicia sesión.');
   const ext=file.name.toLowerCase().endsWith('.mov')?'mov':file.name.toLowerCase().endsWith('.mp4')?'mp4':null;
   if(!ext||file.size<1||file.size>100*1024*1024)throw new Error('Selecciona un MP4 o MOV de hasta 100 MB.');
-  const response=await fetch('/api/internal/pub02/'+encodeURIComponent(organizationId)+'/'+encodeURIComponent(contentId)+'/uploads/'+encodeURIComponent(uploadId)+'/'+ext,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/octet-stream'},body:file,credentials:'include'});
-  const data=await response.json();
-  if(!response.ok||typeof data.jobId!=='string')throw new Error('La carga no fue confirmada. Consulta el estado antes de repetir.');
+  const path='/api/internal/pub02/'+encodeURIComponent(organizationId)+'/'+encodeURIComponent(contentId)+'/uploads/'+encodeURIComponent(uploadId)+'/'+ext;
+  // Binary uploads must target the configured EasyPanel Gateway, not Vercel serverless.
+  const response=await fetch(buildGatewayUrl(path),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/octet-stream'},body:file,credentials:'include',redirect:'error'});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||typeof data?.jobId!=='string')throw new Error('La carga no fue confirmada. Consulta el estado antes de repetir.');
   return data as {jobId:string;status:string};
 }
 
